@@ -148,6 +148,8 @@ export const commands: Command[] = [
   { id: "sprite.colorMode", label: "Modo de color…", group: "Sprite", run: dialog({ kind: "colorMode" }), enabled: hasDoc },
   { id: "view.symmetryH", label: "Simetría de izquierda a derecha", keys: "shift+mod+h", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, h: !s.symmetry.h } })) },
   { id: "view.symmetryV", label: "Simetría de arriba abajo", keys: "shift+mod+j", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, v: !s.symmetry.v } })) },
+  { id: "view.symmetryDown", label: "Simetría en diagonal ↘", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, down: !s.symmetry.down } })) },
+  { id: "view.symmetryUp", label: "Simetría en diagonal ↗", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, up: !s.symmetry.up } })) },
   { id: "view.symmetryCenter", label: "Centrar los ejes de simetría", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, x: null, y: null } })) },
   { id: "view.preview", label: "Ventana de vista previa", keys: "f7", group: "Ver", run: () => set((s) => ({ preview: { ...s.preview, open: !s.preview.open }, previewPlaying: true })), enabled: hasDoc, native: true },
   { id: "view.previewPlay", label: "Reproducir o pausar la vista previa", keys: "shift+enter", group: "Ver", run: () => set((s) => (s.preview.open ? { previewPlaying: !s.previewPlaying } : { preview: { ...s.preview, open: true }, previewPlaying: true })), enabled: hasDoc },

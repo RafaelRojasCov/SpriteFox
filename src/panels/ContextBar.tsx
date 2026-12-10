@@ -223,21 +223,25 @@ function InkPopover() {
   );
 }
 
-/** Simetría (S13): ejes vertical y horizontal, que se arrastran desde el borde del lienzo. */
+/** Simetría (S13): ejes vertical y horizontal, que se arrastran desde el borde del lienzo, y en diagonal por donde se cruzan. */
 function SymmetryPopover() {
   const k = useShortcuts();
   const sym = useApp((s) => s.symmetry);
   const setSym = (p: Partial<typeof sym>) => useApp.setState((s) => ({ symmetry: { ...s.symmetry, ...p } }));
-  const on = sym.h || sym.v;
+  const active = [sym.h && "izquierda-derecha", sym.v && "arriba-abajo", sym.down && "diagonal ↘", sym.up && "diagonal ↗"].filter(Boolean);
+  const on = active.length > 0;
   return (
     <Popover
       title="Simetría"
-      trigger={<IconButton label={on ? `Simetría: ${[sym.h && "izquierda-derecha", sym.v && "arriba-abajo"].filter(Boolean).join(" y ")}` : "Simetría: apagada"} tooltipSide="bottom" active={on} toggle><FlipHorizontal2 size={15} /></IconButton>}
+      trigger={<IconButton label={on ? `Simetría: ${active.join(", ").replace(/, ([^,]+)$/, " y $1")}` : "Simetría: apagada"} tooltipSide="bottom" active={on} toggle><FlipHorizontal2 size={15} /></IconButton>}
     >
       <div className="flex flex-col gap-3">
         <Switch label="De izquierda a derecha" description={["Eje vertical", k("view.symmetryH")].filter(Boolean).join(" · ")} checked={sym.h} onChange={(v) => setSym({ h: v })} />
         <Switch label="De arriba abajo" description={["Eje horizontal", k("view.symmetryV")].filter(Boolean).join(" · ")} checked={sym.v} onChange={(v) => setSym({ v: v })} />
-        <p className="text-sm text-text-muted">Para mover un eje, arrastra su marca en el borde del lienzo: encaja en cada medio píxel.</p>
+        <Switch label="En diagonal ↘" description={["Eje a 45°", k("view.symmetryDown")].filter(Boolean).join(" · ")} checked={sym.down} onChange={(v) => setSym({ down: v })} />
+        <Switch label="En diagonal ↗" description={["Eje a 45°", k("view.symmetryUp")].filter(Boolean).join(" · ")} checked={sym.up} onChange={(v) => setSym({ up: v })} />
+        {(sym.down || sym.up) && (sym.h || sym.v) && <p className="text-sm text-text-muted">Con una diagonal y otro eje, cada trazo se repite ocho veces.</p>}
+        <p className="text-sm text-text-muted">{sym.down || sym.up ? "Las diagonales pasan por el cruce de los otros dos ejes, estén o no encendidos. " : ""}Para mover un eje, arrastra su marca en el borde del lienzo: encaja en cada medio píxel.</p>
         <Button size="sm" variant="ghost" disabled={sym.x === null && sym.y === null} onClick={() => setSym({ x: null, y: null })}>Centrar los ejes</Button>
       </div>
     </Popover>

@@ -239,6 +239,8 @@ impl Engine {
             #[serde(default)]
             mirror_y: Option<i32>,
             #[serde(default)]
+            diagonal: Option<spritefox_core::document::Diagonal>,
+            #[serde(default)]
             color2: Option<String>,
             #[serde(default)]
             radial: bool,
@@ -267,6 +269,7 @@ impl Engine {
             ink: s.ink,
             mirror_x: s.mirror_x,
             mirror_y: s.mirror_y,
+            diagonal: s.diagonal,
             color2: s.color2.as_deref().and_then(hex_to_rgba).unwrap_or([0; 4]),
             radial: s.radial,
             dither: s.dither,

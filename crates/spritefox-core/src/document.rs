@@ -172,6 +172,18 @@ pub(crate) fn flood(src: &Image, start: (i32, i32), target: Rgba, o: FillOpts, i
     hit
 }
 
+/// Simetría por las diagonales que pasan por (x/2, y/2) píxeles finos. Para que
+/// los reflejos casen, `y - x` debe ser el doble de un número entero de unidades.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Diagonal {
+    /// De arriba a la izquierda a abajo a la derecha.
+    pub down: bool,
+    /// De abajo a la izquierda a arriba a la derecha.
+    pub up: bool,
+    pub x: i32,
+    pub y: i32,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct StrokeSettings {
     pub tool: Tool,
@@ -199,6 +211,8 @@ pub struct StrokeSettings {
     pub mirror_x: Option<i32>,
     #[serde(default)]
     pub mirror_y: Option<i32>,
+    #[serde(default)]
+    pub diagonal: Option<Diagonal>,
     /// Degradado: color final, forma y tramado.
     #[serde(default)]
     pub color2: Rgba,
@@ -229,6 +243,7 @@ impl Default for StrokeSettings {
             ink: Ink::Compose,
             mirror_x: None,
             mirror_y: None,
+            diagonal: None,
             color2: TRANSPARENT,
             radial: false,
             dither: 0,
@@ -244,12 +259,48 @@ impl StrokeSettings {
         wrap(p, (self.tile_x, self.tile_y), w, h)
     }
 
-    /// El píxel fino y sus reflejos por los ejes de simetría, en el lienzo de `w`×`h`.
+    /// El bloque de n×n que empieza en (x, y) y sus reflejos por los ejes de
+    /// simetría, sin envolver. Puede salir alguno repetido.
+    fn images(&self, x: i32, y: i32, n: i32) -> impl Iterator<Item = (i32, i32)> {
+        let mut out = [(x, y); 8];
+        let mut k = 1;
+        let mut add = |f: &dyn Fn((i32, i32)) -> (i32, i32)| {
+            for i in 0..k {
+                out[k + i] = f(out[i]);
+            }
+            k *= 2;
+        };
+        let (mut ax, mut ay) = (self.mirror_x, self.mirror_y);
+        if let Some(d) = self.diagonal.filter(|d| d.down || d.up) {
+            let s = (d.y - d.x).div_euclid(2);
+            let turn = |p: (i32, i32)| (d.x - n - p.0, d.y - n - p.1);
+            let swap = |p: (i32, i32)| (p.1 - s, p.0 + s);
+            let both = ax.is_some() || ay.is_some() || (d.down && d.up);
+            if d.down || both {
+                add(&swap);
+            } else {
+                add(&|p| turn(swap(p)));
+            }
+            if ax.is_some() || ay.is_some() {
+                // Una diagonal y otro eje: el dibujo se repite en las ocho partes.
+                (ax, ay) = (Some(d.x), Some(d.y));
+            } else if both {
+                add(&turn);
+            }
+        }
+        if let Some(a) = ax {
+            add(&|p| (a - n - p.0, p.1));
+        }
+        if let Some(a) = ay {
+            add(&|p| (p.0, a - n - p.1));
+        }
+        out.into_iter().take(k)
+    }
+
+    /// El píxel fino y sus reflejos, en el lienzo de `w`×`h`.
     fn mirrors(&self, x: i32, y: i32, (w, h): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
-        let xs = [Some(x), self.mirror_x.map(|a| a - 1 - x)];
-        let ys = [Some(y), self.mirror_y.map(|a| a - 1 - y)];
         let tile = (self.tile_x, self.tile_y);
-        xs.into_iter().flatten().flat_map(move |x| ys.into_iter().flatten().map(move |y| wrap((x, y), tile, w, h)))
+        self.images(x, y, 1).map(move |p| wrap(p, tile, w, h))
     }
 
     /// Lo que toca en el lienzo un rectángulo sin envolver: si cruza un borde
@@ -262,9 +313,7 @@ impl StrokeSettings {
 
     /// El bloque de n×n que empieza en (bx, by) y sus reflejos.
     fn mirror_blocks(self, bx: i32, by: i32, n: i32, canvas: (i32, i32)) -> impl Iterator<Item = Rect> {
-        let xs = [Some(bx), self.mirror_x.map(|a| a - bx - n)];
-        let ys = [Some(by), self.mirror_y.map(|a| a - by - n)];
-        xs.into_iter().flatten().flat_map(move |x| ys.into_iter().flatten().map(move |y| self.wrap_rect(Rect { x, y, w: n, h: n }, canvas)))
+        self.images(bx, by, n).map(move |(x, y)| self.wrap_rect(Rect { x, y, w: n, h: n }, canvas))
     }
 
     /// El color que queda en un píxel que tenía `under` antes del trazo, o
@@ -891,7 +940,8 @@ impl Document {
         let n = self.unit_size(&st.settings);
         let (w, h) = (self.sprite.width as i32, self.sprite.height as i32);
         // Un lienzo más a cada lado: con simetría o en mosaico, lo de fuera puede caer dentro.
-        let units = crate::polygon::units(&st.path, st.settings.filled, (-w / n, -h / n, 2 * w / n, 2 * h / n));
+        let far = w.max(h);
+        let units = crate::polygon::units(&st.path, st.settings.filled, (-far / n, -far / n, (w + far) / n, (h + far) / n));
         self.sprite.images.get_mut(&st.image).unwrap().data.copy_from_slice(&st.before.data);
         for u in units {
             self.dab(u);

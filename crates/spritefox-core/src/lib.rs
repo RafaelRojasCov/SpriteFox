@@ -790,6 +790,55 @@ mod tests {
     }
 
     #[test]
+    fn diagonal_symmetry() {
+        use crate::document::Diagonal;
+        // Los píxeles (no los sub-píxeles) que pinta un clic en `at`.
+        let points = |w: u32, h: u32, sub: u8, s: StrokeSettings, at: (i32, i32)| {
+            let mut d = doc(w, h, sub);
+            let n = sub as i32;
+            stroke(&mut d, s, &[(at.0 * n, at.1 * n)]);
+            let (w, h) = (w as i32, h as i32);
+            let out: Vec<(i32, i32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| px(&d, x * n, y * n) == RED).collect();
+            // Bloques enteros, sin píxeles a medias.
+            let fine = (0..h * n).flat_map(|y| (0..w * n).map(move |x| (x, y))).filter(|&(x, y)| px(&d, x, y) == RED).count();
+            assert_eq!(fine as i32, out.len() as i32 * n * n);
+            out
+        };
+        let pen = pencil(RED, BrushUnit::Pixel);
+        let dia = |down, up, x, y| StrokeSettings { diagonal: Some(Diagonal { down, up, x, y }), ..pen };
+        for sub in [1u8, 2, 3] {
+            let c = 8 * sub as i32;
+            assert_eq!(points(8, 8, sub, dia(true, false, c, c), (1, 3)), [(3, 1), (1, 3)]);
+            assert_eq!(points(8, 8, sub, dia(false, true, c, c), (1, 3)), [(1, 3), (4, 6)]);
+            assert_eq!(points(8, 8, sub, dia(true, true, c, c), (1, 3)), [(3, 1), (1, 3), (6, 4), (4, 6)]);
+            let eight = [(3, 1), (4, 1), (1, 3), (6, 3), (1, 4), (6, 4), (3, 6), (4, 6)];
+            for (down, up) in [(true, false), (false, true), (true, true)] {
+                for (h, v) in [(true, false), (false, true), (true, true)] {
+                    let s = StrokeSettings { mirror_x: h.then_some(c), mirror_y: v.then_some(c), ..dia(down, up, c, c) };
+                    assert_eq!(points(8, 8, sub, s, (1, 3)), eight, "{down} {up} {h} {v}");
+                }
+            }
+            // Apagadas las dos, como si no estuviera.
+            assert_eq!(points(8, 8, sub, dia(false, false, c, c), (1, 3)), [(1, 3)]);
+        }
+        // En un lienzo que no es cuadrado, por su centro.
+        assert_eq!(points(8, 4, 1, dia(true, false, 8, 4), (2, 1)), [(3, 0), (2, 1)]);
+        assert_eq!(points(8, 4, 1, dia(false, true, 8, 4), (2, 1)), [(2, 1), (4, 3)]);
+        assert_eq!(points(8, 4, 1, dia(true, false, 8, 4), (0, 0)), [(0, 0)], "el reflejo cae fuera");
+        // Lo que se dibuja fuera también se refleja dentro.
+        let s = StrokeSettings { tool: Tool::Contour, filled: true, ..dia(true, false, 4, 40) };
+        let mut d = doc(4, 40, 1);
+        stroke(&mut d, s, &[(18, 18), (19, 18), (19, 19), (18, 19)]);
+        assert_eq!(px(&d, 0, 36), RED);
+        // Un trazo y sus reflejos, un paso de deshacer; y en mosaico sigue valiendo.
+        let mut d = doc(8, 8, 1);
+        stroke(&mut d, StrokeSettings { tile_x: true, ..dia(true, false, 8, 8) }, &[(-1, 2)]);
+        assert_eq!((px(&d, 7, 2), px(&d, 2, 7)), (RED, [0; 4]), "el reflejo queda encima, donde no hay mosaico");
+        d.undo();
+        assert_eq!(px(&d, 7, 2), [0; 4]);
+    }
+
+    #[test]
     fn fill_options() {
         // Diagonal: dos píxeles que solo se tocan en esquina.
         let mut d = doc(3, 3, 1);

@@ -484,8 +484,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
     // Ejes de simetría: línea discontinua sobre el sprite y una marca fuera de
     // cada borde, que se arrastra para mover el eje.
-    if (DRAW.includes(st.tool) && (st.symmetry.h || st.symmetry.v)) {
-      const a = axes();
+    const a = axes();
+    if (DRAW.includes(st.tool) && (a.markX || a.markY)) {
       ctx.save();
       ctx.lineWidth = Math.max(1, Math.round(dpr));
       const mark = (x: number, y: number, dir: "down" | "up" | "right" | "left") => {
@@ -501,21 +501,33 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.fillStyle = c.accent;
       ctx.strokeStyle = c.accent;
       ctx.setLineDash([6 * dpr, 4 * dpr]);
-      if (a.x !== null) {
-        const x = Math.round(x0 + (a.x / 2) * cell) + 0.5;
+      const segment = (x1: number, y1: number, x2: number, y2: number) => {
         ctx.beginPath();
-        ctx.moveTo(x, y0);
-        ctx.lineTo(x, y0 + H);
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
         ctx.stroke();
+      };
+      if (a.diagonal) {
+        // Solo lo que cae sobre el sprite.
+        const [cx, cy] = [(a.cx / 2) * cell, (a.cy / 2) * cell];
+        const { down, up } = a.diagonal;
+        const [l, r, t, b] = [-cx, W - cx, -cy, H - cy];
+        ctx.save();
+        ctx.translate(x0 + cx, y0 + cy);
+        const [d0, d1, u0, u1] = [Math.max(l, t), Math.min(r, b), Math.max(l, -b), Math.min(r, -t)];
+        if (down && d0 < d1) segment(d0, d0, d1, d1);
+        if (up && u0 < u1) segment(u0, -u0, u1, -u1);
+        ctx.restore();
+      }
+      if (a.markX) {
+        const x = Math.round(x0 + (a.cx / 2) * cell) + 0.5;
+        if (a.x !== null) segment(x, y0, x, y0 + H);
         mark(x, y0 - 2 * dpr, "down");
         mark(x, y0 + H + 2 * dpr, "up");
       }
-      if (a.y !== null) {
-        const y = Math.round(y0 + (a.y / 2) * cell) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(x0, y);
-        ctx.lineTo(x0 + W, y);
-        ctx.stroke();
+      if (a.markY) {
+        const y = Math.round(y0 + (a.cy / 2) * cell) + 0.5;
+        if (a.y !== null) segment(x0, y, x0 + W, y);
         mark(x0 - 2 * dpr, y, "right");
         mark(x0 + W + 2 * dpr, y, "left");
       }
@@ -988,22 +1000,37 @@ export function CanvasView({ doc }: { doc: Doc }) {
     });
   };
 
-  /** Ejes de simetría en medios píxeles (x2), o null si están apagados. */
+  /**
+   * Ejes de simetría en medios píxeles (x2), o null si están apagados. (cx, cy)
+   * es donde se cruzan, por donde pasan las diagonales; con ellas, sus marcas
+   * también están aunque los otros dos ejes se apaguen.
+   */
   const axes = () => {
     const st = useApp.getState();
     const m = docRef.current.meta;
     const pw = m.width / m.subdivision;
     const ph = m.height / m.subdivision;
     const clamp = (v: number | null, max: number) => (v === null || v < 0 || v > max * 2 ? max : v);
-    return {
-      x: st.symmetry.h ? clamp(st.symmetry.x, pw) : null,
-      y: st.symmetry.v ? clamp(st.symmetry.y, ph) : null,
-    };
+    const { h, v, down, up } = st.symmetry;
+    const diagonal = down || up ? { down, up } : null;
+    const cx = clamp(st.symmetry.x, pw);
+    let cy = clamp(st.symmetry.y, ph);
+    if (diagonal) {
+      // Para que los reflejos caigan en píxeles (o sub-píxeles) enteros.
+      const unit = step(docRef.current) / m.subdivision;
+      cy = cx + 2 * unit * Math.round((cy - cx) / 2 / unit);
+    }
+    return { x: h ? cx : null, y: v ? cy : null, cx, cy, diagonal, markX: h || !!diagonal, markY: v || !!diagonal };
   };
   const mirrors = () => {
     const a = axes();
     const sub = docRef.current.meta.subdivision;
-    return { mirror_x: a.x === null ? null : a.x * sub, mirror_y: a.y === null ? null : a.y * sub };
+    const fine = (v: number) => Math.round(v * sub);
+    return {
+      mirror_x: a.x === null ? null : fine(a.x),
+      mirror_y: a.y === null ? null : fine(a.y),
+      diagonal: a.diagonal && { ...a.diagonal, x: fine(a.cx), y: fine(a.cy) },
+    };
   };
   /* ───────────── Polígono ───────────── */
 
@@ -1111,8 +1138,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const m = docRef.current.meta;
     const W = (m.width / m.subdivision) * z;
     const H = (m.height / m.subdivision) * z;
-    if (a.x !== null && Math.abs(sx - (p.x + (a.x / 2) * z)) <= 7 && (sy < p.y && sy > p.y - 16 || sy > p.y + H && sy < p.y + H + 16)) return "x";
-    if (a.y !== null && Math.abs(sy - (p.y + (a.y / 2) * z)) <= 7 && (sx < p.x && sx > p.x - 16 || sx > p.x + W && sx < p.x + W + 16)) return "y";
+    if (a.markX && Math.abs(sx - (p.x + (a.cx / 2) * z)) <= 7 && (sy < p.y && sy > p.y - 16 || sy > p.y + H && sy < p.y + H + 16)) return "x";
+    if (a.markY && Math.abs(sy - (p.y + (a.cy / 2) * z)) <= 7 && (sx < p.x && sx > p.x - 16 || sx > p.x + W && sx < p.x + W + 16)) return "y";
     return null;
   };
 

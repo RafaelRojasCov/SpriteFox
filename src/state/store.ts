@@ -134,8 +134,9 @@ export interface AppState {
   toolOpacity: number;
   ink: "compose" | "replace" | "lock_alpha";
   /** Simetría: h refleja de izquierda a derecha (eje vertical), v de arriba abajo.
+   * down y up: en diagonal (↘ y ↗), por donde se cruzan los otros dos ejes.
    * x e y: posición del eje en medios píxeles; null = en el centro. */
-  symmetry: { h: boolean; v: boolean; x: number | null; y: number | null };
+  symmetry: { h: boolean; v: boolean; down: boolean; up: boolean; x: number | null; y: number | null };
   /** Modo mosaico: el sprite se repite alrededor y se pinta de un borde al otro. */
   tiled: "off" | "x" | "y" | "both";
   /** Escala de la interfaz (1 = 100 %). */
@@ -226,7 +227,7 @@ export const useApp = create<AppState>(() => ({
   gradient: { radial: false, dither: 0, toTransparent: false },
   toolOpacity: 255,
   ink: "compose",
-  symmetry: { h: false, v: false, x: null, y: null },
+  symmetry: { h: false, v: false, down: false, up: false, x: null, y: null },
   tiled: "off",
   uiScale: prefs.uiScale ?? 1,
   pickerMode: prefs.pickerMode ?? "hsl",
