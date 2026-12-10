@@ -12,7 +12,7 @@ import { brushCanvas, loadBrush } from "../state/brushes";
 import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
-import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
+import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
@@ -26,6 +26,8 @@ const BEND = "Mueve el ratón para doblar la curva. Clic o ↩ la fija; Esc la c
 const DRAW: ToolId[] = ["pencil", "eraser", ...SHAPES];
 /** Herramientas desde las que ⌘ + arrastrar mueve (las demás ya mueven o usan ⌘ para otra cosa). */
 const TEMP_MOVE: ToolId[] = [...DRAW, "bucket", "gradient", "pipette"];
+/** ⌘⇧ (o Ctrl⇧) + arrastrar con el marco: selección mágica. */
+const magicKeys = (e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey;
 /** El cursor de escalar en diagonal, visto en espejo. */
 const mirrored = (cursor: string, flipped?: boolean) =>
   !flipped ? cursor : cursor === "nesw-resize" ? "nwse-resize" : cursor === "nwse-resize" ? "nesw-resize" : cursor;
@@ -67,8 +69,11 @@ const tileOpts = () => {
 
 /** Gesto en curso de la selección. */
 type Drag =
-  /** `n`: lado de lo mínimo que se elige (un sub-píxel, un píxel o una celda). */
-  | { kind: "select"; start: P; cur: P; n: number; mode: SelectMode; sx: number; sy: number; moved: boolean }
+  /**
+   * `n`: lado de lo mínimo que se elige (un sub-píxel, un píxel o una celda).
+   * `magic`: se ciñe a los objetos de dentro, por las teclas o por el botón de la barra.
+   */
+  | { kind: "select"; start: P; cur: P; n: number; mode: SelectMode; magic?: "keys" | "button"; sx: number; sy: number; moved: boolean }
   /** Lazo: los puntos, en píxeles finos y aplanados. */
   | { kind: "lasso"; pts: number[]; mode: SelectMode; sx: number; sy: number; moved: boolean }
   /** Varita dentro de lo seleccionado: un clic elige otra vez; arrastrar, mueve. */
@@ -428,7 +433,21 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const ry0 = Math.min(dg.start.y, dg.cur.y);
       const rx1 = Math.max(dg.start.x, dg.cur.x) + n;
       const ry1 = Math.max(dg.start.y, dg.cur.y) + n;
-      dashed(() => ctx.rect(dx(rx0), dy(ry0), Math.round((rx1 - rx0) * Fx), Math.round((ry1 - ry0) * Fy)));
+      const frame = [dx(rx0), dy(ry0), Math.round((rx1 - rx0) * Fx), Math.round((ry1 - ry0) * Fy)] as const;
+      if (dg.magic) {
+        // Selección mágica: un marco seguido y con un velo, que no se confunde con el normal.
+        ctx.save();
+        ctx.fillStyle = c.accent;
+        ctx.globalAlpha = 0.12;
+        ctx.fillRect(...frame);
+        ctx.globalAlpha = 1;
+        for (const [color, w] of [["#000", 4], ["#fff", 2]] as const) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = w * dpr;
+          ctx.strokeRect(...frame);
+        }
+        ctx.restore();
+      } else dashed(() => ctx.rect(...frame));
     }
     if (dg?.kind === "lasso" && dg.moved) {
       const h = step(d) / 2;
@@ -846,9 +865,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const d = docRef.current;
     const st = useApp.getState();
     const ff = toFineF(e);
+    const magic = t !== "marquee" ? undefined : magicKeys(e) ? "keys" : st.magicSelect ? "button" : undefined;
     const modeKeys = e.shiftKey || e.altKey;
-    const mode: SelectMode = e.shiftKey && e.altKey ? "intersect" : e.shiftKey ? "add" : e.altKey ? "subtract" : st.selectMode;
-    const box = selectionBox(d);
+    const mode: SelectMode = magic === "keys" ? st.selectMode : e.shiftKey && e.altKey ? "intersect" : e.shiftKey ? "add" : e.altKey ? "subtract" : st.selectMode;
+    // Con ⌘⇧ siempre empieza otra selección, se pulse donde se pulse.
+    const box = magic === "keys" ? null : selectionBox(d);
     const hit = box ? hitAt(d, box, ff, ff.f, t) : null;
     // Manijas, giro y pivote mandan aunque haya ⇧ o ⌥ (que luego restringen el gesto);
     // dentro o fuera, ⇧ / ⌥ con el marco son modos de selección.
@@ -888,7 +909,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const start = snapped(ff, n);
     drag.current = t === "lasso"
       ? { kind: "lasso", pts: [start.x, start.y], mode, sx: e.clientX, sy: e.clientY, moved: false }
-      : { kind: "select", start, cur: start, n, mode, sx: e.clientX, sy: e.clientY, moved: false };
+      : { kind: "select", start, cur: start, n, mode, magic, sx: e.clientX, sy: e.clientY, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
     schedule();
   };
@@ -944,6 +965,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (dg.kind === "select") {
       dg.cur = snapped(ff, dg.n);
       if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 3) dg.moved = true;
+      if (dg.moved && dg.magic && d.meta.floating) {
+        liveT.current = null;
+        commitFloating(d);
+      }
       return;
     }
     if (dg.kind === "lasso") {
@@ -999,8 +1024,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (dg.moved) {
         const x = Math.min(dg.start.x, dg.cur.x);
         const y = Math.min(dg.start.y, dg.cur.y);
-        d.engine.select_rect(x, y, Math.max(dg.start.x, dg.cur.x) + n - x, Math.max(dg.start.y, dg.cur.y) + n - y, dg.mode);
-      } else if (dg.mode === "replace") {
+        const [w, h] = [Math.max(dg.start.x, dg.cur.x) + n - x, Math.max(dg.start.y, dg.cur.y) + n - y];
+        if (dg.magic) selectObjects(d, x, y, w, h, dg.mode);
+        else d.engine.select_rect(x, y, w, h, dg.mode);
+      } else if (dg.mode === "replace" && dg.magic !== "keys") {
         d.engine.select_rect(0, 0, 0, 0, "replace"); // un clic deselecciona
       }
     } else if (dg.kind === "lasso") {
@@ -1392,6 +1419,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const guide = t === "move" && !spaceDown.current ? guides.cursor(docRef.current, toFineF(e)) : null;
       if (guide) {
         e.currentTarget.style.cursor = mirrored(guide, docRef.current.flipped);
+      } else if (t === "marquee" && magicKeys(e) && !spaceDown.current) {
+        e.currentTarget.style.cursor = "crosshair";
       } else if (box && !spaceDown.current) {
         const ff = toFineF(e);
         const hit = hitAt(docRef.current, box, ff, ff.f, t);

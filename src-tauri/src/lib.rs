@@ -224,6 +224,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::paste(app, Some("Pegar"))?,
             &item(app, "edit.clear", "Borrar", None)?,
             &item(app, "edit.transform", "Transformar", Some("CmdOrCtrl+T"))?,
+            &item(app, "edit.invertColors", "Invertir los colores", Some("CmdOrCtrl+I"))?,
             &item(app, "brush.fromSelection", "Pincel con lo seleccionado", None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, "cel.flipH", "Voltear en horizontal", None)?,

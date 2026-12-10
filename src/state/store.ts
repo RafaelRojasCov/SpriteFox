@@ -160,6 +160,8 @@ export interface AppState {
   /** Qué conexión enseña Ajustes: con la app abierta (por defecto) o con archivos. */
   claudeMode: "live" | "files";
   selectMode: SelectMode;
+  /** El marco se ciñe a los objetos de dentro (selección mágica). */
+  magicSelect: boolean;
   clipboard: Clip | null;
   /** Frames, capas o cels copiados, si es lo último que se copió. */
   timelineClip: TimelineClip | null;
@@ -250,6 +252,7 @@ export const useApp = create<AppState>(() => ({
   claudeLive: prefs.claudeLive ?? true,
   claudeMode: prefs.claudeMode ?? "live",
   selectMode: "replace",
+  magicSelect: false,
   clipboard: null,
   timelineClip: null,
   grid: { show: true, size: 8, pixel: true, sub: true, snap: false, ...prefs.grid },
