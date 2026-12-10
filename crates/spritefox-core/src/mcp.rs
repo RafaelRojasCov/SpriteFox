@@ -72,10 +72,10 @@ pub fn tools(files: bool) -> Value {
         ),
         tool(
             "draw",
-            "Dibuja con las herramientas de spritefox: `line`, `rectangle` o `ellipse` entre dos puntos (esquinas para las formas), `polygon` con una esquina por punto (se cierra solo), `gradient` de un punto a otro, o `pencil` por una lista de puntos.",
+            "Dibuja con las herramientas de spritefox: `line`, `rectangle` o `ellipse` entre dos puntos (esquinas para las formas), `polygon` con una esquina por punto (se cierra solo), `curve` del primer punto al segundo, doblada hasta el tercero, `gradient` de un punto a otro, o `pencil` por una lista de puntos.",
             json!({
-                "shape": { "type": "string", "enum": ["pencil", "line", "rectangle", "ellipse", "polygon", "gradient"] },
-                "points": { "type": "array", "items": { "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2 }, "minItems": 1, "description": "[[x, y], …]" },
+                "shape": { "type": "string", "enum": ["pencil", "line", "rectangle", "ellipse", "polygon", "curve", "gradient"] },
+                "points": { "type": "array", "items": { "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2 }, "minItems": 1, "description": "[[x, y], …]. Para `curve`, tres: principio, final y el punto hasta el que se dobla." },
                 "color": color_prop(),
                 "size": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Grosor en píxeles (1 por defecto)." },
                 "filled": { "type": "boolean", "description": "Rectángulo, elipse o polígono rellenos." },
@@ -283,8 +283,9 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
                 "rectangle" => Tool::Rectangle,
                 "ellipse" => Tool::Ellipse,
                 "polygon" => Tool::Polygon,
+                "curve" => Tool::Curve,
                 "gradient" => Tool::Gradient,
-                _ => return Err("shape debe ser pencil, line, rectangle, ellipse, polygon o gradient.".into()),
+                _ => return Err("shape debe ser pencil, line, rectangle, ellipse, polygon, curve o gradient.".into()),
             };
             let pts: Vec<(i32, i32)> = a
                 .get("points")
@@ -294,6 +295,10 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             if pts.is_empty() || (tool != Tool::Pencil && pts.len() < 2) {
                 return Err("Hacen falta puntos: dos para line, rectangle, ellipse y gradient, y dos o más para polygon.".into());
             }
+            if tool == Tool::Curve && pts.len() != 3 {
+                return Err("La curva lleva tres puntos: principio, final y hasta dónde se dobla.".into());
+            }
+            let path = matches!(tool, Tool::Polygon | Tool::Curve);
             // Al centro del bloque del píxel: el pincel en píxeles lo ajusta.
             let fine = |(x, y): (i32, i32)| (x * sub + sub / 2, y * sub + sub / 2);
             let st = StrokeSettings {
@@ -313,10 +318,10 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             let before = doc.revision;
             let (x0, y0) = fine(pts[0]);
             doc.stroke_begin(layer, frame, st, x0, y0).map_err(err)?;
-            if tool == Tool::Polygon {
+            if path {
                 doc.stroke_path(&pts.iter().map(|&p| fine(p)).collect::<Vec<_>>());
             }
-            let rest: Vec<(i32, i32)> = if tool == Tool::Polygon {
+            let rest: Vec<(i32, i32)> = if path {
                 vec![]
             } else if tool == Tool::Pencil { pts[1..].iter().map(|&p| fine(p)).collect() } else { vec![fine(pts[1])] };
             if !rest.is_empty() {
@@ -547,6 +552,10 @@ mod tests {
         call(&mut d, "draw", &json!({ "shape": "polygon", "points": [[0, 0], [3, 0], [0, 3]], "color": "#654321", "filled": true }), cx).unwrap();
         assert_eq!((d.pick(0, 1, 1), d.pick(0, 7, 7)), ([0x65, 0x43, 0x21, 255], [0; 4]));
         d.undo();
+        call(&mut d, "draw", &json!({ "shape": "curve", "points": [[0, 6], [6, 6], [3, 1]], "color": "#654321" }), cx).unwrap();
+        assert_eq!([[0, 6], [6, 6], [3, 1], [3, 6]].map(|[x, y]| d.pick(0, x * 2, y * 2)[3]), [255, 255, 255, 0]);
+        d.undo();
+        assert!(call(&mut d, "draw", &json!({ "shape": "curve", "points": [[0, 6], [6, 6]], "color": "#654321" }), cx).is_err());
         call(&mut d, "draw", &json!({ "shape": "rectangle", "points": [[0, 0], [3, 3]], "color": "#123456", "filled": true }), cx).unwrap();
         let r = call(&mut d, "read_pixels", &json!({ "width": 5, "height": 1 }), cx).unwrap();
         assert!(r["text"].as_str().unwrap().contains("aaaa."), "{r}");

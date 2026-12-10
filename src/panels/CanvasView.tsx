@@ -17,7 +17,9 @@ import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, o
 /** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
 export const SUBGRID_MIN_CELL = 6;
 /** Formas: pintan con un grosor de uno. */
-const SHAPES: ToolId[] = ["line", "rectangle", "ellipse", "contour", "polygon"];
+const SHAPES: ToolId[] = ["line", "curve", "rectangle", "ellipse", "contour", "polygon"];
+/** La curva ya tiene principio y final: falta doblarla. */
+const BEND = "Mueve el ratón para doblar la curva. Clic o ↩ la fija; Esc la cancela";
 const DRAW: ToolId[] = ["pencil", "eraser", ...SHAPES];
 /** Herramientas desde las que ⌘ + arrastrar mueve (las demás ya mueven o usan ⌘ para otra cosa). */
 const TEMP_MOVE: ToolId[] = [...DRAW, "bucket", "gradient", "pipette"];
@@ -119,8 +121,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
   /**
    * Polígono a medias: sus esquinas y el puntero, en píxeles finos. Vive aquí:
    * el motor solo lo conoce mientras se pinta la vista previa y al cerrarlo.
+   * La curva es igual, con tres puntos: principio, final y hasta dónde se dobla.
    */
-  const poly = useRef<null | { pts: P[]; at: P | null; which: "fg" | "bg"; doc: string; frame: number; layer: number; rev: number; down: P | null }>(null);
+  const poly = useRef<null | { tool: "polygon" | "curve"; pts: P[]; at: P | null; which: "fg" | "bg"; doc: string; frame: number; layer: number; rev: number; down: P | null }>(null);
   const panning = useRef<null | { sx: number; sy: number; px: number; py: number }>(null);
   const lastPoint = useRef<P | null>(null);
   const spaceDown = useRef(false);
@@ -443,7 +446,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     }
     // Polígono: por dónde se cierra.
     const pl = poly.current;
-    if (pl && pl.pts.length > 1) {
+    if (pl?.tool === "polygon" && pl.pts.length > 1) {
       const n = step(d);
       const s = Math.max(Math.round(7 * dpr), Math.round(n * F) + 2 * Math.round(dpr));
       const mid = (v: number) => (Math.floor(v / n) + 0.5) * n * F;
@@ -624,7 +627,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   /* El polígono a medias se deja si cambia lo que había debajo. */
   useEffect(() => {
     const p = poly.current;
-    if (p && (tool !== "polygon" || p.doc !== doc.id || p.frame !== doc.frame || p.layer !== doc.layer || p.rev !== doc.meta.revision)) cancelPoly();
+    if (p && (tool !== p.tool || p.doc !== doc.id || p.frame !== doc.frame || p.layer !== doc.layer || p.rev !== doc.meta.revision)) cancelPoly();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool, doc.id, doc.frame, doc.layer, doc.meta.revision]);
 
@@ -1057,7 +1060,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const st = useApp.getState();
     const pts = !keep && p.at ? [...p.pts, p.at] : p.pts;
     try {
-      d.engine.stroke_begin(d.layer, d.frame, settings("polygon", p.which === "bg" ? st.bg : st.fg), pts[0].x, pts[0].y);
+      d.engine.stroke_begin(d.layer, d.frame, settings(p.tool, p.which === "bg" ? st.bg : st.fg), pts[0].x, pts[0].y);
       d.engine.stroke_path(new Int32Array(pts.flatMap((q) => [q.x, q.y])));
       if (keep) d.engine.stroke_end();
       else {
@@ -1082,6 +1085,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const p = poly.current;
     if (!p) return;
     if (p.pts.length < 2) return cancelPoly();
+    // Con Intro, la curva se queda como se ve.
+    if (p.tool === "curve" && p.pts.length === 2 && p.at) p.pts.push(p.at);
     paintPoly(true);
     poly.current = null;
     refresh(docRef.current.id);
@@ -1090,7 +1095,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   /** El punto al que va la siguiente esquina. */
   const polyPoint = (q: P, shift: boolean): P => {
-    const last = poly.current?.pts.at(-1);
+    const p = poly.current;
+    if (p?.tool === "curve" && p.pts.length > 1) return { x: q.x, y: q.y }; // el doblez va libre
+    const last = p?.pts.at(-1);
     const to = last && shift ? constrain(last, q, "line") : q;
     const cell = cellOf(docRef.current);
     return cell ? toCorner(to, cell) : { x: to.x, y: to.y };
@@ -1101,17 +1108,27 @@ export function CanvasView({ doc }: { doc: Doc }) {
     return Math.floor(a.x / n) === Math.floor(b.x / n) && Math.floor(a.y / n) === Math.floor(b.y / n);
   };
 
-  const polyDown = (e: React.PointerEvent<HTMLCanvasElement>, q: P & { sx: number; sy: number }, which: "fg" | "bg") => {
+  const polyDown = (e: React.PointerEvent<HTMLCanvasElement>, q: P & { sx: number; sy: number }, which: "fg" | "bg", tool: "polygon" | "curve") => {
     let d = docRef.current;
     const p = poly.current;
     if (!p) {
       if (d.meta.floating) commitFloating(d);
       d = activeDoc() ?? d;
       const at = polyPoint(q, false);
-      poly.current = { pts: [at], at: null, which, doc: d.id, frame: d.frame, layer: d.layer, rev: d.engine.revision(), down: null };
+      poly.current = { tool, pts: [at], at: null, which, doc: d.id, frame: d.frame, layer: d.layer, rev: d.engine.revision(), down: null };
       // Si en la capa no se puede pintar, se dice ya.
       if (!paintPoly(false)) return;
-      say("Clic en cada esquina. Doble clic o ↩ lo cierra; Esc lo cancela");
+      say(tool === "curve" ? "Arrastra hasta el final de la curva. Esc la cancela" : "Clic en cada esquina. Doble clic o ↩ lo cierra; Esc lo cancela");
+    } else if (p.tool === "curve") {
+      // Sin arrastrar: un clic pone el final y otro, el doblez.
+      const at = polyPoint(q, e.shiftKey);
+      if (p.pts.length === 1 && sameUnit(at, p.pts[0])) return;
+      p.pts.push(at);
+      if (p.pts.length > 2) return finishPoly();
+      p.at = at;
+      say(BEND);
+      schedule();
+      return;
     } else {
       // El clic derecho lo cierra, si no es con el que se empezó.
       if (which === "bg" && p.which === "fg") return finishPoly();
@@ -1140,6 +1157,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const at = polyPoint(toFine(e), e.shiftKey);
     if (sameUnit(at, p.pts[p.pts.length - 1])) return;
     p.pts.push(at);
+    if (p.tool === "curve") {
+      p.at = at;
+      say(BEND);
+    }
     schedule();
   };
 
@@ -1229,8 +1250,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     }
     // Lápiz, borrador y formas.
     if (DRAW.includes(t) && !poly.current && beyond(q)) return;
-    if (t === "polygon") {
-      polyDown(e, q, which);
+    if (t === "polygon" || t === "curve") {
+      polyDown(e, q, which, t);
       return;
     }
     const shape = t === "line" || t === "rectangle" || t === "ellipse" || t === "gradient" || t === "move";

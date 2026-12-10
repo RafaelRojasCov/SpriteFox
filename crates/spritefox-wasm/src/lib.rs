@@ -318,7 +318,8 @@ impl Engine {
         self.doc.stroke_move(&pts);
     }
 
-    /// Polígono: todos sus puntos, aplanados como en `stroke_move`.
+    /// Polígono: todos sus puntos, aplanados como en `stroke_move`. Curva:
+    /// principio, final y hasta dónde se dobla.
     pub fn stroke_path(&mut self, points: &[i32]) {
         let pts: Vec<(i32, i32)> = points.chunks_exact(2).map(|p| (p[0], p[1])).collect();
         self.doc.stroke_path(&pts);

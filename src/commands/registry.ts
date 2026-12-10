@@ -111,6 +111,7 @@ export const commands: Command[] = [
   { id: "tool.bucket", label: "Bote de pintura", keys: "g", group: "Herramientas", run: tool("bucket") },
   { id: "tool.gradient", label: "Degradado", keys: "shift+g", group: "Herramientas", run: tool("gradient") },
   { id: "tool.line", label: "Línea", keys: "l", group: "Herramientas", run: tool("line") },
+  { id: "tool.curve", label: "Curva", keys: "shift+l", group: "Herramientas", run: tool("curve") },
   { id: "tool.rectangle", label: "Rectángulo", keys: "u", group: "Herramientas", run: () => set((s) => ({ tool: s.tool === "rectangle" ? "ellipse" : "rectangle" })) },
   { id: "tool.ellipse", label: "Elipse", keys: "shift+u", group: "Herramientas", run: tool("ellipse") },
   { id: "tool.contour", label: "Contorno", keys: "d", group: "Herramientas", run: tool("contour") },

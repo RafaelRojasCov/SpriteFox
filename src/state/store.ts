@@ -10,7 +10,7 @@ import { resetPan } from "./view";
 import type { TimelineClip } from "./clip";
 import { baseName, platform, stripExt, type Backup, type OpenedFile, type SaveTarget } from "../platform";
 
-export type ToolId = "pencil" | "eraser" | "line" | "rectangle" | "ellipse" | "contour" | "polygon" | "bucket" | "gradient" | "pipette" | "marquee" | "lasso" | "wand" | "move" | "hand" | "zoom";
+export type ToolId = "pencil" | "eraser" | "line" | "curve" | "rectangle" | "ellipse" | "contour" | "polygon" | "bucket" | "gradient" | "pipette" | "marquee" | "lasso" | "wand" | "move" | "hand" | "zoom";
 /** Las que eligen un área (y mueven lo elegido). */
 export const isSelectTool = (t: ToolId) => t === "marquee" || t === "lasso" || t === "wand";
 export type SelectMode = "replace" | "add" | "subtract" | "intersect";
