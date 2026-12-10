@@ -133,7 +133,10 @@ pub fn tools(files: bool) -> Value {
         tool(
             "export_png",
             "Guarda el frame como PNG en disco.",
-            json!({ "path": {"type": "string", "description": "Ruta absoluta del .png."}, "frame": frame_prop(), "scale": {"type": "integer", "minimum": 1, "maximum": 32} }),
+            json!({
+                "path": {"type": "string", "description": "Ruta absoluta del .png."}, "frame": frame_prop(), "scale": {"type": "integer", "minimum": 1, "maximum": 32},
+                "skip_empty": {"type": "boolean", "description": "Si en el frame no se ve nada, no guarda el archivo y lo dice (false por defecto)."},
+            }),
             &["path"],
         ),
     ];

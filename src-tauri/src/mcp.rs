@@ -205,7 +205,11 @@ pub fn call_files(name: &str, a: &Value) -> Result<Value, String> {
                 return Err(format!("El sprite tiene {n} frames."));
             }
             let scale = a.get("scale").and_then(Value::as_u64).unwrap_or(1).clamp(1, 32) as u32;
-            let png = spritefox_core::export::png(&doc.sprite, frame as u32, spritefox_core::export::ExportOpts { scale, pixel_resolution: false }).map_err(|e| e.to_string())?;
+            let opts = spritefox_core::export::ExportOpts { scale, pixel_resolution: false };
+            if a.get("skip_empty") == Some(&json!(true)) && spritefox_core::empty::is_empty(&doc.sprite, frame as u32, opts, 1) {
+                return Ok(json!({ "text": format!("El frame {frame} está vacío: no se ha exportado.") }));
+            }
+            let png = spritefox_core::export::png(&doc.sprite, frame as u32, opts).map_err(|e| e.to_string())?;
             write_atomic(&out, &png)?;
             Ok(json!({ "text": format!("Exportado {}.", out.display()) }))
         }
@@ -408,6 +412,21 @@ mod tests {
         let png = dir.join("prueba.png");
         assert_eq!(call("export_png", json!({ "path": png.to_string_lossy() }))["isError"], false);
         assert!(fs::read(&png).unwrap().starts_with(b"\x89PNG"));
+        // Un frame vacío: se guarda como siempre, salvo que se pida saltarlo.
+        assert_eq!(call("add_frame", json!({}))["isError"], false);
+        let empty = dir.join("vacio.png");
+        let mut a = json!({ "path": empty.to_string_lossy(), "frame": 1, "skip_empty": true });
+        let r = call("export_png", a.clone());
+        assert_eq!(r["isError"], false);
+        assert!(r["content"][0]["text"].as_str().unwrap().contains("El frame 1 está vacío"), "{r}");
+        assert!(!empty.exists());
+        a["skip_empty"] = json!(false);
+        assert!(call("export_png", a)["content"][0]["text"].as_str().unwrap().starts_with("Exportado"));
+        assert!(empty.exists());
+        // Con algo que se ve, pedirlo no cambia nada.
+        let seen = dir.join("visto.png");
+        assert_eq!(call("export_png", json!({ "path": seen.to_string_lossy(), "skip_empty": true }))["isError"], false);
+        assert!(seen.exists());
         assert_eq!(call("save_file", json!({}))["isError"], true);
         let _ = fs::remove_dir_all(dir);
     }

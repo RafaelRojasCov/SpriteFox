@@ -81,6 +81,9 @@ export async function claudeCall(tool: string, rawArgs: unknown): Promise<Claude
       const path = absPath(a.path, ".png");
       const frame = num(a.frame) ?? d.frame;
       if (frame < 0 || frame >= d.meta.frames.length) throw new Error(`El sprite tiene ${d.meta.frames.length} frames.`);
+      if (a.skip_empty === true && d.engine.empty_frames(new Uint32Array([frame]), false, false).length > 0) {
+        return { text: `El frame ${frame} está vacío: no se ha exportado.` };
+      }
       const bytes = d.engine.export_png(frame, Math.min(32, Math.max(1, num(a.scale) ?? 1)), false);
       await platform.write({ name: baseName(path), path }, bytes);
       return { text: `Exportado ${path}.` };

@@ -13,6 +13,7 @@ mod image_layers;
 mod layers;
 pub mod color_mode;
 pub mod document;
+pub mod empty;
 pub mod export;
 pub mod format;
 pub mod history;

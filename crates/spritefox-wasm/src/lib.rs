@@ -50,6 +50,13 @@ impl Exporter {
         }
     }
 
+    /// Frames que una hoja deja fuera: su JSON sale como si no estuvieran.
+    pub fn skip(&mut self, frames: &[u32]) {
+        if let Some(Writer::Sheet(w)) = &mut self.writer {
+            w.skip(frames);
+        }
+    }
+
     /// Los bytes del archivo. `name`: cómo se va a llamar la imagen de la hoja.
     pub fn finish(&mut self, e: &Engine, name: &str) -> Result<Vec<u8>, JsError> {
         match self.writer.take() {
@@ -799,6 +806,12 @@ impl Engine {
 
     pub fn export_gif(&self, frames: &[u32], scale: u32, pixel_resolution: bool) -> Result<Vec<u8>, JsError> {
         export::gif(&self.doc.sprite, frames, opts(scale, pixel_resolution)).map_err(js)
+    }
+
+    /// De `frames`, los que no enseñan nada exportados así.
+    pub fn empty_frames(&self, frames: &[u32], pixel_resolution: bool, gif: bool) -> Vec<u32> {
+        let min_alpha = if gif { export::GIF_ALPHA } else { 1 };
+        spritefox_core::empty::empty_frames(&self.doc.sprite, frames, opts(1, pixel_resolution), min_alpha)
     }
 
     /// Lo que traía el archivo abierto y SpriteFox no tiene.

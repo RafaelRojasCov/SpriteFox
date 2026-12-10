@@ -2,9 +2,10 @@
 //! Todo sale de la misma composición que se ve en el lienzo.
 
 use crate::format::{encode_png, FormatError};
-use crate::model::{Direction, FrameIdx, Sprite};
+use crate::model::{Direction, FrameIdx, Sprite, Tag};
 use crate::render;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct ExportOpts {
@@ -68,13 +69,20 @@ fn resized() -> FormatError {
     FormatError("El sprite ha cambiado mientras se exportaba.".into())
 }
 
+fn no_frames() -> FormatError {
+    FormatError("No hay ningún frame que exportar.".into())
+}
+
+/// En un GIF, un píxel se ve desde este alfa; por debajo queda transparente.
+pub const GIF_ALPHA: u8 = 128;
+
 /// GIF animado en bucle infinito, frame a frame. Con 256 colores o menos los
-/// conserva exactos; si hay más, cuantiza (NeuQuant). Alfa < 128 se vuelve
-/// transparente.
+/// conserva exactos; si hay más, cuantiza (NeuQuant).
 pub struct GifWriter {
     enc: gif::Encoder<Vec<u8>>,
     size: (u32, u32),
     opts: ExportOpts,
+    empty: bool,
 }
 
 impl GifWriter {
@@ -86,7 +94,7 @@ impl GifWriter {
         }
         let mut enc = gif::Encoder::new(Vec::new(), size.0 as u16, size.1 as u16, &[]).map_err(fail)?;
         enc.set_repeat(gif::Repeat::Infinite).map_err(|e| FormatError(format!("No se pudo crear el GIF: {e}")))?;
-        Ok(GifWriter { enc, size, opts })
+        Ok(GifWriter { enc, size, opts, empty: true })
     }
 
     pub fn add(&mut self, sp: &Sprite, f: FrameIdx) -> Result<(), FormatError> {
@@ -95,16 +103,20 @@ impl GifWriter {
         }
         let (mut d, w, h) = frame_rgba(sp, f, self.opts);
         for p in d.chunks_exact_mut(4) {
-            p[3] = if p[3] < 128 { 0 } else { 255 };
+            p[3] = if p[3] < GIF_ALPHA { 0 } else { 255 };
         }
         let mut fr = gif::Frame::from_rgba_speed(w as u16, h as u16, &mut d, 10);
         let ms = sp.s.frames.get(f as usize).map_or(100, |x| x.duration_ms) as u32;
         fr.delay = (ms.div_ceil(10)).max(2) as u16;
         fr.dispose = gif::DisposalMethod::Background;
+        self.empty = false;
         self.enc.write_frame(&fr).map_err(|e| FormatError(format!("No se pudo escribir el GIF: {e}")))
     }
 
     pub fn finish(self) -> Result<Vec<u8>, FormatError> {
+        if self.empty {
+            return Err(no_frames());
+        }
         self.enc.into_inner().map_err(|e| FormatError(format!("No se pudo terminar el GIF: {e}")))
     }
 }
@@ -168,6 +180,7 @@ pub struct SheetWriter {
     size: (u32, u32),
     out: Vec<u8>,
     frames: Vec<SheetFrame>,
+    skipped: BTreeSet<FrameIdx>,
 }
 
 impl SheetWriter {
@@ -192,7 +205,25 @@ impl SheetWriter {
         if pow2 {
             (sw, sh) = (sw.next_power_of_two(), sh.next_power_of_two());
         }
-        Ok(SheetWriter { opts, cols, padding, frame: (fw, fh), size: (sw, sh), out: vec![0u8; sw as usize * sh as usize * 4], frames: Vec::new() })
+        Ok(SheetWriter { opts, cols, padding, frame: (fw, fh), size: (sw, sh), out: vec![0u8; sw as usize * sh as usize * 4], frames: Vec::new(), skipped: BTreeSet::new() })
+    }
+
+    /// Frames que se dejan fuera. El JSON sale como si el sprite no los tuviera:
+    /// los demás se numeran seguidos, cada etiqueta cubre los que le quedan y la
+    /// que se queda sin ninguno no sale.
+    pub fn skip(&mut self, frames: &[FrameIdx]) {
+        self.skipped.extend(frames);
+    }
+
+    /// Número de un frame sin contar los saltados. El de uno saltado es el del siguiente que queda.
+    fn number(&self, f: FrameIdx) -> FrameIdx {
+        f - self.skipped.range(..f).count() as u32
+    }
+
+    fn tag(&self, t: &Tag) -> Option<SheetTag> {
+        // Uno más allá del último, para que `to` sea el último que queda.
+        let (from, end) = (self.number(t.from), self.number(t.to + 1));
+        (from < end).then(|| SheetTag { name: t.name.clone(), from, to: end - 1, direction: t.direction })
     }
 
     pub fn add(&mut self, sp: &Sprite, f: FrameIdx) -> Result<(), FormatError> {
@@ -208,18 +239,22 @@ impl SheetWriter {
             let t = (((oy + y) * self.size.0 + ox) * 4) as usize;
             self.out[t..t + (fw * 4) as usize].copy_from_slice(&d[s..s + (fw * 4) as usize]);
         }
-        self.frames.push(SheetFrame { frame: f, x: ox, y: oy, w: fw, h: fh, duration_ms: info.duration_ms });
+        self.frames.push(SheetFrame { frame: self.number(f), x: ox, y: oy, w: fw, h: fh, duration_ms: info.duration_ms });
         Ok(())
     }
 
     /// (png, json).
     pub fn finish(self, sp: &Sprite, image_name: &str) -> Result<(Vec<u8>, String), FormatError> {
+        if self.frames.is_empty() {
+            return Err(no_frames());
+        }
+        let tags = sp.s.tags.iter().filter_map(|t| self.tag(t)).collect();
         let json = SheetJson {
             format: "spritefox-sheet/1",
             image: image_name.into(),
             size: self.size,
             frames: self.frames,
-            tags: sp.s.tags.iter().map(|t| SheetTag { name: t.name.clone(), from: t.from, to: t.to, direction: t.direction }).collect(),
+            tags,
         };
         Ok((encode_png(&self.out, self.size.0, self.size.1)?, serde_json::to_string_pretty(&json).unwrap()))
     }
