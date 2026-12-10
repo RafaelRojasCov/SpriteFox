@@ -28,6 +28,8 @@ npx tauri build --bundles app
 
 La app queda en `target/release/bundle/macos/SpriteFox.app`. Para trabajar en ella, `npx tauri dev`.
 
+Para sacar una versión, mira [`docs/publicar.md`](docs/publicar.md).
+
 ## Pruebas
 
 ```bash

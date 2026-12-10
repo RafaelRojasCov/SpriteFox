@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SpriteFox",
-  "version": "0.1.0",
   "identifier": "app.spritefox.editor",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5174",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/avisos.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -31,6 +31,15 @@
     "targets": ["app", "dmg"],
     "category": "public.app-category.graphics-design",
     "shortDescription": "Editor de pixel art y animación",
+    "copyright": "© 2026 Rafael Rojas. Licencia AGPL-3.0 o posterior.",
+    "macOS": {
+      "minimumSystemVersion": "13.3",
+      "signingIdentity": "-",
+      "files": {
+        "Resources/Licencias/LICENSE.txt": "../LICENSE",
+        "Resources/Licencias/AVISOS-DE-TERCEROS.txt": "../target/avisos/AVISOS-DE-TERCEROS.txt"
+      }
+    },
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
     "fileAssociations": [
       { "ext": ["spritefox", "pxed"], "name": "Proyecto SpriteFox", "role": "Editor", "mimeType": "application/x-spritefox" }
