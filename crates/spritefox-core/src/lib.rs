@@ -6,6 +6,7 @@ pub mod blend;
 mod cels;
 pub mod clip;
 pub mod frames_in;
+mod from_selection;
 mod gradient;
 mod center;
 mod image_layers;

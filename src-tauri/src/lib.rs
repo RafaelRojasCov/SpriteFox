@@ -194,6 +194,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &item(app, "file.new", "Nuevo sprite…", Some("CmdOrCtrl+N"))?,
             &item(app, "file.newFromClipboard", "Nuevo sprite con lo copiado", None)?,
+            &item(app, "file.newFromSelection", "Nuevo sprite desde la selección", None)?,
             &item(app, "file.open", "Abrir…", Some("CmdOrCtrl+O"))?,
             &item(app, "file.openAsLayers", "Abrir imágenes como capas…", None)?,
             &item(app, "file.openSequence", "Abrir imágenes como animación…", None)?,

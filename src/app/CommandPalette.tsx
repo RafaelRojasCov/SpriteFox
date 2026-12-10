@@ -1,7 +1,7 @@
 /** Paleta de comandos (S32): busca cualquier cosa, la hace y dice dónde está. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "../ui/overlays";
-import { commands, execute, shortcut } from "../commands/registry";
+import { commands, execute, shortcut, type Command } from "../commands/registry";
 import { search, whereIs } from "../commands/search";
 import { platform } from "../platform";
 import { useApp } from "../state/store";
@@ -11,6 +11,9 @@ export function CommandPalette() {
   if (!open) return null;
   return <Palette />;
 }
+
+/** Qué falta para poder usar un comando desactivado. */
+const missing = (c: Command) => (c.needs && !c.enabled?.() ? c.needs.charAt(0).toUpperCase() + c.needs.slice(1) : undefined);
 
 function Palette() {
   const [q, setQ] = useState("");
@@ -61,13 +64,14 @@ function Palette() {
             id={`cmd-${c.id}`}
             role="option"
             aria-selected={i === sel}
+            aria-disabled={missing(c) ? true : undefined}
             onPointerMove={() => setSel(i)}
             onClick={() => runAt(i)}
             className={`flex cursor-default items-center justify-between gap-4 rounded-xs px-2 py-1 ${i === sel ? "bg-surface-hover" : ""}`}
           >
             <span className="min-w-0">
-              <span className="block truncate text-base">{c.label}</span>
-              <span className="block truncate text-xs text-text-muted">{whereIs(c, platform.native)}</span>
+              <span className={`block truncate text-base ${missing(c) ? "text-text-muted" : ""}`}>{c.label}</span>
+              <span className="block truncate text-xs text-text-muted">{missing(c) ?? whereIs(c, platform.native)}</span>
             </span>
             {shortcut(c.id) && <kbd className="shrink-0 font-sans text-sm text-text-muted">{shortcut(c.id)}</kbd>}
           </li>

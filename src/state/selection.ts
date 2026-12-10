@@ -215,6 +215,21 @@ export async function newFromClipboard() {
   newFromCopied(await outside());
 }
 
+/** Sprite nuevo con lo que se ve en lo seleccionado, en el frame de ahora o en los elegidos. */
+export function newFromSelection() {
+  const d = activeDoc();
+  if (!d?.meta.selection) return;
+  // Lo que flota se suelta, como siempre que se cambia de pestaña.
+  commitFloating(d);
+  try {
+    const { meta: m } = addDoc(d.engine.from_selection(...editFrames(d), newSeed()), newName());
+    const n = m.frames.length;
+    say(`Sprite nuevo de ${m.width / m.subdivision}×${m.height / m.subdivision} px${n > 1 ? `, con ${n} frames` : ""}`);
+  } catch (e) {
+    say(String((e as Error).message ?? e));
+  }
+}
+
 function newFromCopied(img: Clip | null) {
   const c = img ?? get().clipboard;
   if (c) newFrom(c);
