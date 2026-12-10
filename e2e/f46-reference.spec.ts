@@ -117,9 +117,8 @@ test.describe("F46 Capas de referencia", () => {
     });
     expect(await place(app)).toEqual([0, 12, 32, 16]);
     await shows(app, 1, 7, RED);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    const buffer = readFileSync(await (await dl).path());
+    const dl = await app.save();
+    const buffer = readFileSync(await dl.path());
     const chooser = page.waitForEvent("filechooser");
     await app.key("Meta+o");
     await (await chooser).setFiles({ name: "otro.spritefox", mimeType: "application/octet-stream", buffer });

@@ -7,6 +7,7 @@ mod cels;
 pub mod clip;
 pub mod frames_in;
 mod from_selection;
+pub mod godot;
 mod gradient;
 mod center;
 mod image_layers;

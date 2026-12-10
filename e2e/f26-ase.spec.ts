@@ -87,9 +87,8 @@ test.describe("F26 Abrir y exportar .ase", () => {
     const m = await app.meta();
     expect([m.width, m.subdivision, m.dirty]).toEqual([32, 1, false]);
     // Guardar pide un .spritefox: el .ase no se pisa.
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    expect((await dl).suggestedFilename()).toBe("maceta.spritefox");
+    const dl = await app.save();
+    expect(dl.suggestedFilename()).toBe("maceta.spritefox");
   });
 
   test("F26-H2 a resolución de píxel", async ({ app }) => {

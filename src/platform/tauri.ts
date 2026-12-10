@@ -2,16 +2,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { baseName, isSprite, OPEN_KINDS, type FileKind, type Platform, type SaveTarget } from "./index";
+import { open } from "@tauri-apps/plugin-dialog";
+import { askWhere } from "../state/saveRequest";
+import { tauriFolders } from "./folders";
+import { baseName, isSprite, OPEN_KINDS, stripExt, type FileKind, type Platform, type SaveTarget } from "./index";
 
-const filters: Record<FileKind, { name: string; extensions: string[] }> = {
-  spritefox: { name: "Proyecto SpriteFox", extensions: ["spritefox"] },
-  png: { name: "Imagen PNG", extensions: ["png"] },
-  gif: { name: "GIF animado", extensions: ["gif"] },
-  ase: { name: "Sprite .ase", extensions: ["ase"] },
-  json: { name: "JSON", extensions: ["json"] },
-  palette: { name: "Paleta", extensions: ["gpl", "pal", "hex"] },
+/** Qué se guarda, y con qué extensiones. */
+const saves: Record<FileKind, { title: string; types: Record<string, string> }> = {
+  spritefox: { title: "Guardar el proyecto", types: { spritefox: "Proyecto de SpriteFox" } },
+  png: { title: "Guardar la imagen", types: { png: "Imagen PNG" } },
+  gif: { title: "Guardar el GIF", types: { gif: "GIF animado" } },
+  ase: { title: "Guardar el sprite", types: { ase: "Sprite con sus capas" } },
+  json: { title: "Guardar el JSON", types: { json: "JSON" } },
+  tres: { title: "Guardar para Godot", types: { tres: "Recurso de Godot" } },
+  palette: { title: "Guardar la paleta", types: { gpl: "Paleta GPL", pal: "Paleta PAL", hex: "Paleta HEX" } },
 };
 
 export const tauriPlatform: Platform = {
@@ -36,10 +40,12 @@ export const tauriPlatform: Platform = {
   async copied(png) {
     await invoke("clipboard_copied", png ?? new Uint8Array());
   },
-  async pickSave(suggested, kind) {
-    const path = await save({ defaultPath: suggested, filters: [filters[kind]] });
-    return path ? { name: baseName(path), path } : null;
+  async pickSave(suggested, kind, files) {
+    const types = Object.entries(saves[kind].types).map(([ext, label]) => ({ id: ext, ext, label }));
+    const type = types.find((t) => suggested.toLowerCase().endsWith(`.${t.ext}`)) ?? types[0];
+    return (await askWhere({ title: saves[kind].title, name: stripExt(suggested), types, type: type.id, files }))?.target ?? null;
   },
+  folders: tauriFolders,
   async write(target, bytes) {
     await invoke("file_write_atomic", bytes, { headers: { path: encodeURIComponent(target.path!) } });
   },

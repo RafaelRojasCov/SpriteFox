@@ -17,9 +17,8 @@ test.describe("F39 El nombre de antes", () => {
   test("F39-H2 un proyecto .pxed se abre y se guarda donde estaba", async ({ app, page }) => {
     await app.newSprite(8, 8);
     await app.click(2, 2);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    const buffer = readFileSync(await (await dl).path());
+    const dl = await app.save();
+    const buffer = readFileSync(await dl.path());
     const chooser = page.waitForEvent("filechooser");
     await app.key("Meta+o");
     await (await chooser).setFiles({ name: "viejo.pxed", mimeType: "application/zip", buffer });

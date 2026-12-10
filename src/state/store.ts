@@ -606,7 +606,7 @@ export async function openRecent(r: Recent) {
   }
 }
 
-function remember(path: string) {
+export function remember(path: string) {
   set((s) => ({ recent: [{ name: baseName(path), path }, ...s.recent.filter((r) => r.path !== path)].slice(0, 8) }));
 }
 
@@ -614,28 +614,7 @@ export function forgetRecent(path: string) {
   set((s) => ({ recent: s.recent.filter((r) => r.path !== path) }));
 }
 
-/** Guarda. Devuelve true si se guardó. Con `as`, pregunta siempre dónde. */
-export async function saveDoc(id: string, as = false): Promise<boolean> {
-  const d = get().docs.find((x) => x.id === id);
-  if (!d) return false;
-  let target = as ? null : d.target;
-  if (!target) {
-    target = await platform.pickSave(`${stripExt(d.name)}.spritefox`, "spritefox");
-    if (!target) return false;
-  }
-  try {
-    const bytes = d.engine.save();
-    await platform.write(target, bytes);
-    patchDoc(id, { target, path: target.path, name: target.name });
-    if (target.path) remember(target.path);
-    refresh(id);
-    say(`Guardado: ${target.name}`);
-    return true;
-  } catch (err) {
-    set({ dialog: { kind: "saveError", docId: id, message: String((err as Error).message ?? err) } });
-    return false;
-  }
-}
+export { saveDoc } from "./save";
 
 export function closeDoc(id: string, force = false) {
   const d = get().docs.find((x) => x.id === id);

@@ -13,13 +13,15 @@ import { Checkbox, NumberField, Segmented, Select, Slider, Switch, TextField } f
 import { roving } from "../ui/roving";
 import { Dialog, DialogClose, Popover } from "../ui/overlays";
 import { ColorPicker } from "../ui/color";
-import { PaletteGrid, ProgressBar } from "../ui/editor";
+import { PaletteGrid } from "../ui/editor";
 import { BLEND_MODES, Engine, framePixels, newSeed, readMeta, TAG_COLORS, TAG_COLOR_NAMES, normColor, paletteSections, withAlpha, type Direction } from "../engine/engine";
 import { PALETTES } from "../engine/palettes";
+import { readText } from "../state/save";
 import { platform, stripExt } from "../platform";
 import { ShortcutsDialog } from "./Shortcuts";
 import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
+import { ExportProgress, ResolutionField, useExport } from "./exporting";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -299,93 +301,8 @@ function RangeField({ doc, value, onChange }: { doc: Doc; value: Range; onChange
   );
 }
 
-function ResolutionField({ doc, value, onChange }: { doc: Doc; value: "pixel" | "subpixel"; onChange: (v: "pixel" | "subpixel") => void }) {
-  const sub = doc.meta.subdivision;
-  if (sub === 1) return null;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm text-text-muted">Resolución</span>
-      <Segmented label="Resolución" value={value} onChange={onChange} items={[{ value: "subpixel", label: `Sub-píxel (${sub}×)` }, { value: "pixel", label: "Píxel" }]} />
-      <p className="text-sm text-text-muted">{value === "pixel" ? "Un píxel de salida por píxel: cada bloque toma su color mayoritario." : "Conserva el detalle fino: cada sub-píxel es un píxel de salida."}</p>
-    </div>
-  );
-}
-
 async function finish(title: string, path: string | null) {
   toast({ kind: "success", title, action: platform.native && path ? { label: "Mostrar en Finder", onClick: () => void platform.reveal(path) } : undefined });
-}
-
-/** Deja que la interfaz responda. Con la ventana oculta, los temporizadores van a uno por segundo. */
-const breathe = (ms = 0) => new Promise<void>((done) => {
-  if (!document.hidden) return void setTimeout(done, ms);
-  const { port1, port2 } = new MessageChannel();
-  port1.onmessage = () => done();
-  port2.postMessage(null);
-});
-
-class Cancelled extends Error {}
-
-/** Recorre los frames. `saved` dice qué queda guardado si se cancela con `n` hechos. */
-type Each = (frames: number[], step: (frame: number, i: number) => void | Promise<void>, saved?: (n: number) => string) => Promise<void>;
-
-/** Una exportación en curso: cómo va y cómo cancelarla (entre un frame y el siguiente). */
-function useExport() {
-  const [busy, setBusy] = useState(false);
-  const [at, setAt] = useState<{ n: number; of: number } | null>(null);
-  const running = useRef<AbortController | null>(null);
-  useEffect(() => () => running.current?.abort(), []);
-
-  const start = async (job: (each: Each, check: () => Promise<void>) => Promise<void>) => {
-    if (running.current) return;
-    const { signal } = (running.current = new AbortController());
-    setBusy(true);
-    await breathe();
-    try {
-      await job(async (frames, step, saved) => {
-        const began = performance.now();
-        let last = -Infinity;
-        for (const [i, f] of frames.entries()) {
-          if (performance.now() - last > 30) {
-            // Si va a ser cosa de un momento, la barra solo molestaría.
-            if (performance.now() - began > 300) setAt({ n: i, of: frames.length });
-            await breathe();
-            last = performance.now();
-          }
-          if (signal.aborted) throw new Cancelled(saved?.(i));
-          await step(f, i);
-        }
-      }, async () => {
-        // Por si se ha cancelado mientras se montaba el archivo: con la ventana
-        // ocupada, lo pulsado tarda un momento en llegar.
-        await breathe(document.hidden ? 0 : 50);
-        if (signal.aborted) throw new Cancelled();
-      });
-    } catch (e) {
-      if (e instanceof Cancelled) toast({ kind: "info", title: `Exportación cancelada. ${e.message || "No se ha guardado nada."}` });
-      else toast({ kind: "error", title: `No se pudo exportar. ${errText(e)}` });
-    } finally {
-      running.current = null;
-      setBusy(false);
-      setAt(null);
-    }
-  };
-  /** Cerrar el diálogo a media exportación la cancela, y el diálogo se queda. */
-  const onOpenChange = (o: boolean) => {
-    if (o) return;
-    if (running.current) running.current.abort();
-    else close();
-  };
-  return { busy, at, start, onOpenChange };
-}
-
-function ExportProgress({ at }: { at: { n: number; of: number } | null }) {
-  if (!at) return null;
-  return (
-    <div className="mt-4 flex flex-col gap-1.5">
-      <p className="text-sm text-text-muted tabular-nums">Frame {at.n + 1} de {at.of}</p>
-      <ProgressBar label="Exportando los frames" value={Math.round((at.n / at.of) * 100)} />
-    </div>
-  );
 }
 
 /* ───────────── S24 Exportar ───────────── */
@@ -399,7 +316,7 @@ function ExportDialog({ doc }: { doc: Doc }) {
   const [res, setRes] = useState<"pixel" | "subpixel">("subpixel");
   const [ratio, setRatio] = useState(true);
   const [rx, ry] = exportRatio(doc, ratio);
-  const { busy, at, start, onOpenChange } = useExport();
+  const { busy, at, start, onOpenChange } = useExport(close);
   const sub = doc.meta.subdivision;
   const k = res === "pixel" ? 1 : sub;
   const ow = (doc.meta.width / sub) * k * scale * rx;
@@ -442,17 +359,18 @@ function ExportDialog({ doc }: { doc: Doc }) {
       close();
       await finish("Sprite exportado", t.path);
     } else {
-      const t = await platform.pickSave(`${base}-1.png`, "png");
-      if (!t) return;
-      const stem = stripExt(t.name).replace(/-\d+$/, "");
       const digits = String(frames.length).length;
+      const names = (name: string) => frames.map((_, i) => `${stripExt(name).replace(/-\d+$/, "")}-${String(i + 1).padStart(digits, "0")}.png`);
+      const t = await platform.pickSave(`${base}-1.png`, "png", names);
+      if (!t) return;
+      const all = names(t.name);
       await each(frames, async (f, i) => {
-        const name = `${stem}-${String(i + 1).padStart(digits, "0")}.png`;
+        const name = all[i];
         const target = i === 0 && t.name === name ? t : platform.sibling(t, name);
         await platform.write(target, doc.engine.export_png(f, scale, px, ratio));
       }, (n) => (n === 0 ? "" : n === 1 ? `Se ha guardado 1 de ${frames.length} PNG.` : `Se han guardado ${n} de ${frames.length} PNG.`));
       close();
-      await finish(`${frames.length} PNG exportados`, t.path);
+      await finish(`${frames.length} PNG exportados`, platform.sibling(t, all[0]).path);
     }
   });
 
@@ -503,11 +421,12 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const [range, setRange] = useState<Range>("all");
   const [padding, setPadding] = useState(0);
   const [pow2, setPow2] = useState(false);
+  const [godot, setGodot] = useState(false);
   const [scale, setScale] = useState(1);
   const [res, setRes] = useState<"pixel" | "subpixel">("subpixel");
   const [ratio, setRatio] = useState(true);
   const [rx, ry] = exportRatio(doc, ratio);
-  const { busy, at, start, onOpenChange } = useExport();
+  const { busy, at, start, onOpenChange } = useExport(close);
   const sub = doc.meta.subdivision;
   const k = res === "pixel" ? 1 : sub;
   const fw = (doc.meta.width / sub) * k * scale * rx;
@@ -525,21 +444,25 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const sw = up(cols * fw + padding * (cols - 1));
   const sh = up(rows * fh + padding * (rows - 1));
   const go = () => start(async (each, check) => {
-    const t = await platform.pickSave(`${stripExt(doc.name)}-sheet.png`, "png");
+    const t = await platform.pickSave(`${stripExt(doc.name)}-sheet.png`, "png", (name) => [name, ...["json", ...(godot ? ["tres"] : [])].map((e) => `${stripExt(name)}.${e}`)]);
     if (!t) return;
+    const tres = platform.sibling(t, `${stripExt(t.name)}.tres`);
+    const old = godot ? await readText(tres) : undefined;
     const out = doc.engine.start_sheet(n, layout, padding, pow2, scale, res === "pixel", ratio);
     try {
       out.skip(new Uint32Array(empty));
       await each(frames, (f) => out.add(doc.engine, f));
+      const resource = godot ? out.godot(doc.engine, t.name, old) : null;
       const png = out.finish(doc.engine, t.name);
       await check();
       await platform.write(t, png);
+      if (resource !== null) await platform.write(tres, new TextEncoder().encode(resource));
       await platform.write(platform.sibling(t, `${stripExt(t.name)}.json`), new TextEncoder().encode(out.json()));
     } finally {
       out.free();
     }
     close();
-    await finish("Sprite sheet exportado (PNG + JSON)", t.path);
+    await finish(`Sprite sheet exportado (PNG + JSON${godot ? " + TRES" : ""})`, t.path);
   });
   return (
     <Dialog
@@ -563,6 +486,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
           <NumberField label="Separación" value={padding} min={0} max={64} unit="px" onChange={setPadding} />
         </div>
         <Checkbox label="Tamaño en potencia de dos (64, 128, 256…)" checked={pow2} onChange={(v) => setPow2(v === true)} />
+        <Checkbox label="Añadir el recurso para Godot (.tres)" checked={godot} onChange={setGodot} />
         <ResolutionField doc={doc} value={res} onChange={setRes} />
         <RatioField doc={doc} value={ratio} onChange={setRatio} />
         {/* Alto fijo: si el texto crece al salir de un campo, el botón se mueve y el clic se pierde. */}

@@ -149,7 +149,7 @@ export function NumberField({
 /* ───────────── TextField ───────────── */
 
 export function TextField({
-  label, value, onChange, width = "w-full", maxLength, autoFocus, error, placeholder,
+  label, value, onChange, width = "w-full", maxLength, autoFocus, error, placeholder, suffix, dirty, onKeyDown,
 }: {
   label: string;
   value: string;
@@ -159,6 +159,11 @@ export function TextField({
   autoFocus?: boolean;
   error?: string | null;
   placeholder?: string;
+  /** Lo que sigue a lo escrito, como la extensión de un archivo. */
+  suffix?: string;
+  /** Esc es suyo: no cierra el diálogo. */
+  dirty?: boolean;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -171,19 +176,25 @@ export function TextField({
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm text-text-muted">{label}</label>
-      <input
-        ref={input}
-        id={id}
-        data-autofocus={autoFocus || undefined}
-        value={value}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        aria-invalid={!!error || undefined}
-        aria-describedby={error ? `${id}-err` : undefined}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
-        className={clsx(fieldBase, error ? fieldError : fieldOk, "h-7 px-2 placeholder:text-text-disabled", width)}
-      />
+      <div className={clsx("relative flex", width)}>
+        <input
+          ref={input}
+          id={id}
+          data-autofocus={autoFocus || undefined}
+          data-dirty={dirty || undefined}
+          value={value}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          onKeyDown={onKeyDown}
+          style={suffix ? { paddingRight: `calc(${suffix.length}ch + 1rem)` } : undefined}
+          aria-invalid={!!error || undefined}
+          aria-describedby={error ? `${id}-err` : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={autoFocus ? (e) => e.currentTarget.select() : undefined}
+          className={clsx(fieldBase, error ? fieldError : fieldOk, "h-7 w-full px-2 placeholder:text-text-disabled")}
+        />
+        {suffix && <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-text-muted">{suffix}</span>}
+      </div>
       {error && <p id={`${id}-err`} role="alert" className="text-xs text-danger">{error}</p>}
     </div>
   );

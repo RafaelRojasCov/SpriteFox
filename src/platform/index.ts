@@ -5,10 +5,11 @@
 import { tauriPlatform } from "./tauri";
 import { webPlatform } from "./web";
 import { tauriBackups, webBackups, type BackupStore } from "./recovery";
+import type { Folders } from "./folders";
 
 export type { Backup } from "./recovery";
 
-export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "palette";
+export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "tres" | "palette";
 
 /** Lo que se puede abrir: sprites (y lo que se abre como uno), imágenes sueltas o paletas. */
 export type OpenKind = "sprite" | "image" | "palette";
@@ -46,7 +47,10 @@ export interface Platform {
   copiedImage(): Promise<Uint8Array | null>;
   /** Se ha copiado algo en SpriteFox; con una PNG, queda también para las demás apps. */
   copied(png: Uint8Array | null): Promise<void>;
-  pickSave(suggested: string, kind: FileKind): Promise<SaveTarget | null>;
+  /** `files`: los archivos que se escribirán con ese nombre, si no es solo ese. */
+  pickSave(suggested: string, kind: FileKind, files?: (name: string) => string[]): Promise<SaveTarget | null>;
+  /** Las carpetas del Mac; null en el navegador. */
+  folders: Folders | null;
   write(target: SaveTarget, bytes: Uint8Array): Promise<void>;
   /** Destino junto a otro (mismo directorio, otro nombre), sin preguntar. */
   sibling(target: SaveTarget, name: string): SaveTarget;
