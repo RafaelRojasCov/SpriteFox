@@ -427,6 +427,12 @@ test.describe("F55 Varias paletas", () => {
     await expect(extra(app, "P14")).not.toBeInViewport();
     const box = (await panel(app).boundingBox())!;
     await grab(app, swatch(sprite(app), 0), [box.x + 60, box.y + box.height - 12]);
+    // Hasta el final: mientras se desplaza, lo de debajo del puntero cambia.
+    await expect.poll(() => sprite(app).evaluate((el) => {
+      let p: Element | null = el;
+      while (p && p.scrollHeight <= p.clientHeight + 1) p = p.parentElement;
+      return p ? p.scrollHeight - p.clientHeight - p.scrollTop : NaN;
+    })).toBeLessThan(1);
     await expect(extra(app, "P14")).toBeInViewport();
     await page.mouse.move(...(await inside(extra(app, "P14").getByRole("group"), 0.8)), { steps: 3 });
     await page.mouse.up();
