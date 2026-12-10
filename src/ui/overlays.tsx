@@ -62,7 +62,7 @@ const dialogWidth = { sm: "w-90", md: "w-120", lg: "w-160" } as const;
  * Un alertdialog no se cierra al hacer clic fuera.
  */
 export function Dialog({
-  open, onOpenChange, title, description, size = "md", children, actions, role = "dialog", keepOpen, onSubmit, onKeyDown,
+  open, onOpenChange, title, description, size = "md", children, actions, role = "dialog", keepOpen, over, onSubmit, onKeyDown,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -74,6 +74,8 @@ export function Dialog({
   role?: "dialog" | "alertdialog";
   /** Pulsar fuera no lo cierra. */
   keepOpen?: boolean;
+  /** Va encima de otro diálogo, que también se oscurece. */
+  over?: boolean;
   onSubmit?: () => void;
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
 }) {
@@ -104,7 +106,7 @@ export function Dialog({
           <RDialog.Portal forceMount>
             <RDialog.Overlay forceMount asChild>
               <motion.div
-                className="fixed inset-0 z-40 bg-(--px-scrim)"
+                className={clsx("fixed inset-0 bg-(--px-scrim)", over ? "z-50" : "z-40")}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}

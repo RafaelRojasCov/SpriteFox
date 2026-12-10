@@ -79,12 +79,8 @@ test.describe("F10 Importar animaciones", () => {
     expect(m.frames.map((f) => f.duration_ms)).toEqual([100, 300, 100]);
     expect(await colors(app, 3)).toEqual(HEX.slice(0, 3));
     // Guardar pide nombre: el GIF no se pisa.
-    const save = page.waitForEvent("download").catch(() => null);
-    await app.key("Meta+s");
-    const dl = await Promise.race([save, page.waitForTimeout(1500).then(() => null)]);
-    if (dl) {
-      expect(dl.suggestedFilename()).toBe("heroe.spritefox");
-      expect(readFileSync((await dl.path())!).subarray(0, 2).toString()).toBe("PK");
-    }
+    const dl = await app.save();
+    expect(dl.suggestedFilename()).toBe("heroe.spritefox");
+    expect(readFileSync(await dl.path()).subarray(0, 2).toString()).toBe("PK");
   });
 });

@@ -4,8 +4,8 @@
  */
 import { isSprite, OPEN_KINDS, type FileKind, type Platform, type SaveTarget } from "./index";
 
-const mime: Record<FileKind, string> = { spritefox: "application/zip", png: "image/png", gif: "image/gif", ase: "application/octet-stream", json: "application/json", palette: "text/plain" };
-const ext: Record<FileKind, string> = { spritefox: ".spritefox", png: ".png", gif: ".gif", ase: ".ase", json: ".json", palette: ".gpl" };
+const mime: Record<FileKind, string> = { spritefox: "application/zip", png: "image/png", gif: "image/gif", ase: "application/octet-stream", json: "application/json", tres: "text/plain", palette: "text/plain" };
+const ext: Record<FileKind, string> = { spritefox: ".spritefox", png: ".png", gif: ".gif", ase: ".ase", json: ".json", tres: ".tres", palette: ".gpl" };
 
 type Picker = (o: object) => Promise<{ name: string; createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
 const showSave = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
@@ -33,7 +33,7 @@ function download(name: string, bytes: Uint8Array, type: string): Promise<void> 
   return queue;
 }
 
-const kindOf = (name: string): FileKind => (name.endsWith(".png") ? "png" : name.endsWith(".gif") ? "gif" : name.endsWith(".ase") ? "ase" : name.endsWith(".json") ? "json" : "spritefox");
+const kindOf = (name: string): FileKind => (name.endsWith(".png") ? "png" : name.endsWith(".gif") ? "gif" : name.endsWith(".ase") ? "ase" : name.endsWith(".json") ? "json" : name.endsWith(".tres") ? "tres" : "spritefox");
 
 const readAll = (files: File[]) =>
   Promise.all(files.map(async (f) => ({ name: f.name, path: null, bytes: new Uint8Array(await f.arrayBuffer()) })));
@@ -43,6 +43,7 @@ let ours = false;
 
 export const webPlatform: Platform = {
   native: false,
+  folders: null,
   openFiles(kind = "sprite", multiple = true) {
     return new Promise((resolve) => {
       const input = document.createElement("input");

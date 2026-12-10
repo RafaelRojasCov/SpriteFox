@@ -14,7 +14,7 @@ export const KEYWORDS: Record<string, string> = {
   "file.newFromClipboard": "new sprite from clipboard paste portapapeles pegar imagen image crear",
   "file.open": "open load import cargar importar imagen image png",
   "file.save": "save",
-  "file.saveAs": "save as duplicar copia copy",
+  "file.saveAs": "save as duplicar copia copy extensión formato tipo carpeta godot tres spriteframes asset",
   "file.close": "close tab pestaña",
   "file.export": "export png gif ase render imagen animación animation",
   "file.exportSheet": "export spritesheet atlas json texture hoja unity godot",

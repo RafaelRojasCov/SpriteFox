@@ -113,9 +113,7 @@ test.describe("F52 Todo junto", () => {
   test("F52-H6 seleccionar no deja nada por guardar", async ({ app, page }) => {
     await app.newSprite(8, 8);
     await app.click(1, 1);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    await dl;
+    await app.save();
     await app.key("Meta+a");
     expect((await app.meta()).dirty).toBe(false);
     await app.key("Meta+d");

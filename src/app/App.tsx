@@ -20,6 +20,7 @@ import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
 import { Home } from "../screens/Home";
 import { DialogHost } from "../dialogs/Dialogs";
+import { SaveDialog } from "../dialogs/SaveDialog";
 import { CommandPalette } from "./CommandPalette";
 import { Guide } from "./Guide";
 import { Engine } from "../engine/engine";
@@ -136,6 +137,7 @@ export function App() {
           {doc ? <Editor key={doc.id} doc={doc} /> : <Home />}
         </div>
         <DialogHost />
+        <SaveDialog />
         <CommandPalette />
         <AppToast />
         <ToastViewport />

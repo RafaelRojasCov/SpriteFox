@@ -70,6 +70,14 @@ impl Exporter {
         }
     }
 
+    /// El recurso de Godot (.tres) de una hoja sin terminar. `old`: el que había en su sitio.
+    pub fn godot(&self, e: &Engine, name: &str, old: Option<String>) -> String {
+        match &self.writer {
+            Some(Writer::Sheet(w)) => w.godot(&e.doc.sprite, name, old.as_deref()),
+            _ => String::new(),
+        }
+    }
+
     /// El JSON de la hoja, ya terminada.
     pub fn json(&self) -> String {
         self.json.clone()

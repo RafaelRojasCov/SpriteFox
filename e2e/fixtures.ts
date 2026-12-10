@@ -5,7 +5,7 @@
  * - Se quita showSaveFilePicker para que guardar y exportar terminen en una descarga que Playwright captura.
  * - Los clics sobre el lienzo se dan en coordenadas de píxel del sprite, no de pantalla.
  */
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Download, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 type Meta = {
@@ -165,6 +165,16 @@ export class App {
   async key(k: string) {
     await this.page.keyboard.press(k);
     await this.page.waitForTimeout(30);
+  }
+
+  /** ⌘S con un documento sin destino y Guardar, tal cual lo propone el diálogo: la descarga. */
+  async save(): Promise<Download> {
+    const dl = this.page.waitForEvent("download");
+    await this.key("Meta+s");
+    const dlg = this.page.getByRole("dialog", { name: /^Guardar/ });
+    await dlg.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(dlg).toBeHidden();
+    return dl;
   }
 
   /** Escaneo de accesibilidad de la pantalla visible; devuelve las violaciones serias o críticas. */

@@ -45,9 +45,7 @@ test.describe("F15 Recuperar el trabajo tras un cierre (S30)", () => {
     await app.newSprite(8, 8);
     await app.click(1, 1);
     await backup(app);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    await dl;
+    await app.save();
     await app.newSprite(8, 8);
     await app.click(1, 1);
     await backup(app);

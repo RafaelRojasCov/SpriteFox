@@ -2,6 +2,7 @@
 //! Todo sale de la misma composición que se ve en el lienzo.
 
 use crate::format::{encode_png, FormatError};
+use crate::godot::{sprite_frames, Cell};
 use crate::model::{Direction, FrameIdx, Sprite, Tag};
 use crate::render;
 use serde::{Deserialize, Serialize};
@@ -191,6 +192,8 @@ pub struct SheetWriter {
     size: (u32, u32),
     out: Vec<u8>,
     frames: Vec<SheetFrame>,
+    /// Los mismos, con el número que tienen en el sprite.
+    cells: Vec<Cell>,
     skipped: BTreeSet<FrameIdx>,
 }
 
@@ -216,7 +219,7 @@ impl SheetWriter {
         if pow2 {
             (sw, sh) = (sw.next_power_of_two(), sh.next_power_of_two());
         }
-        Ok(SheetWriter { opts, cols, padding, frame: (fw, fh), size: (sw, sh), out: vec![0u8; sw as usize * sh as usize * 4], frames: Vec::new(), skipped: BTreeSet::new() })
+        Ok(SheetWriter { opts, cols, padding, frame: (fw, fh), size: (sw, sh), out: vec![0u8; sw as usize * sh as usize * 4], frames: Vec::new(), cells: Vec::new(), skipped: BTreeSet::new() })
     }
 
     /// Frames que se dejan fuera. El JSON sale como si el sprite no los tuviera:
@@ -250,8 +253,14 @@ impl SheetWriter {
             let t = (((oy + y) * self.size.0 + ox) * 4) as usize;
             self.out[t..t + (fw * 4) as usize].copy_from_slice(&d[s..s + (fw * 4) as usize]);
         }
+        self.cells.push(Cell { frame: f, x: ox, y: oy, w: fw, h: fh });
         self.frames.push(SheetFrame { frame: self.number(f), x: ox, y: oy, w: fw, h: fh, duration_ms: info.duration_ms });
         Ok(())
+    }
+
+    /// El recurso de Godot que usa esta hoja (ver `godot`).
+    pub fn godot(&self, sp: &Sprite, image_name: &str, old: Option<&str>) -> String {
+        sprite_frames(sp, &self.cells, image_name, old)
     }
 
     /// (png, json).

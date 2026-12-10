@@ -5,9 +5,7 @@ test.describe("F07 Guardar, cerrar y reabrir", () => {
   test("F07-H1 ⌘S descarga un .spritefox que se reabre igual", async ({ app, page }) => {
     await app.newSprite(8, 8);
     await app.click(3, 3);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    const file = await dl;
+    const file = await app.save();
     expect(file.suggestedFilename().normalize("NFC")).toBe("Sin título 1.spritefox");
     const path = await file.path();
     expect(readFileSync(path).subarray(0, 2).toString()).toBe("PK");
@@ -48,9 +46,8 @@ test.describe("F07 Guardar, cerrar y reabrir", () => {
     await expect(page.getByRole("tab", { name: "punto.png" })).toBeVisible();
     expect(await app.pick(1, 1)).toBe(FG);
     // Guardar un PNG abierto pide un nombre .spritefox nuevo, no sobrescribe el PNG.
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    expect((await dl).suggestedFilename()).toBe("punto.spritefox");
+    const dl = await app.save();
+    expect(dl.suggestedFilename()).toBe("punto.spritefox");
   });
 
   test("F07-E3 archivo dañado muestra un error claro", async ({ app, page }) => {
@@ -66,18 +63,17 @@ test.describe("F07 Guardar, cerrar y reabrir", () => {
     await app.click(1, 1);
     const downloads: string[] = [];
     page.on("download", (d) => downloads.push(d.suggestedFilename()));
+    await app.save();
+    await app.click(2, 2);
     await app.key("Meta+s");
     await app.key("Meta+s");
-    await page.waitForTimeout(400);
-    expect(downloads.length).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => downloads.length).toBe(3);
     expect((await app.meta()).dirty).toBe(false);
   });
 
   test("F07-E5 deshacer hasta el punto guardado quita el «editado»", async ({ app, page }) => {
     await app.newSprite(8, 8);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    await dl;
+    await app.save();
     await app.click(1, 1);
     expect((await app.meta()).dirty).toBe(true);
     await app.key("Meta+z");

@@ -94,9 +94,8 @@ test.describe("F19 Grupos de la paleta", () => {
   test("F19-H4 los grupos se guardan con el sprite", async ({ app, page }) => {
     await app.newSprite(8, 8);
     await group(app, "Piel", 4);
-    const dl = page.waitForEvent("download");
-    await app.key("Meta+s");
-    const path = await (await dl).path();
+    const dl = await app.save();
+    const path = await dl.path();
     const chooser = page.waitForEvent("filechooser");
     await app.key("Meta+o");
     await (await chooser).setFiles({ name: "copia.spritefox", mimeType: "application/zip", buffer: readFileSync(path) });
