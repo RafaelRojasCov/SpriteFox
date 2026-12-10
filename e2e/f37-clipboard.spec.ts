@@ -16,10 +16,7 @@ const wrote = (app: App) =>
 const floating = (app: App) => app.state<any>("s => s.docs.find(d => d.id === s.activeId).meta.floating");
 const docs = (app: App) => app.state<any[]>("s => s.docs.map(d => [d.name, d.meta.width, d.meta.height, d.meta.dirty])");
 const command = async (app: App, name: string) => {
-  await app.key("Meta+k");
-  await app.page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
-  await app.page.keyboard.type(name);
-  await app.page.keyboard.press("Enter");
+  await app.command(name);
 };
 
 test.describe("F37 Portapapeles del sistema", () => {

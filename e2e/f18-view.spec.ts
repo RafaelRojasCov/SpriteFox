@@ -12,10 +12,9 @@ test.describe("F18 Centrar y vista en espejo", () => {
     await app.click(7, 0);
     await app.key("m");
     await app.drag([6, 0], [7, 1]);
-    await app.key("Meta+k");
-    await page.keyboard.type("centrar en horizontal");
-    await page.keyboard.press("Enter");
-    expect([await app.pick(3, 0), await app.pick(7, 0)]).toEqual([FG, "#00000000"]);
+    await app.command("centrar en horizontal");
+    // La orden corre cuando la búsqueda termina de cerrarse.
+    await expect.poll(async () => [await app.pick(3, 0), await app.pick(7, 0)]).toEqual([FG, "#00000000"]);
   });
 
   test("F18-H2 la vista en espejo no cambia los píxeles, y se dibuja donde se ve", async ({ app, page }) => {

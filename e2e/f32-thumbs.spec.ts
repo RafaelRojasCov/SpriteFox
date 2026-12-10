@@ -108,9 +108,7 @@ test.describe("F32 Miniaturas en la timeline", () => {
 
   test("F32-E4 también se buscan por su nombre", async ({ app, page }) => {
     await app.openSample();
-    await app.key("Meta+k");
-    await page.keyboard.type("miniaturas");
-    await page.keyboard.press("Enter");
+    await app.command("miniaturas");
     await expect(thumb(app, /^Brote, frame 1/)).toHaveCount(1);
   });
 });

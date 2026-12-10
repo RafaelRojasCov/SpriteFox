@@ -3,10 +3,7 @@ import { test, expect, type App } from "./fixtures";
 import { png } from "./png";
 
 const command = async (app: App, name: string) => {
-  await app.key("Meta+k");
-  await app.page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
-  await app.page.keyboard.type(name);
-  await app.page.keyboard.press("Enter");
+  await app.command(name);
 };
 async function load(app: App, file: { name: string; mimeType: string; buffer: Buffer }) {
   const chooser = app.page.waitForEvent("filechooser");

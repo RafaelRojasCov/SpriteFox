@@ -9,9 +9,7 @@ const sheet = { name: "heroe.png", mimeType: "image/png", buffer: png(32, 32, (x
 
 async function open(app: App, command: string, file: { name: string; mimeType: string; buffer: Buffer }) {
   const chooser = app.page.waitForEvent("filechooser");
-  await app.key("Meta+k");
-  await app.page.keyboard.type(command);
-  await app.page.keyboard.press("Enter");
+  await app.command(command);
   await (await chooser).setFiles(file);
 }
 const colors = async (app: App, n: number) => Promise.all(Array.from({ length: n }, (_, f) => app.pick(3, 3, f)));

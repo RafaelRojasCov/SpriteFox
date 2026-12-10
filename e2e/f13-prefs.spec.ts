@@ -116,7 +116,7 @@ test.describe("F13 Personalizar", () => {
     await page.keyboard.type("girar 180");
     expect(await app.axe("S32")).toEqual([]);
     await page.keyboard.press("Enter");
-    expect((await app.meta()).undo_label).toBe("girar 180°");
+    await expect.poll(async () => (await app.meta()).undo_label).toBe("girar 180°");
   });
 
   test("F13-E3 paleta de comandos sin resultados", async ({ app, page }) => {

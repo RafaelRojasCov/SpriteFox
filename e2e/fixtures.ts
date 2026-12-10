@@ -53,6 +53,15 @@ export class App {
     this.page = page;
   }
 
+  /** Ejecuta una orden desde la búsqueda (⌘K). La orden corre justo después de cerrarla: se espera a que haya corrido. */
+  async command(name: string) {
+    await this.key("Meta+k");
+    await expect(this.page.getByRole("combobox")).toBeFocused();
+    await this.page.keyboard.type(name);
+    await this.page.keyboard.press("Enter");
+    await this.page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+  }
+
   /** Estado de la app (Zustand) serializable. */
   state<T>(fn: string): Promise<T> {
     return this.page.evaluate(`(() => { const s = window.__spritefox.useApp.getState(); return (${fn})(s); })()`) as Promise<T>;

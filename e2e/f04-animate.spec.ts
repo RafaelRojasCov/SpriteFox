@@ -239,9 +239,7 @@ test.describe("F04 Animar", () => {
     await app.newSprite(8, 8);
     await app.click(1, 1);
     const cmd = async (text: string) => {
-      await app.key("Meta+k");
-      await page.keyboard.type(text);
-      await page.keyboard.press("Enter");
+      await app.command(text);
     };
     await cmd("duplicar el cel");
     let m = await app.meta();

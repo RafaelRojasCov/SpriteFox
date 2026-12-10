@@ -8,10 +8,7 @@ const file = (name: string, c: number[], w = 4, h = 4) => ({ name, mimeType: "im
 const RUN = [file("correr-10.png", BLUE), file("correr-1.png", RED), file("correr-2.png", GREEN)];
 
 const command = async (app: App, name: string) => {
-  await app.key("Meta+k");
-  await app.page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
-  await app.page.keyboard.type(name);
-  await app.page.keyboard.press("Enter");
+  await app.command(name);
 };
 async function choose(app: App, files: ReturnType<typeof file>[], name = "imágenes como animación") {
   const chooser = app.page.waitForEvent("filechooser");

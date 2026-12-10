@@ -30,9 +30,7 @@ async function drop(app: App, files: ReturnType<typeof file>[]) {
   }, files.map((f) => ({ name: f.name, type: f.mimeType, bytes: [...f.buffer] })));
 }
 const command = async (app: App, name: string) => {
-  await app.key("Meta+k");
-  await app.page.keyboard.type(name);
-  await app.page.keyboard.press("Enter");
+  await app.command(name);
 };
 
 test.describe("F17 Imágenes como capas", () => {

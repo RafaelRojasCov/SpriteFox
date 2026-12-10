@@ -154,9 +154,7 @@ test.describe("F02 Elegir y gestionar colores", () => {
     await app.newSprite(8, 8);
     await app.click(1, 1);
     const cmd = async () => {
-      await app.key("Meta+k");
-      await page.keyboard.type("modo de color");
-      await page.keyboard.press("Enter");
+      await app.command("modo de color");
     };
     await cmd();
     const dlg = page.getByRole("dialog", { name: "Modo de color" });

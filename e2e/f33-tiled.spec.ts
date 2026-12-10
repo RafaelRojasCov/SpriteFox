@@ -132,9 +132,7 @@ test.describe("F33 Modo mosaico", () => {
 
   test("F33-E5 se busca por su nombre", async ({ app, page }) => {
     await app.newSprite(8, 8);
-    await app.key("Meta+k");
-    await page.keyboard.type("mosaico");
-    await page.keyboard.press("Enter");
+    await app.command("mosaico");
     await expect.poll(() => app.state("s => s.tiled")).toBe("both");
   });
 });

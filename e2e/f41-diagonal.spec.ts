@@ -133,7 +133,7 @@ test.describe("F41 Simetría diagonal", () => {
     await page.waitForFunction(() => document.activeElement?.tagName === "INPUT");
     await page.keyboard.type("simetría en diagonal");
     await page.getByRole("option", { name: /diagonal ↗/ }).click();
-    expect(await app.state("s => s.symmetry.up")).toBe(true);
+    await expect.poll(() => app.state("s => s.symmetry.up")).toBe(true);
     await page.evaluate(() => (window as any).__spritefox.execute("view.symmetryUp"));
     await app.click(1, 3);
     expect(await painted(app)).toBe("1,3");

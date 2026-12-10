@@ -83,9 +83,7 @@ test.describe("F31 Opacidad de cel", () => {
   test("F31-N1 un cel vacío o el fondo no tienen", async ({ app, page }) => {
     const run = (text: string) => page.evaluate((t) => (window as any).__spritefox.useApp.setState({ status: t }), text);
     const ask = async () => {
-      await app.key("Meta+k");
-      await page.keyboard.type("propiedades del cel");
-      await page.keyboard.press("Enter");
+      await app.command("propiedades del cel");
     };
     await app.newSprite(8, 8);
     await run("");
