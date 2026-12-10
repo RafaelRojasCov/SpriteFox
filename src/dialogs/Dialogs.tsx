@@ -316,8 +316,8 @@ async function finish(title: string, path: string | null) {
 }
 
 /** Deja que la interfaz responda. Con la ventana oculta, los temporizadores van a uno por segundo. */
-const breathe = () => new Promise<void>((done) => {
-  if (!document.hidden) return void setTimeout(done);
+const breathe = (ms = 0) => new Promise<void>((done) => {
+  if (!document.hidden) return void setTimeout(done, ms);
   const { port1, port2 } = new MessageChannel();
   port1.onmessage = () => done();
   port2.postMessage(null);
@@ -355,8 +355,9 @@ function useExport() {
           await step(f, i);
         }
       }, async () => {
-        // Por si se ha cancelado mientras se montaba el archivo.
-        await breathe();
+        // Por si se ha cancelado mientras se montaba el archivo: con la ventana
+        // ocupada, lo pulsado tarda un momento en llegar.
+        await breathe(document.hidden ? 0 : 50);
         if (signal.aborted) throw new Cancelled();
       });
     } catch (e) {
