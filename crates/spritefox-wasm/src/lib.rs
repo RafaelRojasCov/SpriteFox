@@ -589,6 +589,49 @@ impl Engine {
         self.doc.palette_add(c, section).map_err(js)
     }
 
+    /// La paleta del sprite vuelve a ser la de un sprite nuevo.
+    pub fn palette_reset(&mut self) {
+        self.doc.palette_reset();
+    }
+
+    /// Paleta nueva, al final; un color por línea (o ninguno). Devuelve su id.
+    pub fn palettes_add(&mut self, name: &str, colors: &str) -> Result<u32, JsError> {
+        let colors = if colors.trim().is_empty() { vec![] } else { spritefox_core::palette_io::read(colors.as_bytes()).map_err(js)? };
+        self.doc.palettes_add(name, &colors).map_err(js)
+    }
+
+    pub fn palettes_remove(&mut self, id: u32) -> Result<(), JsError> {
+        self.doc.palettes_remove(id).map_err(js)
+    }
+
+    pub fn palettes_rename(&mut self, id: u32, name: &str) -> Result<(), JsError> {
+        self.doc.palettes_rename(id, name).map_err(js)
+    }
+
+    /// Lleva una paleta (0 = la del sprite) al puesto `to`, contado sin ella.
+    pub fn palettes_move(&mut self, id: u32, to: usize) -> Result<(), JsError> {
+        self.doc.palettes_move(id, to).map_err(js)
+    }
+
+    /// Esa paleta pasa a ser la del sprite, y la del sprite se queda con las demás, con el nombre `name`.
+    pub fn palettes_use(&mut self, id: u32, name: &str) -> Result<(), JsError> {
+        self.doc.palettes_use(id, name).map_err(js)
+    }
+
+    pub fn palettes_color_add(&mut self, id: u32, color: &str) -> Result<(), JsError> {
+        let c = hex_to_rgba(color).ok_or_else(|| JsError::new("color no válido"))?;
+        self.doc.palettes_color_add(id, c).map_err(js)
+    }
+
+    pub fn palettes_color_remove(&mut self, id: u32, i: usize) -> Result<(), JsError> {
+        self.doc.palettes_color_remove(id, i).map_err(js)
+    }
+
+    /// Lleva el color `i` de una paleta a la posición `pos` de otra (o de la misma, sin contarlo a él). Devuelve dónde queda.
+    pub fn palettes_color_move(&mut self, from: u32, i: usize, to: u32, section: usize, pos: usize) -> Result<usize, JsError> {
+        self.doc.palettes_color_move(from, i, to, section, pos).map_err(js)
+    }
+
     pub fn palette_group_add(&mut self, name: &str, from: Option<usize>) -> Result<u32, JsError> {
         self.doc.palette_group_add(name, from).map_err(js)
     }

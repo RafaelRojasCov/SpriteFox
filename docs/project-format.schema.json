@@ -175,6 +175,40 @@
         }
       }
     },
+    "palettes": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "Paletas que acompañan a la del sprite («palette»), por orden. Solo son para tener los colores a mano.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "colors"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "colors": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "$ref": "#/$defs/rgba"
+            }
+          }
+        }
+      }
+    },
+    "palette_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "default": 0,
+      "description": "Cuántas de «palettes» van antes que la del sprite."
+    },
     "layers": {
       "type": "array",
       "minItems": 1,

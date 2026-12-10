@@ -178,6 +178,18 @@ pub struct Structure {
     pub palette: Vec<Rgba>,
     /// Por orden; cada uno llega hasta donde empieza el siguiente.
     pub palette_groups: Vec<PaletteGroup>,
+    /// Las demás paletas, para tenerlas a mano. Ver `palettes`.
+    pub palettes: Vec<ExtraPalette>,
+    /// Cuántas de las demás van antes que la del sprite.
+    pub palette_at: usize,
+}
+
+/// Una paleta que no es la del sprite. Ver `palettes`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExtraPalette {
+    pub id: u32,
+    pub name: String,
+    pub colors: Vec<Rgba>,
 }
 
 /// Grupo con nombre de la paleta. Ver `palette_groups`.

@@ -19,6 +19,7 @@ import {
 } from "../state/selection";
 import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
+import { resetPalette } from "../state/spritePalettes";
 import { toggleShading } from "../state/shading";
 import { togglePressure } from "../state/pen";
 import { afterOverlay } from "../ui/afterOverlay";
@@ -261,6 +262,8 @@ export const commands: Command[] = [
   { id: "palette.next", label: "Color siguiente de la paleta", keys: "]", group: "Ver", run: () => stepColor(1), enabled: hasDoc },
   { id: "palette.prev", label: "Color anterior de la paleta", keys: "[", group: "Ver", run: () => stepColor(-1), enabled: hasDoc },
   { id: "palette.update", label: "Actualizar el color de la paleta", group: "Ver", run: go("Actualizar el color"), enabled: hasDoc },
+  { id: "palette.reset", label: "Restablecer la paleta por defecto", group: "Ver", run: resetPalette, enabled: hasDoc },
+  { id: "palette.add", label: "Añadir otra paleta…", group: "Ver", run: go("Añadir paleta"), enabled: hasDoc },
   { id: "palette.load", label: "Cargar paleta…", group: "Ver", run: () => void loadPalette(), enabled: hasDoc },
   { id: "palette.save", label: "Guardar paleta…", group: "Ver", run: () => void savePalette(), enabled: hasDoc },
   { id: "palette.edit", label: "Editar paleta…", keys: "f4", group: "Ver", run: dialog({ kind: "palette" }), enabled: hasDoc },
