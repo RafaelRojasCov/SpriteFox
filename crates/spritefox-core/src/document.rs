@@ -19,6 +19,8 @@ pub enum Tool {
     Contour,
     /// Una esquina por punto: ver `stroke_path`.
     Polygon,
+    /// Una línea doblada, de un punto a otro: ver `stroke_path`.
+    Curve,
     /// Mover el contenido del cel (en unidades del pincel: píxeles o sub-píxeles).
     Move,
     /// Degradado de `color` a `color2`, desde donde se empieza hasta donde se suelta.
@@ -420,7 +422,7 @@ struct Stroke {
     /// Primera y última posición en unidades del pincel.
     start: (i32, i32),
     last: (i32, i32),
-    /// Contorno y polígono: los puntos, en unidades del pincel.
+    /// Contorno, polígono y curva: los puntos, en unidades del pincel.
     path: Vec<(i32, i32)>,
     /// Últimas unidades pintadas, para el trazo limpio (pixel-perfect).
     recent: Vec<(i32, i32)>,
@@ -872,6 +874,7 @@ impl Document {
                 Tool::Ellipse => "elipse",
                 Tool::Contour => "contorno",
                 Tool::Polygon => "polígono",
+                Tool::Curve => "curva",
                 Tool::Move => "mover cel",
                 Tool::Gradient => "degradado",
             },
@@ -949,21 +952,26 @@ impl Document {
         self.stroke.as_mut().unwrap().start = (x.div_euclid(n), y.div_euclid(n));
     }
 
-    /// Polígono: cambia todos sus puntos (píxeles finos).
+    /// Polígono: cambia todos sus puntos (píxeles finos). Curva: su principio,
+    /// su final y hasta dónde se dobla.
     pub fn stroke_path(&mut self, points: &[(i32, i32)]) -> Rect {
         let Some(n) = self.stroke.as_ref().map(|st| self.unit_size(&st.settings)) else { return Rect::default() };
         self.stroke.as_mut().unwrap().path = points.iter().map(|&(x, y)| (x.div_euclid(n), y.div_euclid(n))).collect();
         self.draw_path()
     }
 
-    /// Vuelve a la imagen de antes y pinta la forma que cierran los puntos.
+    /// Vuelve a la imagen de antes y pinta la forma que cierran los puntos, o la curva.
     fn draw_path(&mut self) -> Rect {
         let st = self.stroke.as_ref().unwrap();
         let n = self.unit_size(&st.settings);
         let (w, h) = (self.sprite.width as i32, self.sprite.height as i32);
         // Un lienzo más a cada lado: con simetría o en mosaico, lo de fuera puede caer dentro.
         let far = w.max(h);
-        let units = crate::polygon::units(&st.path, st.settings.filled, (-far / n, -far / n, (w + far) / n, (h + far) / n));
+        let clip = (-far / n, -far / n, (w + far) / n, (h + far) / n);
+        let units = match st.settings.tool {
+            Tool::Curve => crate::curve::units(&st.path, clip),
+            _ => crate::polygon::units(&st.path, st.settings.filled, clip),
+        };
         self.sprite.images.get_mut(&st.image).unwrap().data.copy_from_slice(&st.before.data);
         for u in units {
             self.dab(u);

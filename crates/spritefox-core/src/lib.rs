@@ -11,6 +11,7 @@ mod center;
 mod image_layers;
 mod layers;
 pub mod color_mode;
+mod curve;
 pub mod document;
 pub mod export;
 pub mod format;
