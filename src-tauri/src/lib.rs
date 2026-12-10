@@ -268,6 +268,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         true,
         &[
             &item(app, "layer.new", "Nueva capa", Some("Shift+CmdOrCtrl+N"))?,
+            &item(app, "layer.addReference", "Añadir imagen de referencia…", None)?,
             &item(app, "layer.properties", "Propiedades de capa…", None)?,
             &item(app, "layer.duplicate", "Duplicar capa", Some("CmdOrCtrl+J"))?,
             &item(app, "layer.delete", "Borrar capa", None)?,

@@ -4,6 +4,7 @@
  */
 import { brushFromSelection, brushName, currentBrush, toggleSaved } from "../state/brushes";
 import { platform } from "../platform";
+import { addReference } from "../state/reference";
 import { deleteFrames, nudgeFrames, foldGroup, groupLayers, ungroupLayers, toggleLoop } from "../state/timeline";
 import { withAlpha } from "../engine/engine";
 import { recoveryIdle, showRecovery } from "../state/recovery";
@@ -168,6 +169,7 @@ export const commands: Command[] = [
 
   { id: "layer.new", label: "Nueva capa", keys: "shift+n", group: "Capa", run: addLayer, enabled: hasDoc },
   { id: "layer.newMenu", label: "Nueva capa", keys: "shift+mod+n", group: "Capa", run: addLayer, enabled: hasDoc, native: true },
+  { id: "layer.addReference", label: "Añadir imagen de referencia…", group: "Capa", run: addReference, enabled: hasDoc },
   { id: "layer.properties", label: "Propiedades de capa…", keys: "shift+p", group: "Capa", run: () => { const d = activeDoc(); if (d) set({ dialog: { kind: "layer", layerId: d.layer } }); }, enabled: hasDoc },
   { id: "layer.duplicate", label: "Duplicar capa (o las elegidas)", keys: "mod+j", group: "Capa", run: duplicateLayers, enabled: hasDoc, native: true },
   { id: "layer.copy", label: "Copiar capa (o las elegidas)", group: "Capa", run: copyLayers, enabled: hasDoc },

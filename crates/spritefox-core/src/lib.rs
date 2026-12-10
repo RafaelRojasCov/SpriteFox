@@ -24,6 +24,7 @@ mod palette_groups;
 mod polygon;
 pub mod palette_io;
 pub mod pen;
+pub mod reference;
 pub mod render;
 pub mod silhouette;
 mod rotsprite;

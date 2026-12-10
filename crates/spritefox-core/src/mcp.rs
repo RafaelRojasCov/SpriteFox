@@ -51,7 +51,7 @@ fn color_prop() -> Value {
 /// archivo `.spritefox` con el que trabaja y no hay herramientas de la ventana.
 pub fn tools(files: bool) -> Value {
     let mut list = vec![
-        tool("get_document", "Describe el sprite: tamaño en píxeles, subdivisión, capas (de arriba abajo, con su id), frames, tags, paleta y qué se puede deshacer.", json!({}), &[]),
+        tool("get_document", "Describe el sprite: tamaño en píxeles, subdivisión, capas (de arriba abajo, con su id; las de tipo reference son imágenes guía: no son parte del dibujo ni se puede pintar en ellas), frames, tags, paleta y qué se puede deshacer.", json!({}), &[]),
         tool(
             "read_pixels",
             "Lee los colores que se ven en un área del frame (todas las capas visibles, a resolución de píxel). Devuelve una leyenda de letras a colores y una fila de texto por cada línea; «.» es transparente. Como mucho 128×128.",
@@ -455,12 +455,17 @@ pub fn info(doc: &Document, cx: Ctx) -> Value {
         .iter()
         .rev()
         .map(|l| {
-            json!({
+            let mut out = json!({
                 "id": l["id"], "name": l["name"], "kind": l["kind"], "parent": l["parent"],
                 "visible": l["visible"], "locked": l["locked"], "background": l["is_background"],
                 "opacity": (l["opacity"].as_u64().unwrap_or(255) * 100 + 127) / 255,
                 "clip": l["clip"], "onion_ignore": l["onion_ignore"], "blend": l["blend"],
-            })
+            });
+            if let Some(r) = l.get("reference") {
+                let px = |k: &str| r[k].as_f64().unwrap_or(0.0) / sub as f64;
+                out["reference"] = json!({ "x": px("x"), "y": px("y"), "width": px("w"), "height": px("h"), "image_width": r["image_width"], "image_height": r["image_height"] });
+            }
+            out
         })
         .collect();
     let frames: Vec<Value> = doc.sprite.s.frames.iter().enumerate().map(|(i, f)| json!({ "index": i, "duration_ms": f.duration_ms })).collect();

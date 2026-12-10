@@ -5,7 +5,7 @@
  * copiar (memoria del wasm → putImageData). Los trazos se mandan al motor en
  * lotes por frame de animación, no en cada evento del ratón.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { framePixels, silhouettePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
 import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
 import { brushCanvas, loadBrush } from "../state/brushes";
@@ -14,6 +14,7 @@ import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
 import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, zoomAnchor } from "../state/view";
+import { ReferenceView } from "./referenceView";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
 /** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
@@ -99,6 +100,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const onionSwap = useApp((s) => s.onionSwap);
   const onionOpacity = useApp((s) => s.onionOpacity);
   const size = useRef({ w: 0, h: 0 });
+  const [guides] = useState(() => new ReferenceView());
   const lastZoom = useRef(doc.zoom);
   const raf = useRef(0);
   const docRef = useRef(doc);
@@ -222,6 +224,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       sheets(next.current, st.onionNext, 1, st.onionSwap ? c.onionPrev : c.onionNext);
     }
     blit(sprite.current, d.frame);
+    guides.prepare(d);
   }, []);
 
   /* ───────────── Dibujo del viewport ───────────── */
@@ -353,8 +356,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.globalAlpha = 1;
     }
     ctx.imageSmoothingEnabled = false;
-    // Y las rejillas por debajo, para no partir la forma.
+    const at = { x0, y0, W, H, F: cell / sub };
+    // En silueta, ni rejillas por encima que partan la forma ni referencias que la tapen.
     if (st.silhouette) grids();
+    else guides.drawUnder(ctx, d, at);
     if (st.onion && !st.silhouette && m.frames.length > 1 && !st.playing) {
       // Los más lejanos, más tenues.
       const base = st.onionOpacity / 100;
@@ -367,6 +372,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.globalAlpha = 1;
     }
     for (const [x, y] of copies) ctx.drawImage(sprite.current, x, y, W, H);
+    if (!st.silhouette) guides.drawOver(ctx, d, at);
     if (copies.length > 1) {
       // Las copias, algo apagadas: el sprite es el del centro.
       ctx.globalAlpha = 0.3;
@@ -469,7 +475,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const moving = !!(m.floating || liveT.current);
     const selTool = st.tool === "marquee" || st.tool === "move" || (isSelectTool(st.tool) && moving);
     const box = liveT.current ?? m.floating ?? (m.selection ? boxOf(m.selection) : null);
-    if (selTool && box && dg?.kind !== "select" && dg?.kind !== "lasso") {
+    guides.drawHandles(ctx, d, at, c.accent, dpr);
+    if (selTool && box && !guides.placing(d) && dg?.kind !== "select" && dg?.kind !== "lasso") {
       const cs = corners(box);
       ctx.save();
       ctx.lineWidth = 1;
@@ -610,6 +617,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       draw();
     });
   }, [draw, updateSprite]);
+  guides.ready = schedule;
 
   /* Tamaño del viewport */
   useLayoutEffect(() => {
@@ -671,7 +679,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   useEffect(() => {
     schedule();
-  }, [grid, tool, theme, checker, symmetry, tiled, doc.zoom, unit, brushSize, brushImage, schedule]);
+  }, [grid, tool, theme, checker, symmetry, tiled, doc.zoom, doc.layer, unit, brushSize, brushImage, schedule]);
 
   /* Al cambiar de documento, el zoom de referencia es el suyo, y el foco va al lienzo si no estaba en otro sitio. */
   useLayoutEffect(() => {
@@ -1234,6 +1242,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
     }
     if (st.playing) useApp.setState({ playing: false });
     if (isSelectTool(t) && e.button !== 0) return;
+    if (e.button === 0 && t === "move" && guides.begin(d, toFineF(e))) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.button === 0 && (isSelectTool(t) || (t === "move" && (d.meta.selection || d.meta.floating)))) {
       beginSelection(e, t, !tempMove && (e.metaKey || e.ctrlKey));
       return;
@@ -1332,6 +1344,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       schedule();
       return;
     }
+    if (guides.move(docRef.current, toFineF(e), e.shiftKey)) {
+      schedule();
+      return;
+    }
     if (poly.current) poly.current.at = polyPoint(q, e.shiftKey);
     const dg = drag.current;
     if (dg) {
@@ -1340,7 +1356,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       // Cursor según lo que hay debajo (manija, girar, mover…).
       const t = useApp.getState().tool;
       const box = isSelectTool(t) || t === "move" ? selectionBox(docRef.current) : null;
-      if (box && !spaceDown.current) {
+      const guide = t === "move" && !spaceDown.current ? guides.cursor(docRef.current, toFineF(e)) : null;
+      if (guide) {
+        e.currentTarget.style.cursor = mirrored(guide, docRef.current.flipped);
+      } else if (box && !spaceDown.current) {
         const ff = toFineF(e);
         const hit = hitAt(docRef.current, box, ff, ff.f, t);
         e.currentTarget.style.cursor = t === "move" && hit.kind === "outside" ? "move" : mirrored(cursorFor(hit, box.angle), docRef.current.flipped);
@@ -1389,6 +1408,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (view.current) view.current.style.cursor = spaceDown.current ? "grab" : "";
       return;
     }
+    if (guides.end()) return;
     const dg = drag.current;
     if (dg) {
       drag.current = null;

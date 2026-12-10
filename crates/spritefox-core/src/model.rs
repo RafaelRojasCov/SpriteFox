@@ -24,6 +24,8 @@ pub enum ColorMode {
 pub enum LayerKind {
     Image,
     Group,
+    /// Una imagen guía, que no es parte del dibujo. Ver `reference`.
+    Reference,
 }
 
 /// Cómo se mezcla una capa con lo de debajo. Ver `blend`.
@@ -135,6 +137,9 @@ pub struct Layer {
     pub onion_ignore: bool,
     #[serde(default)]
     pub blend: BlendMode,
+    /// La imagen de una capa de referencia.
+    #[serde(skip)]
+    pub reference: Option<crate::reference::Reference>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -277,6 +282,9 @@ impl Sprite {
                     _ => return Err(format!("la capa {} tiene un padre que no es un grupo", l.name)),
                 }
             }
+            if (l.kind == LayerKind::Reference) != l.reference.is_some() {
+                return Err(format!("a la capa de referencia {} le falta su imagen", l.name));
+            }
         }
         let n = self.s.frames.len() as u32;
         for t in &self.s.tags {
@@ -290,7 +298,7 @@ impl Sprite {
             }
         }
         for ((l, f), c) in &self.s.cels {
-            if *f >= n || self.layer(*l).is_none() || !self.images.contains_key(&c.image) {
+            if *f >= n || self.layer(*l).is_none_or(|l| l.kind == LayerKind::Reference) || !self.images.contains_key(&c.image) {
                 return Err("un cel apunta a algo que no existe".into());
             }
         }

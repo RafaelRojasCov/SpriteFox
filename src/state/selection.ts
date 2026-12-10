@@ -4,6 +4,7 @@
  */
 import { copyFrames, cutFrames, pasteTimeline, tellSystem } from "./clip";
 import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type ToolId } from "./store";
+import { activeReference, nudgeReference, placeReference } from "./reference";
 import { Engine, framePixels, newSeed, readMeta, type Meta, type Transform } from "../engine/engine";
 import { platform } from "../platform";
 
@@ -95,6 +96,8 @@ export function reselect() {
 export function transform() {
   const d = activeDoc();
   if (!d || d.meta.floating) return;
+  const guide = activeReference(d);
+  if (guide) return placeReference(d.id, guide.id);
   if (!d.meta.selection) {
     const r = d.engine.content_rect(targets(d), ...editFrames(d));
     const x = Math.max(0, r[0]);
@@ -310,6 +313,7 @@ export function clearSelection() {
 /** Flechas: mueve lo seleccionado un paso (levantándolo si hace falta). */
 export function nudge(dx: number, dy: number) {
   const d = activeDoc();
+  if (d && nudgeReference(d, dx * step(d), dy * step(d))) return;
   if (!d || (!d.meta.selection && !d.meta.floating)) return;
   if (!liftSelection(d, false)) {
     refresh(d.id);

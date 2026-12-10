@@ -278,7 +278,16 @@ impl Document {
             let twin = !clip.has(l.parent) && self.sprite.s.layers.iter().any(|o| o.uuid == l.uuid);
             let name = if twin { format!("{} copia", l.name) } else { l.name.clone() };
             map.insert(l.id, id);
-            made.push(Layer { id, uuid: self.ids.uuid(), name, is_background: false, ..(*l).clone() });
+            let mut reference = l.reference.clone();
+            if let Some(r) = &mut reference {
+                let (to, from) = (self.sprite.subdivision as i32, clip.subdivision as i32);
+                let k = to as f64 / from as f64;
+                // Como `fit_image`: en el centro, sin partir píxeles.
+                let center = |space: u32, size: u32| ((space as f64 - size as f64 * k) / 2.0 / to as f64).floor() * to as f64;
+                r.stretch(k, k);
+                r.shift(center(self.sprite.width, clip.width), center(self.sprite.height, clip.height));
+            }
+            made.push(Layer { id, uuid: self.ids.uuid(), name, is_background: false, reference, ..(*l).clone() });
         }
         for l in &mut made {
             l.parent = l.parent.and_then(|p| map.get(&p).copied()).or(parent);

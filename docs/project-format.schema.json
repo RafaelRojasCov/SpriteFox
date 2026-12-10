@@ -18,7 +18,11 @@
   ],
   "properties": {
     "format_version": {
-      "const": 1
+      "enum": [
+        1,
+        2
+      ],
+      "description": "2 si hay alguna capa de referencia; si no, 1."
     },
     "app": {
       "type": "object",
@@ -206,8 +210,54 @@
           "kind": {
             "enum": [
               "image",
-              "group"
+              "group",
+              "reference"
             ]
+          },
+          "reference": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Solo en las capas de tipo reference, y obligatorio en ellas: una imagen guía que no es parte del dibujo.",
+            "required": [
+              "image",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "properties": {
+              "image": {
+                "$ref": "#/$defs/uuid",
+                "description": "PNG en images/<image>.png. No está en la lista images."
+              },
+              "x": {
+                "type": "number",
+                "description": "Su caja en el lienzo, en píxeles finos y con decimales."
+              },
+              "y": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number",
+                "minimum": 1
+              },
+              "height": {
+                "type": "number",
+                "minimum": 1
+              },
+              "flip": {
+                "type": "boolean",
+                "default": false,
+                "description": "Volteada en horizontal, antes de girarla."
+              },
+              "turn": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3,
+                "default": 0,
+                "description": "Cuartos de vuelta a la derecha."
+              }
+            }
           },
           "name": {
             "type": "string",

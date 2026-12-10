@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleAlert, Copy, Trash2 } from "lucide-react";
 import { claudeCommands, claudeSetup } from "../state/claude";
+import { ReferenceFields } from "./ReferenceFields";
+import { isLocked, type Place } from "../state/reference";
 import { discardBackup, recoveryIdle, restoreBackup } from "../state/recovery";
 import { Button, IconButton } from "../ui/button";
 import { clsx } from "clsx";
@@ -858,6 +860,9 @@ function LayerDialog({ doc, layerId }: { doc: Doc; layerId: number }) {
   const [clip, setClip] = useState(l?.clip ?? false);
   const [onionIgnore, setOnionIgnore] = useState(l?.onion_ignore ?? false);
   const [blend, setBlend] = useState<string>(l?.blend ?? "normal");
+  const guide = l?.reference;
+  const [place, setPlace] = useState(guide && ([guide.x, guide.y, guide.w, guide.h] as Place));
+  const [placeOk, setPlaceOk] = useState(true);
   if (!l) return null;
   const i = doc.meta.layers.findIndex((x) => x.id === layerId);
   const canClip = l.kind === "image" && !l.is_background && doc.meta.layers.slice(0, i).some((o) => o.parent === l.parent && o.kind === "image");
@@ -866,10 +871,10 @@ function LayerDialog({ doc, layerId }: { doc: Doc; layerId: number }) {
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title={l.kind === "group" ? "Propiedades del grupo" : "Propiedades de capa"}
+      title={guide ? "Imagen de referencia" : l.kind === "group" ? "Propiedades del grupo" : "Propiedades de capa"}
       size="sm"
-      onSubmit={() => { if (!empty) { run((d) => d.engine.layer_set(layerId, JSON.stringify({ name, opacity, clip: clip && canClip, onion_ignore: onionIgnore, blend }))); close(); } }}
-      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" disabled={empty}>Aplicar</Button></>}
+      onSubmit={() => { if (!empty && placeOk) { run((d) => d.engine.layer_set(layerId, JSON.stringify(guide ? { name, opacity, ...(String(place) !== String([guide.x, guide.y, guide.w, guide.h]) && { place }) } : { name, opacity, clip: clip && canClip, onion_ignore: onionIgnore, blend }))); close(); } }}
+      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" disabled={empty || !placeOk}>Aplicar</Button></>}
     >
       <div className="flex flex-col gap-4">
         <TextField label="Nombre" value={name} onChange={setName} maxLength={256} autoFocus error={empty ? "Escribe un nombre." : null} />
@@ -880,7 +885,16 @@ function LayerDialog({ doc, layerId }: { doc: Doc; layerId: number }) {
           </div>
           <NumberField label="Opacidad" hideLabel value={opacity} min={0} max={255} onChange={setOpacity} disabled={l.is_background} />
         </div>
-        {l.is_background ? <p className="text-sm text-text-muted">El fondo siempre es opaco.</p> : (
+        {guide && place ? (
+          <ReferenceFields
+            place={place}
+            sub={doc.meta.subdivision}
+            locked={isLocked(doc, l)}
+            onChange={setPlace}
+            onValidityChange={setPlaceOk}
+            note={`Imagen de ${guide.image_width}×${guide.image_height}. Es una guía: no sale al exportar ni se puede pintar en ella.`}
+          />
+        ) : l.is_background ? <p className="text-sm text-text-muted">El fondo siempre es opaco.</p> : (
           <div className="flex flex-col gap-1.5">
             <Select label="Modo de fusión" value={blend} onChange={setBlend} options={BLEND_MODES.map(([value, label]) => ({ value, label }))} />
             <p className="text-sm text-text-muted">{l.kind === "group" ? "El grupo entero se mezcla así con lo que hay debajo." : "Cómo se mezclan sus colores con los de debajo."}</p>

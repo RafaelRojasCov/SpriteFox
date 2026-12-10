@@ -489,6 +489,8 @@ pub struct LayerMeta {
     pub onion_ignore: bool,
     pub blend: BlendMode,
     pub depth: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reference: Option<crate::reference::ReferenceMeta>,
 }
 
 #[derive(Serialize)]
@@ -536,6 +538,8 @@ pub struct LayerProps {
     pub clip: Option<bool>,
     pub onion_ignore: Option<bool>,
     pub blend: Option<BlendMode>,
+    /// Dónde va una referencia: [x, y, ancho, alto] en píxeles finos.
+    pub place: Option<[f64; 4]>,
 }
 
 pub struct Document {
@@ -566,6 +570,7 @@ pub enum Error {
     Locked,
     Hidden,
     NotImage,
+    Reference,
 }
 
 impl std::fmt::Display for Error {
@@ -575,6 +580,7 @@ impl std::fmt::Display for Error {
             Error::Locked => write!(f, "La capa está bloqueada."),
             Error::Hidden => write!(f, "La capa está oculta."),
             Error::NotImage => write!(f, "En un grupo no se puede dibujar: elige una capa de imagen."),
+            Error::Reference => write!(f, "La capa de referencia es solo una guía: para dibujar, elige otra capa."),
         }
     }
 }
@@ -626,6 +632,7 @@ impl Document {
                     is_background: is_bg,
                     continuous: false,
                     collapsed: false,
+                    reference: None,
                     clip: false,
                     onion_ignore: false,
                     blend: BlendMode::Normal,
@@ -706,6 +713,7 @@ impl Document {
                     blend: l.blend,
                     opacity: l.opacity,
                     depth: sp.depth(l.id),
+                    reference: l.reference.as_ref().map(|r| r.meta()),
                 })
                 .collect(),
             frames: sp.s.frames.clone(),
@@ -755,6 +763,9 @@ impl Document {
 
     pub(crate) fn drawable(&self, layer: LayerId) -> Result<(), Error> {
         let l = self.sprite.layer(layer).ok_or_else(|| Error::Invalid("Esa capa no existe.".into()))?;
+        if l.kind == LayerKind::Reference {
+            return Err(Error::Reference);
+        }
         if l.kind != LayerKind::Image {
             return Err(Error::NotImage);
         }
@@ -1479,6 +1490,7 @@ impl Document {
                 is_background: false,
                 continuous: false,
                 collapsed: false,
+                reference: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,
@@ -1513,6 +1525,9 @@ impl Document {
         if self.sprite.layer(id).is_none() {
             return Err(Error::Invalid("Esa capa no existe.".into()));
         }
+        if p.place.is_some() && self.sprite.effectively_locked(id) {
+            return Err(Error::Locked);
+        }
         let label = if p.name.is_some() {
             "renombrar capa"
         } else if p.visible.is_some() {
@@ -1525,11 +1540,17 @@ impl Document {
             "papel cebolla de la capa"
         } else if p.blend.is_some() {
             "modo de fusión"
+        } else if p.place.is_some() {
+            "colocar la referencia"
         } else {
             "propiedades de capa"
         };
         self.structural(label, vec![], |sp, _| {
             let l = sp.s.layers.iter_mut().find(|l| l.id == id).unwrap();
+            let guide = l.kind == LayerKind::Reference;
+            if let (Some(r), Some(v)) = (&mut l.reference, p.place) {
+                r.set_place(v);
+            }
             if let Some(v) = p.name {
                 let v = v.trim();
                 if !v.is_empty() {
@@ -1549,13 +1570,13 @@ impl Document {
                 l.collapsed = v;
             }
             if let Some(v) = p.clip {
-                l.clip = v && !l.is_background;
+                l.clip = v && !l.is_background && !guide;
             }
             if let Some(v) = p.onion_ignore {
                 l.onion_ignore = v;
             }
             if let Some(v) = p.blend {
-                if !l.is_background {
+                if !l.is_background && !guide {
                     l.blend = v;
                 }
             }
@@ -1820,6 +1841,8 @@ impl Document {
         self.sprite.width = pw * to as u32;
         self.sprite.height = ph * to as u32;
         self.sprite.subdivision = to;
+        let k = to as f64 / from as f64;
+        crate::reference::all(&mut self.sprite.s).for_each(|r| r.stretch(k, k));
         let after = Box::new(self.sprite.clone());
         self.history.push(Entry { label: "subdivisión".into(), ops: vec![Op::Sprite { before, after }] });
         self.changed();
@@ -1876,6 +1899,7 @@ impl Document {
             }
             None => self.whole(label, |sp| {
                 let (cw, ch) = (sp.width as i32, sp.height as i32);
+                crate::reference::all(&mut sp.s).for_each(|r| r.mirror(horizontal, cw as f64, ch as f64));
                 let offs = crate::cels::image_offsets(sp);
                 for (id, img) in sp.images.iter_mut() {
                     flip_img(img);
@@ -1902,6 +1926,7 @@ impl Document {
         };
         self.whole(label, |sp| {
             let (cw, ch) = (sp.width as i32, sp.height as i32);
+            crate::reference::all(&mut sp.s).for_each(|r| r.rotate(q, cw as f64, ch as f64));
             let offs = crate::cels::image_offsets(sp);
             for (id, img) in sp.images.iter_mut() {
                 if let Some(&(ox, oy)) = offs.get(id) {
@@ -1947,6 +1972,7 @@ impl Document {
         }
         self.whole("tamaño del sprite", |sp| {
             let (ow, oh) = (sp.width as i32, sp.height as i32);
+            crate::reference::all(&mut sp.s).for_each(|r| r.stretch(fw as f64 / ow as f64, fh as f64 / oh as f64));
             let (s, opw, oph, w, h) = (sub as i32, ow / sub as i32, oh / sub as i32, w as i32, h as i32);
             // Se muestrea en bloques de sub-píxel para no partir píxeles al escalar.
             let back = |v: i32, op: i32, np: i32| (v.div_euclid(s) * op).div_euclid(np) * s + v.rem_euclid(s);
@@ -1987,6 +2013,7 @@ impl Document {
         self.whole("tamaño del lienzo", |sp| {
             // Los cels no se recortan: lo que queda fuera del lienzo se guarda y
             // vuelve a verse si el lienzo crece.
+            crate::reference::all(&mut sp.s).for_each(|r| r.shift(dx as f64, dy as f64));
             let offs = crate::cels::image_offsets(sp);
             for (id, img) in sp.images.iter_mut() {
                 let (ox, oy) = offs.get(id).copied().unwrap_or((0, 0));
