@@ -55,6 +55,8 @@ export interface Doc {
   flipped?: boolean;
   /** Grupos de la paleta plegados. */
   folded?: number[];
+  /** Colores de la paleta elegidos para sombrear. */
+  ramp?: string[];
 }
 
 export type DialogState =
@@ -134,7 +136,7 @@ export interface AppState {
   gradient: { radial: boolean; dither: 0 | 2 | 4 | 8; toTransparent: boolean };
   /** Opacidad de la herramienta, 0–255 (lápiz, borrador, formas y bote). */
   toolOpacity: number;
-  ink: "compose" | "replace" | "lock_alpha";
+  ink: "compose" | "replace" | "lock_alpha" | "shade";
   /** Simetría: h refleja de izquierda a derecha (eje vertical), v de arriba abajo.
    * down y up: en diagonal (↘ y ↗), por donde se cruzan los otros dos ejes.
    * x e y: posición del eje en medios píxeles; null = en el centro. */

@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ArrowLeftRight, Blend, ChevronDown, ChevronRight, CornerLeftDown, Eye, EyeOff, Folder, Link, Lock, LockOpen, Plus, Unlink, X } from "lucide-react";
 import { ContextMenu, Popover } from "./overlays";
@@ -26,15 +26,16 @@ export const demoPalette: string[] = [
 /* ───────────── ColorSwatch ───────────── */
 
 function ColorSwatch({
-  color, index, role, linked, small, current, onSelect,
+  color, index, role, linked, marked, small, current, onSelect,
 }: {
   color: string;
   index: number;
   role?: "fg" | "bg";
   linked?: boolean;
+  marked?: boolean;
   small?: boolean;
   current: boolean;
-  onSelect: (button: "fg" | "bg") => void;
+  onSelect: (button: "fg" | "bg", e: MouseEvent) => void;
 }) {
   const which = role === "fg" ? ", color frontal" : role === "bg" ? ", color de fondo" : "";
   return (
@@ -43,11 +44,11 @@ function ColorSwatch({
       data-roving
       data-color={index}
       tabIndex={current ? 0 : -1}
-      aria-label={`Color ${index}, ${color}${which}`}
-      onClick={(e) => onSelect(e.altKey ? "bg" : "fg")}
+      aria-label={`Color ${index}, ${color}${which}${marked ? ", en la rampa" : ""}`}
+      onClick={(e) => onSelect(e.altKey ? "bg" : "fg", e)}
       onContextMenu={(e) => {
         e.preventDefault();
-        onSelect("bg");
+        onSelect("bg", e);
       }}
       style={{ background: swatchBackground(color, 6) }}
       className={clsx(
@@ -59,7 +60,9 @@ function ColorSwatch({
         linked && "dot-swatch-linked",
         !role && "hover:ring-swatch-bg",
       )}
-    />
+    >
+      {marked && <span aria-hidden className="bar-swatch-ramp" />}
+    </button>
   );
 }
 
@@ -146,14 +149,16 @@ export function ColorPair({
  * Clic = color frontal; ⌥clic o clic derecho = de fondo.
  */
 export function PaletteGrid({
-  colors, fg, bg, linked = -1, onPick, columns = colors.length > 64 ? 12 : 8, offset = 0, label = `Paleta, ${colors.length} colores`, empty = "Esta paleta está vacía. Añade un color con el botón +.",
+  colors, fg, bg, linked = -1, marked, onPick, columns = colors.length > 64 ? 12 : 8, offset = 0, label = `Paleta, ${colors.length} colores`, empty = "Esta paleta está vacía. Añade un color con el botón +.",
 }: {
   colors: string[];
   fg: number;
   bg: number;
   /** El color que se está retocando (el de antes sigue en la paleta). */
   linked?: number;
-  onPick: (i: number, as: "fg" | "bg") => void;
+  /** Posiciones de los colores de la rampa de sombreado. */
+  marked?: number[];
+  onPick: (i: number, as: "fg" | "bg", e: MouseEvent) => void;
   columns?: number;
   /** Posición en la paleta del primer color (si es un grupo). */
   offset?: number;
@@ -171,7 +176,7 @@ export function PaletteGrid({
     <div
       role="group"
       aria-label={label}
-      aria-description="Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo."
+      aria-description="Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Mayúsculas o Comando y clic: los colores para sombrear."
       onKeyDown={(e) => roving(e, "grid", columns)}
       className="relative grid overflow-hidden rounded-sm bg-bg after:pointer-events-none after:absolute after:inset-0 after:rounded-sm after:ring-1 after:ring-text-muted/30 after:ring-inset"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
@@ -183,9 +188,10 @@ export function PaletteGrid({
           index={offset + i}
           small={columns > 8}
           linked={i === linked}
+          marked={marked?.includes(offset + i)}
           current={i === (fg >= 0 && fg < colors.length ? fg : 0)}
           role={i === fg ? "fg" : i === bg ? "bg" : undefined}
-          onSelect={(as) => onPick(i, as)}
+          onSelect={(as, e) => onPick(i, as, e)}
         />
       ))}
     </div>

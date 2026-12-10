@@ -17,6 +17,7 @@ import {
   cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, nudge, paste, reselect, selectAll, transform,
 } from "../state/selection";
 import { stepColor } from "../state/palettes";
+import { toggleShading } from "../state/shading";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 
 export interface Command {
@@ -250,6 +251,7 @@ export const commands: Command[] = [
 
   { id: "go.brush", label: "Tipo de pincel…", group: "Herramientas", run: go("Tipo de pincel", "pencil"), enabled: hasDoc },
   { id: "go.ink", label: "Tinta: bloquear alfa, reemplazar…", group: "Herramientas", run: go("Tinta", "pencil"), enabled: hasDoc },
+  { id: "ink.shade", label: "Tinta de sombreado (o quitarla)", group: "Herramientas", run: toggleShading, enabled: hasDoc },
   { id: "go.symmetry", label: "Simetría…", group: "Herramientas", run: go("Simetría", "pencil"), enabled: hasDoc },
   { id: "go.pixelPerfect", label: "Trazo limpio (pixel-perfect)", group: "Herramientas", run: () => set((s) => ({ pixelPerfect: !s.pixelPerfect })) },
   { id: "go.grids", label: "Rejillas y subdivisión…", group: "Ver", run: go("Rejillas"), enabled: hasDoc },

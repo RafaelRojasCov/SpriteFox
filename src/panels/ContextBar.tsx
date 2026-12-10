@@ -11,6 +11,7 @@ import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush
 import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
+import { RampChip, RampPanel } from "./Shading";
 
 const toolName: Record<string, string> = {
   pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea",
@@ -207,17 +208,19 @@ const INKS = [
   { value: "compose", label: "Componer", text: "El color se mezcla con lo de debajo según su transparencia." },
   { value: "replace", label: "Reemplazar", text: "Copia el color y su transparencia tal cual: puede dejar el píxel semitransparente." },
   { value: "lock_alpha", label: "Bloquear alfa", text: "Solo pinta donde ya hay color, y cada píxel conserva su transparencia. Útil para sombrear sin salirse." },
+  { value: "shade", label: "Sombrear", text: "Cada píxel pasa al siguiente color de una rampa, uno por trazo. Con el clic derecho, al anterior. Los demás colores no cambian." },
 ] as const;
 
 /** Tinta: cómo se combina el color con lo que ya hay. */
-function InkPopover() {
+function InkPopover({ doc }: { doc: Doc }) {
   const ink = useApp((s) => s.ink);
   const cur = INKS.find((x) => x.value === ink)!;
   return (
-    <Popover title="Tinta" trigger={<IconButton label={`Tinta: ${cur.label.toLowerCase()}`} tooltipSide="bottom" active={ink !== "compose"} toggle><Droplet size={15} /></IconButton>}>
+    <Popover title="Tinta" width="w-90" trigger={<IconButton label={`Tinta: ${cur.label.toLowerCase()}`} tooltipSide="bottom" active={ink !== "compose"} toggle><Droplet size={15} /></IconButton>}>
       <div className="flex flex-col gap-2">
         <Segmented size="sm" label="Tinta" value={ink} onChange={(v) => useApp.setState({ ink: v })} items={INKS.map(({ value, label }) => ({ value, label }))} />
         <p className="text-sm text-text-muted" aria-live="polite">{cur.text}</p>
+        {ink === "shade" && <RampPanel doc={doc} />}
       </div>
     </Popover>
   );
@@ -305,6 +308,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const frames = inFrames(doc).trim().replace(/^e/, "E");
   const closed = t === "contour" || t === "polygon";
   const shape = t === "line" || t === "rectangle" || t === "ellipse" || closed;
+  const shading = s.ink === "shade" && (drawing || shape) && t !== "eraser";
   const set = useApp.setState;
   const selecting = isSelectTool(t);
   const setWand = (p: Partial<AppState["wand"]>) => set({ wand: { ...s.wand, ...p } });
@@ -411,9 +415,11 @@ export function ContextBar({ doc }: { doc: Doc }) {
             unit="%"
             size="sm"
             width="w-16"
+            disabled={shading}
             onChange={(v) => set({ toolOpacity: Math.round((v / 100) * 255) })}
           />
-          {t !== "eraser" && t !== "bucket" && <InkPopover />}
+          {t !== "eraser" && t !== "bucket" && <InkPopover doc={doc} />}
+          {shading && <RampChip doc={doc} />}
           {t !== "bucket" && t !== "gradient" && <SymmetryPopover />}
         </>
       )}
