@@ -19,6 +19,7 @@ import {
 import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
 import { toggleShading } from "../state/shading";
+import { togglePressure } from "../state/pen";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 
 export interface Command {
@@ -264,6 +265,9 @@ export const commands: Command[] = [
   { id: "ink.shade", label: "Tinta de sombreado (o quitarla)", group: "Herramientas", run: toggleShading, enabled: hasDoc },
   { id: "go.symmetry", label: "Simetría…", group: "Herramientas", run: go("Simetría", "pencil"), enabled: hasDoc },
   { id: "go.pixelPerfect", label: "Trazo limpio (pixel-perfect)", group: "Herramientas", run: () => set((s) => ({ pixelPerfect: !s.pixelPerfect })) },
+  { id: "go.pressure", label: "Presión del lápiz…", group: "Herramientas", run: go("Presión del lápiz", "pencil"), enabled: hasDoc },
+  { id: "pen.size", label: "Presión del lápiz: tamaño", group: "Herramientas", run: () => togglePressure("size") },
+  { id: "pen.opacity", label: "Presión del lápiz: opacidad", group: "Herramientas", run: () => togglePressure("opacity") },
   { id: "go.grids", label: "Rejillas y subdivisión…", group: "Ver", run: go("Rejillas"), enabled: hasDoc },
   { id: "go.onion", label: "Ajustes del papel cebolla…", group: "Ver", run: go("Ajustes del papel cebolla"), enabled: hasDoc },
   { id: "go.paletteGroup", label: "Nuevo grupo de colores…", group: "Ver", run: go("Nuevo grupo de colores"), enabled: hasDoc },

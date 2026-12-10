@@ -251,6 +251,9 @@ pub struct StrokeSettings {
     pub tile_x: bool,
     #[serde(default)]
     pub tile_y: bool,
+    /// Presión de la tableta (lápiz y borrador).
+    #[serde(default)]
+    pub pen: Option<crate::pen::Pen>,
 }
 
 impl Default for StrokeSettings {
@@ -275,6 +278,7 @@ impl Default for StrokeSettings {
             dither: 0,
             tile_x: false,
             tile_y: false,
+            pen: None,
         }
     }
 }
@@ -435,6 +439,8 @@ struct Stroke {
     label: &'static str,
     /// Mover cel: posición de partida y estructura de antes.
     moving: Option<(Vec<CelAt>, Box<Structure>)>,
+    /// Presión de la tableta, si el trazo es de un lápiz.
+    pen: Option<crate::pen::Live>,
 }
 
 /// Capas, el frame a la vista y el tramo de frames (ambos incluidos).
@@ -804,8 +810,10 @@ impl Document {
 
     /// Como `dab`, con el dibujo del pincel centrado en la unidad `u`.
     fn stamp(&mut self, u: (i32, i32)) -> Rect {
+        let mut pen = self.stroke.as_mut().unwrap().pen.take();
         let st = self.stroke.as_ref().unwrap();
-        let (s, b) = (st.settings, st.brush.as_ref().unwrap());
+        let (top, b) = (st.settings, st.brush.as_ref().unwrap());
+        let s = pen.as_ref().map_or(top, |p| p.apply(top));
         let n = self.unit_size(&s);
         let (w, h) = (b.image.width as i32, b.image.height as i32);
         // Como el pincel cuadrado: con un número par de unidades, la mitad de abajo a la derecha es la mayor.
@@ -823,18 +831,24 @@ impl Document {
                 } else {
                     (xx - x0, yy - y0)
                 };
-                let Some(color) = b.image.get(from.0, from.1).filter(|c| c[3] > 0) else { continue };
+                let Some(mut color) = b.image.get(from.0, from.1).filter(|c| c[3] > 0) else { continue };
+                if let Some(p) = &pen {
+                    color[3] = p.fade(color[3], top.opacity);
+                }
                 let ink = StrokeSettings { color, ..s };
                 for (x, y) in s.mirrors(xx, yy, canvas) {
                     if !sel.is_none_or(|m| m.contains(x, y)) {
                         continue;
                     }
                     if let Some(c) = st.before.get(x, y).and_then(|under| self.shade.ink_pixel(&ink, under, mixes)) {
-                        img.set(x, y, c);
+                        if pen.as_mut().is_none_or(|p| p.covers(x, y, s.opacity)) {
+                            img.set(x, y, c);
+                        }
                     }
                 }
             }
         }
+        self.stroke.as_mut().unwrap().pen = pen;
         // Las dos esquinas, sin envolver: lo de en medio también cuenta.
         let flat = StrokeSettings { tile_x: false, tile_y: false, ..s };
         let all = flat.mirror_blocks(x0, y0, 1, canvas).chain(flat.mirror_blocks(x0 + w - 1, y0 + h - 1, 1, canvas)).fold(Rect::default(), Rect::union);
@@ -866,7 +880,14 @@ impl Document {
         let (image, created) = self.ensure_cel(layer, frame);
         let before = self.sprite.images[&image].clone();
         let brush = brush.map(|b| self.fit_brush(b, &settings));
+        let pen = settings.pen.filter(|_| matches!(settings.tool, Tool::Pencil | Tool::Eraser)).map(|mut p| {
+            if self.sprite.color_mode == ColorMode::Indexed {
+                p.opacity = None; // Sin medias tintas.
+            }
+            crate::pen::Live::new(p, (self.sprite.width, self.sprite.height))
+        });
         self.stroke = Some(Stroke {
+            pen,
             settings,
             brush,
             image,
@@ -922,6 +943,7 @@ impl Document {
             recent: vec![],
             hits: HashMap::new(),
             label: "mover cel",
+            pen: None,
             moving: Some((from, Box::new(self.sprite.s.clone()))),
         });
         Ok(())
@@ -950,6 +972,36 @@ impl Document {
             for u in line(from, to).into_iter().skip(1) {
                 dirty = dirty.union(self.dab(u));
                 dirty = dirty.union(self.pixel_perfect(u));
+            }
+            self.stroke.as_mut().unwrap().last = to;
+        }
+        dirty
+    }
+
+    /// Como `stroke_move`, con la presión (0–1) en cada punto: entre dos puntos
+    /// cambia poco a poco.
+    pub fn stroke_move_pen(&mut self, points: &[(i32, i32, f32)]) -> Rect {
+        let mut dirty = Rect::default();
+        for &(x, y, to_p) in points {
+            let Some(st) = &self.stroke else { return dirty };
+            let Some(from_p) = st.pen.as_ref().map(|p| p.pressure()) else {
+                dirty = dirty.union(self.stroke_move(&[(x, y)]));
+                continue;
+            };
+            let n = self.unit_size(&st.settings);
+            let to = (x.div_euclid(n), y.div_euclid(n));
+            let units = line(st.last, to);
+            let steps = (units.len() - 1).max(1) as f32;
+            let press = |d: &mut Self, p: f32| d.stroke.as_mut().unwrap().pen.as_mut().unwrap().press(p);
+            for (i, &u) in units.iter().enumerate().skip(1) {
+                press(self, from_p + (to_p - from_p) * i as f32 / steps);
+                dirty = dirty.union(self.dab(u));
+                dirty = dirty.union(self.pixel_perfect(u));
+            }
+            press(self, to_p);
+            if units.len() == 1 && to_p > from_p {
+                // Apretar más sin moverse.
+                dirty = dirty.union(self.dab(to));
             }
             self.stroke.as_mut().unwrap().last = to;
         }
@@ -1128,7 +1180,9 @@ impl Document {
         if st.brush.is_some() {
             return self.stamp(u);
         }
-        let s = st.settings;
+        let s = st.pen.as_ref().map_or(st.settings, |p| p.apply(st.settings));
+        let mut pen = self.stroke.as_mut().unwrap().pen.take();
+        let st = self.stroke.as_ref().unwrap();
         let n = self.unit_size(&s);
         let offsets = brush_offsets(s.shape, s.size, s.angle);
         let image = st.image;
@@ -1150,7 +1204,9 @@ impl Document {
                             continue;
                         }
                         if let Some(c) = before.get(x, y).and_then(|under| self.shade.ink_pixel(&s, under, mixes)) {
-                            img.set(x, y, c);
+                            if pen.as_mut().is_none_or(|p| p.covers(x, y, s.opacity)) {
+                                img.set(x, y, c);
+                            }
                         }
                     }
                 }
@@ -1159,6 +1215,7 @@ impl Document {
                 dirty = dirty.union(r);
             }
         }
+        self.stroke.as_mut().unwrap().pen = pen;
         dirty
     }
 
@@ -1206,6 +1263,9 @@ impl Document {
                 for (x, y) in s.mirrors(xx, yy, canvas) {
                     if let Some(c) = before.get(x, y) {
                         img.set(x, y, c);
+                        if let Some(p) = &mut st.pen {
+                            p.uncover(x, y);
+                        }
                     }
                 }
             }

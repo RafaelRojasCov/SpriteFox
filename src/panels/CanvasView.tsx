@@ -11,6 +11,7 @@ import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type
 import { brushCanvas, loadBrush } from "../state/brushes";
 import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
+import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
 import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, zoomAnchor } from "../state/view";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
@@ -79,6 +80,10 @@ type Drag =
 /** Ajuste a la rejilla de lo que se arrastra: el lado de la celda y, al mover, la caja del dibujo. */
 type Snap = { cell: number; box?: P };
 
+/** Los puntos que faltan por pintar; con un lápiz, cada uno con su presión. */
+const sendStroke = (d: Doc, s: { pending: number[]; press: number[] | null }) =>
+  s.press ? d.engine.stroke_move_pen(new Int32Array(s.pending), new Float32Array(s.press)) : d.engine.stroke_move(new Int32Array(s.pending));
+
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function CanvasView({ doc }: { doc: Doc }) {
@@ -118,7 +123,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   /* Interacción */
   const hover = useRef<P | null>(null);
-  const stroke = useRef<null | { pending: number[]; start: P; end: P; tool: ToolId; shape: boolean; snap?: Snap }>(null);
+  const stroke = useRef<null | { pending: number[]; start: P; end: P; tool: ToolId; shape: boolean; snap?: Snap; press: number[] | null }>(null);
   /**
    * Polígono a medias: sus esquinas y el puntero, en píxeles finos. Vive aquí:
    * el motor solo lo conoce mientras se pinta la vista previa y al cerrarlo.
@@ -589,8 +594,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
       raf.current = 0;
       const s = stroke.current;
       if (s && s.pending.length) {
-        docRef.current.engine.stroke_move(new Int32Array(s.pending));
+        sendStroke(docRef.current, s);
         s.pending = [];
+        if (s.press) s.press = [];
         updateSprite(false);
       }
       if (poly.current) paintPoly(false);
@@ -1000,8 +1006,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     return { x: start.x + Math.sign(dx || 1) * s, y: start.y + Math.sign(dy || 1) * s };
   };
 
-  /** `back`: con el botón derecho, la tinta de sombreado va al revés. */
-  const settings = (t: ToolId, color: string, color2 = color, back = false) => {
+  /** `back`: con el botón derecho, la tinta de sombreado va al revés. `pressure`: la del lápiz, si es de una tableta. */
+  const settings = (t: ToolId, color: string, color2 = color, back = false, pressure: number | null = null) => {
     const st = useApp.getState();
     return JSON.stringify({
       tool: t,
@@ -1016,6 +1022,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       opacity: st.toolOpacity,
       ink: st.ink,
       ...(st.ink === "shade" && { ramp: rampOf(docRef.current, st.fg).colors, back }),
+      pen: pressure === null ? null : penSettings(pressure),
       ...(t === "gradient"
         ? { color2: st.gradient.toTransparent ? "#00000000" : withAlpha(color2), radial: st.gradient.radial, dither: st.gradient.dither }
         : { ...mirrors(), ...tileOpts() }),
@@ -1271,6 +1278,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         start = t === "line" || t === "gradient" ? toCorner(q, cell) : snapped(q, cell);
       }
     }
+    const pressure = t === "pencil" || t === "eraser" ? penBegin(e.nativeEvent) : null;
     try {
       if (e.shiftKey && (t === "pencil" || t === "eraser") && lastPoint.current) {
         // ⇧ + clic: línea recta desde el último punto.
@@ -1287,13 +1295,13 @@ export function CanvasView({ doc }: { doc: Doc }) {
         tellSkipped(d);
       } else {
         if (t === "pencil" || t === "eraser") loadBrush(d);
-        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, which === "bg" ? st.fg : st.bg, which === "bg"), start.x, start.y);
+        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, which === "bg" ? st.fg : st.bg, which === "bg", pressure), start.x, start.y);
       }
     } catch (err) {
       say(String((err as Error).message ?? err));
       return;
     }
-    stroke.current = { pending: [], start, end: start, tool: t, shape, snap };
+    stroke.current = { pending: [], start, end: start, tool: t, shape, snap, press: pressure === null ? null : [] };
     if (snap && (t === "rectangle" || t === "ellipse")) {
       // Un clic ya llena la celda.
       const p = snapTo(stroke.current, start, false);
@@ -1353,9 +1361,13 @@ export function CanvasView({ doc }: { doc: Doc }) {
         const r = view.current!.getBoundingClientRect();
         const pp = pan();
         const f = docRef.current.zoom / docRef.current.meta.subdivision;
-        for (const ce of evs) s.pending.push(Math.floor((localX(ce.clientX, r) - pp.x) / f), Math.floor((ce.clientY - r.top - pp.y) / f));
+        for (const ce of evs) {
+          s.pending.push(Math.floor((localX(ce.clientX, r) - pp.x) / f), Math.floor((ce.clientY - r.top - pp.y) / f));
+          s.press?.push(penMove(ce));
+        }
       } else {
         s.pending.push(p.x, p.y);
+        s.press?.push(penMove(e.nativeEvent));
       }
       s.end = p;
       lastPoint.current = q;
@@ -1386,8 +1398,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const s = stroke.current;
     if (!s) return;
     const d = docRef.current;
-    if (s.pending.length) d.engine.stroke_move(new Int32Array(s.pending));
+    if (s.pending.length) sendStroke(d, s);
     d.engine.stroke_end();
+    if (s.press) penEnd();
     stroke.current = null;
     if (s.tool === "gradient" && s.end.x === s.start.x && s.end.y === s.start.y) say("Arrastra para pintar el degradado");
     refresh(d.id);

@@ -137,6 +137,9 @@ export interface AppState {
   /** Opacidad de la herramienta, 0–255 (lápiz, borrador, formas y bote). */
   toolOpacity: number;
   ink: "compose" | "replace" | "lock_alpha" | "shade";
+  /** Qué cambia la presión del lápiz de una tableta, y desde dónde: tamaño en
+   * unidades del pincel y opacidad en %, sin apretar. */
+  pressure: { size: boolean; opacity: boolean; minSize: number; minOpacity: number };
   /** Simetría: h refleja de izquierda a derecha (eje vertical), v de arriba abajo.
    * down y up: en diagonal (↘ y ↗), por donde se cruzan los otros dos ejes.
    * x e y: posición del eje en medios píxeles; null = en el centro. */
@@ -236,6 +239,7 @@ export const useApp = create<AppState>(() => ({
   gradient: { radial: false, dither: 0, toTransparent: false },
   toolOpacity: 255,
   ink: "compose",
+  pressure: { size: false, opacity: false, minSize: 1, minOpacity: 10, ...prefs.pressure },
   symmetry: { h: false, v: false, down: false, up: false, x: null, y: null },
   tiled: "off",
   uiScale: prefs.uiScale ?? 1,
@@ -279,7 +283,7 @@ export const useApp = create<AppState>(() => ({
 }));
 
 useApp.subscribe((s, p) => {
-  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells"] as const;
+  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure"] as const;
   if (keys.some((k) => s[k] !== p[k])) {
     localStorage.setItem("spritefox.prefs", JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]]))));
   }

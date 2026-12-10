@@ -123,6 +123,10 @@ export const webPlatform: Platform = {
   },
   setMenuState() {},
   setMenuKeys() {},
+  // En el navegador, la presión viene en los propios eventos del puntero.
+  onPen() {
+    return () => {};
+  },
   // En el navegador, la escala la pone el zoom del propio navegador (⌘+).
   setScale() {},
 };

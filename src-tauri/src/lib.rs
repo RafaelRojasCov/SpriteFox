@@ -14,6 +14,7 @@ mod clipboard;
 pub mod mcp;
 mod recovery;
 mod rename;
+mod tablet;
 
 fn header_path(req: &Request) -> Result<PathBuf, String> {
     let raw = req.headers().get("path").and_then(|v| v.to_str().ok()).ok_or("falta la ruta")?;
@@ -374,7 +375,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, file_sequence, file_write_atomic, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard])
+        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, file_sequence, file_write_atomic, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
         .build(tauri::generate_context!())
         .expect("no se pudo arrancar SpriteFox")
         .run(|_, e| {

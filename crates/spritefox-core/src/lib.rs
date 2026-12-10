@@ -23,6 +23,7 @@ pub mod model;
 mod palette_groups;
 mod polygon;
 pub mod palette_io;
+pub mod pen;
 pub mod render;
 pub mod silhouette;
 mod rotsprite;
