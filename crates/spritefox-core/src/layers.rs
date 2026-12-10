@@ -185,7 +185,7 @@ impl Document {
         let sp = &self.sprite;
         let l = sp.layer(id).ok_or_else(|| Error::Invalid("Esa capa no existe.".into()))?;
         let i = sp.layer_index(id).unwrap();
-        let below = sp.s.layers[..i].iter().rev().find(|o| o.parent == l.parent);
+        let below = sp.s.layers[..i].iter().rev().find(|o| o.parent == l.parent && o.kind != LayerKind::Reference);
         match below {
             Some(b) if b.kind == LayerKind::Image => {
                 let b = b.id;

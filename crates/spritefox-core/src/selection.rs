@@ -289,7 +289,7 @@ impl Document {
     pub fn select_color(&mut self, layer: LayerId, frame: FrameIdx, x: i32, y: i32, o: FillOpts, mode: SelectMode) -> bool {
         self.float_drop();
         let (cw, ch) = (self.sprite.width, self.sprite.height);
-        let group = self.sprite.s.layers.iter().any(|l| l.id == layer && l.kind == LayerKind::Group);
+        let group = self.sprite.s.layers.iter().any(|l| l.id == layer && l.kind != LayerKind::Image);
         let src = if o.all_layers || group {
             let mut data = Vec::new();
             self.render(frame, &mut data);

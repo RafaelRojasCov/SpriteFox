@@ -26,6 +26,7 @@ mod chunk {
     pub const OLDER_PALETTE: u16 = 0x0011;
     pub const LAYER: u16 = 0x2004;
     pub const CEL: u16 = 0x2005;
+    pub const CEL_EXTRA: u16 = 0x2006;
     pub const COLOR_PROFILE: u16 = 0x2007;
     pub const TAGS: u16 = 0x2018;
     pub const PALETTE: u16 = 0x2019;
@@ -182,6 +183,8 @@ struct Raw {
     durations: Vec<u16>,
     layers: Vec<RawLayer>,
     cels: BTreeMap<(u32, u32), RawCel>,
+    /// Dónde va de verdad un cel, con decimales y escala: x, y, ancho, alto.
+    bounds: HashMap<(u32, u32), [f64; 4]>,
     tilesets: HashMap<u32, Tileset>,
     palette: Vec<Rgba>,
     tags: Vec<Tag>,
@@ -198,6 +201,7 @@ struct Reader {
     new_palette: bool,
     /// Siguiente etiqueta que espera su color.
     tag_color: Option<usize>,
+    last_cel: Option<(u32, u32)>,
 }
 
 impl Reader {
@@ -223,6 +227,12 @@ impl Reader {
                 self.raw.layers.push(RawLayer { flags, kind, level, blend, opacity, name, tileset });
             }
             chunk::CEL => self.cel(d, frame)?,
+            chunk::CEL_EXTRA => {
+                if let (Some(cel), 1) = (self.last_cel, d.u32()? & 1) {
+                    let mut fixed = || d.u32().map(|v| v as i32 as f64 / 65536.0);
+                    self.raw.bounds.insert(cel, [fixed()?, fixed()?, fixed()?, fixed()?]);
+                }
+            }
             chunk::PALETTE => {
                 let size = d.u32()?.min(256) as usize;
                 let (first, last) = (d.u32()?, d.u32()?);
@@ -358,6 +368,7 @@ impl Reader {
             }
             _ => return Ok(()),
         };
+        self.last_cel = Some((layer, frame));
         self.raw.cels.insert((layer, frame), RawCel { x, y, opacity, content });
         Ok(())
     }
@@ -434,7 +445,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         return Err(bad());
     }
 
-    let mut r = Reader { raw: Raw::default(), bytes_per_pixel, budget: MAX_BYTES, new_palette: false, tag_color: None };
+    let mut r = Reader { raw: Raw::default(), bytes_per_pixel, budget: MAX_BYTES, new_palette: false, tag_color: None, last_cel: None };
     for f in 0..frames {
         let size = d.u32()? as usize;
         let mut body = In(d.take(size.checked_sub(4).ok_or_else(bad)?)?);
@@ -470,33 +481,55 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
     note(raw.slices, "las zonas con nombre (slices)");
     note(raw.reordered, "el orden propio de algunos cels");
 
+    // Las capas de referencia tienen una sola imagen, en todos los frames.
+    let mut guides: HashMap<u32, (crate::reference::Reference, u8)> = HashMap::new();
+    for (&(l, f), c) in &raw.cels {
+        if raw.layers.get(l as usize).is_none_or(|x| x.flags & flag::REFERENCE == 0 || x.kind != 0) {
+            continue;
+        }
+        let Content::Pixels { w, h, data } = &c.content else { continue };
+        if *w == 0 || *h == 0 {
+            continue;
+        }
+        if guides.contains_key(&l) {
+            note(true, "las demás imágenes de las capas de referencia");
+            continue;
+        }
+        let png = crate::format::encode_png(&to_rgba(data, bytes_per_pixel, &raw.palette, Some(clear)), *w, *h)?;
+        let mut r = crate::reference::Reference::new(png)?;
+        r.set_place(raw.bounds.get(&(l, f)).copied().unwrap_or([c.x as f64, c.y as f64, *w as f64, *h as f64]));
+        guides.insert(l, (r, c.opacity));
+    }
+
     // Capas: de la lista con niveles a un árbol.
     let layer_ids: Vec<Option<LayerId>> = raw
         .layers
         .iter()
-        .map(|l| {
-            let reference = l.flags & flag::REFERENCE != 0;
-            note(reference, "las capas de referencia");
-            (!reference).then(|| ids.next_id())
+        .enumerate()
+        .map(|(i, l)| {
+            let i = i as u32;
+            // Las de referencia, si tienen imagen.
+            (l.flags & flag::REFERENCE == 0 || guides.contains_key(&i)).then(|| ids.next_id())
         })
         .collect();
     let mut open_groups: Vec<(u16, LayerId)> = Vec::new();
     let mut flat: Vec<Layer> = Vec::new();
-    for (l, id) in raw.layers.iter().zip(&layer_ids) {
+    for (i, (l, id)) in raw.layers.iter().zip(&layer_ids).enumerate() {
         while open_groups.last().is_some_and(|g| g.0 >= l.level) {
             open_groups.pop();
         }
         let Some(id) = *id else { continue };
         let group = l.kind == 1;
         let parent = open_groups.last().map(|g| g.1);
-        let is_background = l.flags & flag::BACKGROUND != 0 && !group && flat.is_empty();
+        let is_background = l.flags & flag::BACKGROUND != 0 && l.flags & flag::REFERENCE == 0 && !group && flat.is_empty();
         // Archivos antiguos: la opacidad solo vale si lo dice la cabecera.
+        let guide = guides.remove(&(i as u32));
         let mixes = !is_background && flags & if group { 2 } else { 1 } != 0;
         flat.push(Layer {
             id,
             uuid: ids.uuid(),
             parent,
-            kind: if group { LayerKind::Group } else { LayerKind::Image },
+            kind: if group { LayerKind::Group } else if guide.is_some() { LayerKind::Reference } else { LayerKind::Image },
             name: if l.name.is_empty() { format!("Capa {}", flat.len() + 1) } else { l.name.clone() },
             visible: l.flags & flag::VISIBLE != 0,
             locked: l.flags & flag::EDITABLE == 0,
@@ -506,7 +539,8 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             clip: false,
             onion_ignore: false,
             blend: if is_background || (group && !mixes) { BlendMode::Normal } else { BLENDS.get(l.blend as usize).copied().unwrap_or_default() },
-            opacity: if mixes { l.opacity } else { 255 },
+            opacity: (if mixes { l.opacity } else { 255 } as u32 * guide.as_ref().map_or(255, |g| g.1) as u32 / 255) as u8,
+            reference: guide.map(|g| g.0),
         });
         if group && open_groups.len() < MAX_DEPTH {
             open_groups.push((l.level, id));
@@ -524,6 +558,9 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
     let mut total = 0u64;
     for (&(l, f), c) in &raw.cels {
         let (Some(Some(id)), Some(layer)) = (layer_ids.get(l as usize), raw.layers.get(l as usize)) else { continue };
+        if layer.flags & flag::REFERENCE != 0 && layer.kind == 0 {
+            continue;
+        }
         let background = flat.iter().any(|x| x.id == *id && x.is_background);
         let clear = (!background).then_some(clear);
         let image = match &c.content {
@@ -638,6 +675,10 @@ impl Out {
         self.0.resize(self.0.len() + n, 0);
         self
     }
+    /// Con decimales: 16 bits enteros y 16 de fracción.
+    fn fixed(&mut self, v: f64) -> &mut Self {
+        self.u32((v * 65536.0).round() as i32 as u32)
+    }
     fn text(&mut self, s: &str) -> &mut Self {
         let mut n = s.len().min(u16::MAX as usize);
         while !s.is_char_boundary(n) {
@@ -726,10 +767,29 @@ impl Writer<'_> {
         (x0 <= x1).then(|| (x0 as i16, y0 as i16, crop(&img, x0 - off.0, y0 - off.1, (x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32)))
     }
 
+    /// La imagen de una referencia, con colores del sprite.
+    fn guide(&self, r: &crate::reference::Reference) -> Option<Image> {
+        let mut img = r.pixels().ok().filter(|i| i.width.max(i.height) <= u16::MAX as u32)?;
+        let mut known: HashMap<Rgba, Rgba> = HashMap::new();
+        for px in img.data.chunks_exact_mut(4).filter(|px| px[3] > 0) {
+            let c: Rgba = (&*px).try_into().unwrap();
+            px.copy_from_slice(known.entry(c).or_insert_with(|| crate::color_mode::conform(self.sp, c)));
+        }
+        Some(img)
+    }
+
     /// Todos los cels, por frame y capa.
     fn cels(&self, layers: &[(&Layer, u16)]) -> BTreeMap<(u16, u16), Ready> {
         let sp = self.sp;
         let mut out = BTreeMap::new();
+        for (i, &(l, _)) in layers.iter().enumerate() {
+            let Some((r, image)) = l.reference.as_ref().and_then(|r| Some((r, self.guide(r)?))) else { continue };
+            let [x, y, ..] = r.place().map(|v| (v / self.k as f64).round() as i16);
+            out.insert((0, i as u16), Ready::Image { x, y, opacity: 255, image });
+            for f in 1..sp.s.frames.len() {
+                out.insert((f as u16, i as u16), Ready::Link { frame: 0 });
+            }
+        }
         for (i, &(l, _)) in layers.iter().enumerate().filter(|(_, x)| x.0.kind == LayerKind::Image) {
             let base = self.clip_base(l).filter(|b| b.visible);
             let mut seen: HashMap<CelKey, u16> = HashMap::new();
@@ -852,6 +912,15 @@ pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
                 }
             }
             chunks.push((chunk::CEL, o));
+            if let Some(r) = &layers[layer as usize].0.reference {
+                let mut o = Out::default();
+                o.u32(1);
+                for v in r.place() {
+                    o.fixed(v / w.k as f64);
+                }
+                o.zeros(16);
+                chunks.push((chunk::CEL_EXTRA, o));
+            }
         }
         let size = 16 + chunks.iter().map(|(_, o)| 6 + o.0.len()).sum::<usize>();
         file.u32(size as u32).u16(FRAME_MAGIC).u16(chunks.len().min(0xFFFF) as u16).u16(frame.duration_ms).zeros(2).u32(chunks.len() as u32);
@@ -891,6 +960,7 @@ fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], chu
             (l.is_background, flag::BACKGROUND),
             (l.continuous, flag::CONTINUOUS),
             (l.collapsed && l.kind == LayerKind::Group, flag::COLLAPSED),
+            (l.reference.is_some(), flag::REFERENCE),
         ];
         add(chunk::LAYER, &|o| {
             o.u16(marks.iter().filter(|m| m.0).map(|m| m.1).sum());
@@ -1131,19 +1201,24 @@ mod tests {
         });
         let layers = [layer(1 | 32, 1, 0, 1, 50, "Grupo"), layer(1, 0, 1, 1, 50, "Dentro"), layer(3 | 64, 0, 0, 0, 255, "Foto"), layer(1, 0, 0, 0, 255, "Fuera")];
         let mut first = layers.to_vec();
+        first.push(raw(2, 1, 0, 1, 1, &BLUE));
         first.push(raw(3, 2, 2, 1, 1, &RED));
         first.push(chunk(chunk::SLICE, |o| {
             o.u32(0);
         }));
-        let d = open_bytes(&file(32, 0, 0, &[first, vec![link]]), 3).unwrap();
+        let d = open_bytes(&file(32, 0, 0, &[first, vec![raw(2, 0, 0, 1, 1, &RED), link]]), 3).unwrap();
         let l = &d.sprite.s.layers;
-        assert_eq!(l.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Dentro", "Grupo", "Fuera"]);
+        assert_eq!(l.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Dentro", "Grupo", "Foto", "Fuera"]);
         assert_eq!(l[0].parent, Some(l[1].id));
         assert!(l[1].collapsed && l[0].locked);
         // La cabecera no dice que las opacidades valgan; el modo de la capa sí.
         assert_eq!((l[0].opacity, l[0].blend, l[1].opacity, l[1].blend), (255, BlendMode::Multiply, 255, BlendMode::Normal));
         assert_eq!(d.pick(1, 2, 2), RED);
-        assert_eq!(d.lost, ["las zonas con nombre (slices)", "las capas de referencia"]);
+        // La referencia se ve, pero no es del dibujo; solo queda su primera imagen.
+        let photo = l[2].reference.as_ref().unwrap();
+        assert_eq!((photo.place(), photo.pixels().unwrap().data.as_slice()), ([1.0, 0.0, 1.0, 1.0], &BLUE[..]));
+        assert_eq!(d.pick(0, 1, 0), NONE);
+        assert_eq!(d.lost, ["las zonas con nombre (slices)", "las demás imágenes de las capas de referencia"]);
     }
 
     #[test]

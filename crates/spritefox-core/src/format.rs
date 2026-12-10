@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
-pub const FORMAT_VERSION: u32 = 1;
+/// La 2 añade las capas de referencia. Un proyecto que no las usa se sigue
+/// guardando con la 1, para que lo abran las versiones anteriores.
+pub const FORMAT_VERSION: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -102,6 +104,22 @@ struct LayerJson {
     onion_ignore: bool,
     #[serde(default, skip_serializing_if = "is_normal")]
     blend: BlendMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reference: Option<ReferenceJson>,
+}
+
+/// La imagen está en `images/`, pero no en la lista `images`: no es del dibujo.
+#[derive(Serialize, Deserialize)]
+struct ReferenceJson {
+    image: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    flip: bool,
+    #[serde(default)]
+    turn: u8,
 }
 
 fn is_normal(b: &BlendMode) -> bool {
@@ -220,6 +238,12 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
         *c += 1;
     }
 
+    // Dos capas con la misma imagen la comparten.
+    let mut guides: HashMap<&str, (String, &crate::reference::Reference)> = HashMap::new();
+    for r in sp.s.layers.iter().filter_map(|l| l.reference.as_ref()) {
+        guides.entry(&r.key).or_insert_with(|| (ids.uuid(), r));
+    }
+
     let mut cels: Vec<CelJson> = sp
         .s
         .cels
@@ -229,7 +253,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
     cels.sort_by(|a, b| (a.frame, &a.layer).cmp(&(b.frame, &b.layer)));
 
     let manifest = Manifest {
-        format_version: FORMAT_VERSION,
+        format_version: if guides.is_empty() { 1 } else { FORMAT_VERSION },
         app: AppInfo { name: "SpriteFox".into(), version: app_version.into() },
         sprite: SpriteJson {
             id: sp.uuid.clone(),
@@ -260,6 +284,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
                 onion_ignore: l.onion_ignore,
                 blend: l.blend,
                 opacity: l.opacity,
+                reference: l.reference.as_ref().map(|r| ReferenceJson { image: guides[r.key.as_str()].0.clone(), x: r.x, y: r.y, width: r.w, height: r.h, flip: r.flip, turn: r.turn }),
             })
             .collect(),
         frames: sp.s.frames.iter().map(|f| FrameJson { duration_ms: f.duration_ms }).collect(),
@@ -292,6 +317,10 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
             let img = &sp.images[id];
             zip.start_file(format!("images/{}.png", image_uuid[id]), stored).map_err(err("No se pudo crear el archivo"))?;
             zip.write_all(&encode_png(&img.data, img.width, img.height)?).map_err(err("No se pudo escribir"))?;
+        }
+        for (uuid, r) in guides.values() {
+            zip.start_file(format!("images/{uuid}.png"), stored).map_err(err("No se pudo crear el archivo"))?;
+            zip.write_all(&r.png).map_err(err("No se pudo escribir"))?;
         }
         zip.finish().map_err(err("No se pudo cerrar el archivo"))?;
     }
@@ -328,6 +357,20 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         images.insert(id, img);
     }
 
+    let mut guides: HashMap<String, crate::reference::Reference> = HashMap::new();
+    for l in &m.layers {
+        let Some(j) = l.reference.as_ref().filter(|_| l.kind == LayerKind::Reference) else { continue };
+        let mut png = Vec::new();
+        zip.by_name(&format!("images/{}.png", j.image))
+            .map_err(|_| FormatError(format!("Falta la imagen de la capa de referencia {} dentro del proyecto.", l.name)))?
+            .read_to_end(&mut png)
+            .map_err(err("No se pudo leer una imagen"))?;
+        let mut r = crate::reference::Reference::new(png)?;
+        r.set_place([j.x, j.y, j.width, j.height]);
+        (r.flip, r.turn) = (j.flip, j.turn % 4);
+        guides.insert(l.id.clone(), r);
+    }
+
     // Las capas vienen con order entre hermanas; se aplanan en orden de árbol (abajo → arriba).
     let mut layer_id: HashMap<String, LayerId> = HashMap::new();
     for l in &m.layers {
@@ -355,6 +398,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 is_background: l.is_background,
                 continuous: l.continuous,
                 collapsed: l.collapsed,
+                reference: None, // Se pone abajo.
                 clip: l.clip,
                 onion_ignore: l.onion_ignore,
                 blend: if l.is_background { BlendMode::Normal } else { l.blend },
@@ -364,6 +408,9 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
     }
     let mut layers = Vec::new();
     place(None, &m, &layer_id, &mut layers, 0);
+    for l in &mut layers {
+        l.reference = guides.remove(&l.uuid);
+    }
 
     let mut cels = HashMap::new();
     for c in &m.cels {
@@ -448,6 +495,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 is_background: false,
                 continuous: false,
                 collapsed: false,
+                reference: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,

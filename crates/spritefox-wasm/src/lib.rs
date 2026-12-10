@@ -216,6 +216,22 @@ impl Engine {
         self.frame.as_ptr()
     }
 
+    /// Como `render`, pero solo lo que hay por encima de esa capa.
+    pub fn render_above(&mut self, frame: u32, layer: u32) -> *const u8 {
+        self.doc.render_above(frame, layer, &mut self.frame);
+        self.frame.as_ptr()
+    }
+
+    /// Añade una capa de referencia con esa PNG, junto a la capa `near`.
+    pub fn reference_add(&mut self, near: u32, name: &str, png: &[u8]) -> Result<u32, JsError> {
+        self.doc.add_reference(near, name.into(), png.to_vec()).map_err(js)
+    }
+
+    /// La imagen de una capa de referencia, en PNG; vacía si no lo es.
+    pub fn reference_png(&self, layer: u32) -> Vec<u8> {
+        self.doc.sprite.layer(layer).and_then(|l| l.reference.as_ref()).map(|r| r.png.to_vec()).unwrap_or_default()
+    }
+
     /// Ajustes en JSON: { tool, color: "#rrggbbaa", size, shape, unit, pixel_perfect }.
     pub fn stroke_begin(&mut self, layer: u32, frame: u32, settings: &str, x: i32, y: i32) -> Result<(), JsError> {
         #[derive(serde::Deserialize)]

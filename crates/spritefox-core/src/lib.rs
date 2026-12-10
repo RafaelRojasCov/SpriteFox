@@ -20,6 +20,7 @@ pub mod model;
 mod palette_groups;
 mod polygon;
 pub mod palette_io;
+pub mod reference;
 pub mod render;
 mod rotsprite;
 pub mod sample;

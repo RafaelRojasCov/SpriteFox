@@ -69,6 +69,9 @@ impl Compose<'_> {
         let kids: Vec<&Layer> = self.sp.s.layers.iter().filter(|l| l.parent == parent).collect();
         let mut base: Option<Vec<u8>> = None;
         for (k, l) in kids.iter().enumerate() {
+            if l.kind == LayerKind::Reference {
+                continue;
+            }
             let plain = self.plain.contains(&l.id);
             let mode = if plain { BlendMode::Normal } else { l.blend };
             if l.kind == LayerKind::Group {

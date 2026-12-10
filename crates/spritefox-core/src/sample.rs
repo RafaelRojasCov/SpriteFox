@@ -89,6 +89,7 @@ pub fn sample(seed: u64) -> Document {
         is_background: false,
         continuous,
         collapsed: false,
+        reference: None,
         clip: false,
         onion_ignore: false,
         blend: BlendMode::Normal,
