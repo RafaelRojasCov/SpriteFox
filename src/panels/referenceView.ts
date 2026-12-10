@@ -16,8 +16,9 @@ export interface Frame {
   y0: number;
   W: number;
   H: number;
-  /** Lado de un píxel fino. */
-  F: number;
+  /** Ancho y alto de un píxel fino. */
+  Fx: number;
+  Fy: number;
 }
 
 /** Imágenes ya leídas, por su clave; null mientras se lee. */
@@ -103,19 +104,21 @@ export class ReferenceView {
     }
   }
 
-  private paint(ctx: CanvasRenderingContext2D, d: Doc, l: ReferenceLayer, { x0, y0, F }: Frame, fade = 1) {
+  private paint(ctx: CanvasRenderingContext2D, d: Doc, l: ReferenceLayer, { x0, y0, Fx, Fy }: Frame, fade = 1) {
     const b = bitmapOf(d, l, () => this.ready());
     if (!b) return;
     const { flip, turn } = l.reference;
-    const [x, y, w, h] = this.placeOf(l).map((v) => v * F);
+    const [x, y, w, h] = this.placeOf(l);
     const [bw, bh] = turn % 2 ? [h, w] : [w, h];
     ctx.save();
     ctx.globalAlpha = opacityOf(d, l) * fade;
-    ctx.translate(x0 + x + w / 2, y0 + y + h / 2);
+    ctx.translate(x0 + (x + w / 2) * Fx, y0 + (y + h / 2) * Fy);
+    ctx.scale(Fx, Fy);
     ctx.rotate((turn * Math.PI) / 2);
     if (flip) ctx.scale(-1, 1);
     // Encogida, suave; agrandada, se ven sus píxeles.
-    ctx.imageSmoothingEnabled = bw < b.width || bh < b.height;
+    const [kx, ky] = turn % 2 ? [Fy, Fx] : [Fx, Fy];
+    ctx.imageSmoothingEnabled = bw * kx < b.width || bh * ky < b.height;
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(b, -bw / 2, -bh / 2, bw, bh);
     ctx.restore();
@@ -155,7 +158,7 @@ export class ReferenceView {
   drawHandles(ctx: CanvasRenderingContext2D, d: Doc, f: Frame, color: string, dpr: number) {
     const l = this.placing(d);
     if (!l) return;
-    const { x0, y0, W, H, F } = f;
+    const { x0, y0, W, H, Fx, Fy } = f;
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
@@ -168,12 +171,12 @@ export class ReferenceView {
     ctx.lineWidth = 1;
     ctx.strokeStyle = color;
     ctx.fillStyle = "#fff";
-    ctx.strokeRect(Math.round(x0 + x * F) + 0.5, Math.round(y0 + y * F) + 0.5, Math.round(w * F), Math.round(h * F));
+    ctx.strokeRect(Math.round(x0 + x * Fx) + 0.5, Math.round(y0 + y * Fy) + 0.5, Math.round(w * Fx), Math.round(h * Fy));
     if (!isLocked(d, l)) {
       const hs = Math.round(7 * dpr);
       for (const p of handlePoints(boxOf({ x, y, w, h }))) {
-        const hx = Math.round(x0 + p.x * F - hs / 2) + 0.5;
-        const hy = Math.round(y0 + p.y * F - hs / 2) + 0.5;
+        const hx = Math.round(x0 + p.x * Fx - hs / 2) + 0.5;
+        const hy = Math.round(y0 + p.y * Fy - hs / 2) + 0.5;
         ctx.fillRect(hx, hy, hs, hs);
         ctx.strokeRect(hx, hy, hs, hs);
       }
@@ -187,13 +190,13 @@ export class ReferenceView {
     return l && isVisible(d, l) ? l : null;
   }
 
-  private hit(l: ReferenceLayer, q: P & { f: number }): Hit {
+  private hit(l: ReferenceLayer, q: P & { f: P }): Hit {
     const [x, y, w, h] = this.placeOf(l);
     const box: Transform = boxOf({ x, y, w, h });
     return hitTest(box, q, q.f, false);
   }
 
-  cursor(d: Doc, q: P & { f: number }): string | null {
+  cursor(d: Doc, q: P & { f: P }): string | null {
     const l = this.placing(d);
     if (!l) return null;
     const hit = isLocked(d, l) ? null : this.hit(l, q);
@@ -201,7 +204,7 @@ export class ReferenceView {
   }
 
   /** Empieza a moverla o a escalarla. Devuelve si el gesto es suyo. */
-  begin(d: Doc, q: P & { f: number }): boolean {
+  begin(d: Doc, q: P & { f: P }): boolean {
     const l = activeReference(d);
     if (!l) return false;
     if (!isVisible(d, l)) say("La capa está oculta");

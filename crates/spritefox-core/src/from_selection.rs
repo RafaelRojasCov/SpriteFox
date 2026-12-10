@@ -54,6 +54,7 @@ impl Document {
         let mut s = sp.s.clone();
         s.layers.retain(|l| match l.kind {
             LayerKind::Image => images.contains(&l.id),
+            LayerKind::Reference => false, // No son del dibujo.
             LayerKind::Group => images.iter().any(|&i| sp.inside(i, l.id)),
         });
         s.frames = s.frames[from as usize..=to as usize].to_vec();
@@ -86,7 +87,7 @@ impl Document {
         }
         s.layers.iter_mut().for_each(|l| l.uuid = ids.uuid());
         s.tags.iter_mut().for_each(|t| t.uuid = ids.uuid());
-        let sprite = Sprite { uuid: ids.uuid(), width: w, height: h, color_mode: sp.color_mode, subdivision: sp.subdivision, grid: sp.grid, s, images: cut, selection: None };
+        let sprite = Sprite { uuid: ids.uuid(), width: w, height: h, color_mode: sp.color_mode, subdivision: sp.subdivision, pixel_ratio: sp.pixel_ratio, grid: sp.grid, s, images: cut, selection: None };
         let mut d = Document::from_sprite(sprite, ids);
         // Si se cierra sin guardar, pregunta.
         d.mark_unsaved();

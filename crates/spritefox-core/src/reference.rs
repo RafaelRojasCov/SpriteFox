@@ -163,8 +163,10 @@ impl Document {
         decode_png(&r.png).map_err(bad)?;
         let sp = &self.sprite;
         let (cw, ch) = (sp.width as f64, sp.height as f64);
-        let k = (sp.subdivision as f64).min(cw / r.w).min(ch / r.h);
-        let (w, h) = (r.w * k, r.h * k);
+        // Con píxeles 2:1 o 1:2, que en pantalla no salga estirada.
+        let (rw, rh) = (r.w / sp.pixel_ratio.0 as f64, r.h / sp.pixel_ratio.1 as f64);
+        let k = (sp.subdivision as f64).min(cw / rw).min(ch / rh);
+        let (w, h) = (rw * k, rh * k);
         r.set_place([(cw - w) / 2.0, (ch - h) / 2.0, w, h]);
         let before = Box::new(sp.s.clone());
         let under = sp.layer(near).is_some_and(|l| l.kind == LayerKind::Image && !l.is_background);
@@ -293,7 +295,7 @@ mod tests {
         assert_eq!(names(&d), ["Capa 1", "foto", "Capa 2"]);
         assert_eq!(seen(&d), before, "ni en la mezcla ni en el recorte a la capa de abajo");
         assert_eq!(d.pick(0, 0, 0), TRANSPARENT);
-        let opts = ExportOpts { scale: 1, pixel_resolution: true };
+        let opts = ExportOpts { scale: 1, pixel_resolution: true, apply_ratio: false };
         assert_eq!(export::frame_rgba(&d.sprite, 0, opts).0, before);
         assert!(crate::render::thumbnail(&d.sprite, r, 0, 16).is_none());
         // Ni cuenta para recortar, ni para combinar.

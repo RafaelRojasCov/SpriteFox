@@ -438,7 +438,9 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
     let speed = d.u16()?;
     d.skip(8)?;
     let clear = d.u8()?;
-    d.skip(3 + 2 + 2 + 4)?;
+    d.skip(3 + 2)?;
+    let ratio = (d.u8()?, d.u8()?);
+    d.skip(4)?;
     let grid = (d.u16()? as u32, d.u16()? as u32);
     d.skip(84)?;
     if frames == 0 || w == 0 || h == 0 {
@@ -478,6 +480,8 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             lost.push(what);
         }
     };
+    let pixel_ratio = crate::ratio::known(ratio);
+    note(pixel_ratio.is_none(), "la relación de aspecto de los píxeles");
     note(raw.slices, "las zonas con nombre (slices)");
     note(raw.reordered, "el orden propio de algunos cels");
 
@@ -623,6 +627,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         height: h,
         color_mode,
         subdivision: 1,
+        pixel_ratio: pixel_ratio.unwrap_or((1, 1)),
         grid: if grid.0 > 0 && grid.1 > 0 { grid } else { (16, 16) },
         s: Structure {
             layers,
@@ -884,7 +889,7 @@ pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
     });
     // La opacidad de las capas (1) y la de los grupos (2) valen.
     file.u32(1 | 2).u16(100).zeros(8).u8(table.as_ref().map_or(0, |t| t.clear)).zeros(3);
-    file.u16(palette.len() as u16).u8(1).u8(1).zeros(4).u16(sp.grid.0 as u16).u16(sp.grid.1 as u16).zeros(84);
+    file.u16(palette.len() as u16).u8(sp.pixel_ratio.0).u8(sp.pixel_ratio.1).zeros(4).u16(sp.grid.0 as u16).u16(sp.grid.1 as u16).zeros(84);
 
     for (f, frame) in sp.s.frames.iter().enumerate() {
         let mut chunks: Vec<(u16, Out)> = Vec::new();

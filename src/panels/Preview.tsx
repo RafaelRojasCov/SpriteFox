@@ -9,7 +9,7 @@ import { clsx } from "clsx";
 import { IconButton } from "../ui/button";
 import { Select } from "../ui/controls";
 import { Silhouette } from "../ui/icons";
-import { framePixels, silhouettePixels } from "../engine/engine";
+import { framePixels, shownSize, silhouettePixels } from "../engine/engine";
 import { playOrder } from "../state/timeline";
 import { useShortcuts } from "../commands/registry";
 import { PREVIEW_ZOOMS, previewFit, previewZoom, setPreview } from "../state/preview";
@@ -265,7 +265,7 @@ function Picture({ doc, order, playing, view, height }: { doc: Doc; order: numbe
     return () => ro.disconnect();
   }, [view]);
 
-  const [w, h] = [m.width / m.subdivision, m.height / m.subdivision];
+  const [w, h] = shownSize(m);
   const k = scale || previewFit(w, h, box.w, box.h);
   useEffect(() => previewZoom.shown(k), [k]);
 

@@ -89,6 +89,8 @@ export interface Meta {
   subdivision: 1 | 2 | 3 | 4;
   color_mode: "rgba" | "grayscale" | "indexed";
   grid: [number, number];
+  /** Ancho y alto con que se ve cada píxel: [1, 1], [2, 1] o [1, 2]. */
+  pixel_ratio: [number, number];
   /** Índice 0 = abajo. */
   layers: LayerMeta[];
   frames: { duration_ms: number }[];
@@ -122,6 +124,9 @@ export interface Transform {
   /** Giro suavizado (RotSprite). Lo pone `setFloating`. */
   rotsprite?: boolean;
 }
+
+/** Lo que ocupa el sprite al enseñarlo, en píxeles cuadrados: uno 2:1 cuenta el doble a lo ancho. */
+export const shownSize = (m: Meta): [number, number] => [(m.width / m.subdivision) * m.pixel_ratio[0], (m.height / m.subdivision) * m.pixel_ratio[1]];
 
 export const readMeta = (e: Engine): Meta => JSON.parse(e.meta());
 

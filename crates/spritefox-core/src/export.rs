@@ -14,6 +14,17 @@ pub struct ExportOpts {
     /// true: un píxel de salida por píxel (cada bloque de sub-píxeles toma su color
     /// mayoritario). false: resolución de sub-píxel.
     pub pixel_resolution: bool,
+    /// Ensancha o alarga los píxeles según la relación de aspecto del sprite.
+    pub apply_ratio: bool,
+}
+
+impl ExportOpts {
+    /// Píxeles de salida por cada píxel: a lo ancho y a lo alto.
+    fn scales(self, sp: &Sprite) -> (u32, u32) {
+        let k = self.scale.clamp(1, 64);
+        let (rx, ry) = if self.apply_ratio { sp.pixel_ratio } else { (1, 1) };
+        (k * rx as u32, k * ry as u32)
+    }
 }
 
 /// Frame compuesto, ya reducido y escalado: (rgba, ancho, alto).
@@ -25,15 +36,15 @@ pub fn frame_rgba(sp: &Sprite, frame: FrameIdx, o: ExportOpts) -> (Vec<u8>, u32,
     } else {
         (buf, sp.width, sp.height)
     };
-    let k = o.scale.clamp(1, 64);
-    (render::scale_nearest(&data, w, h, k), w * k, h * k)
+    let k = o.scales(sp);
+    (render::scale_nearest(&data, w, h, k), w * k.0, h * k.1)
 }
 
 /// Ancho y alto de `frame_rgba`.
 fn out_size(sp: &Sprite, o: ExportOpts) -> (u32, u32) {
     let sub = if o.pixel_resolution { sp.subdivision as u32 } else { 1 };
-    let k = o.scale.clamp(1, 64);
-    (sp.width / sub * k, sp.height / sub * k)
+    let k = o.scales(sp);
+    (sp.width / sub * k.0, sp.height / sub * k.1)
 }
 
 pub fn png(sp: &Sprite, frame: FrameIdx, o: ExportOpts) -> Result<Vec<u8>, FormatError> {

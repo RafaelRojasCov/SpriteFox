@@ -46,10 +46,18 @@ struct SpriteJson {
     color_mode: ColorMode,
     #[serde(default = "one")]
     subdivision: u8,
+    #[serde(default = "square", skip_serializing_if = "is_square")]
+    pixel_ratio: (u8, u8),
     #[serde(default)]
     grid: Option<GridJson>,
 }
 
+fn square() -> (u8, u8) {
+    (1, 1)
+}
+fn is_square(r: &(u8, u8)) -> bool {
+    *r == (1, 1)
+}
 fn one() -> u8 {
     1
 }
@@ -261,6 +269,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
             height: sp.height,
             color_mode: sp.color_mode,
             subdivision: sp.subdivision,
+            pixel_ratio: sp.pixel_ratio,
             grid: Some(GridJson { x: 0, y: 0, width: sp.grid.0, height: sp.grid.1 }),
         },
         palette: sp.s.palette.iter().map(|&c| PaletteJson { rgba: rgba_to_hex(c) }).collect(),
@@ -426,6 +435,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         height: m.sprite.height,
         color_mode: m.sprite.color_mode,
         subdivision: m.sprite.subdivision,
+        pixel_ratio: crate::ratio::known(m.sprite.pixel_ratio).unwrap_or((1, 1)),
         grid: m.sprite.grid.as_ref().map_or((16, 16), |g| (g.width, g.height)),
         s: Structure {
             layers,
@@ -482,6 +492,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         height: h,
         color_mode: ColorMode::Rgba,
         subdivision: 1,
+        pixel_ratio: (1, 1),
         grid: (16, 16),
         s: Structure {
             layers: vec![Layer {

@@ -437,7 +437,7 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             let frame = target_frame(doc, a, "frame", cx)?;
             let (w, h) = (doc.sprite.width, doc.sprite.height);
             let scale = int(a, "scale").map(|s| s.clamp(1, 32) as u32).unwrap_or_else(|| (512 / w.max(h).max(1)).clamp(1, 16));
-            let png = export::png(&doc.sprite, frame, ExportOpts { scale, pixel_resolution: false }).map_err(err)?;
+            let png = export::png(&doc.sprite, frame, ExportOpts { scale, pixel_resolution: false, apply_ratio: false }).map_err(err)?;
             Ok(json!({ "text": format!("Frame {frame}, ampliado ×{scale}."), "image": base64(&png) }))
         }
         other if HOST_TOOLS.contains(&other) => Err(format!("«{other}» no se puede usar en esta conexión.")),
@@ -471,7 +471,7 @@ pub fn info(doc: &Document, cx: Ctx) -> Value {
     let frames: Vec<Value> = doc.sprite.s.frames.iter().enumerate().map(|(i, f)| json!({ "index": i, "duration_ms": f.duration_ms })).collect();
     json!({
         "width": doc.sprite.width / sub, "height": doc.sprite.height / sub,
-        "subdivision": sub, "color_mode": m["color_mode"], "grid": m["grid"],
+        "subdivision": sub, "color_mode": m["color_mode"], "grid": m["grid"], "pixel_ratio": m["pixel_ratio"],
         "active_layer": cx.layer, "active_frame": cx.frame,
         "layers": layers, "frames": frames, "tags": m["tags"], "palette": m["palette"], "palette_groups": m["palette_groups"],
         "undo": m["undo_label"], "redo": m["redo_label"], "unsaved_changes": m["dirty"],
@@ -480,7 +480,7 @@ pub fn info(doc: &Document, cx: Ctx) -> Value {
 
 fn read_pixels(doc: &Document, a: &Value, cx: Ctx) -> R {
     let frame = target_frame(doc, a, "frame", cx)?;
-    let (data, w, h) = export::frame_rgba(&doc.sprite, frame, ExportOpts { scale: 1, pixel_resolution: true });
+    let (data, w, h) = export::frame_rgba(&doc.sprite, frame, ExportOpts { scale: 1, pixel_resolution: true, apply_ratio: false });
     let x0 = int(a, "x").unwrap_or(0).clamp(0, w as i64) as u32;
     let y0 = int(a, "y").unwrap_or(0).clamp(0, h as i64) as u32;
     let rw = (int(a, "width").unwrap_or(w as i64).max(1) as u32).min(w - x0).min(128);

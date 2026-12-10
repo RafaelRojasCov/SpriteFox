@@ -457,6 +457,7 @@ pub struct Meta {
     pub subdivision: u8,
     pub color_mode: ColorMode,
     pub grid: (u32, u32),
+    pub pixel_ratio: (u8, u8),
     pub layers: Vec<LayerMeta>,
     pub frames: Vec<Frame>,
     pub cels: Vec<CelMeta>,
@@ -619,6 +620,7 @@ impl Document {
             height: fh,
             color_mode,
             subdivision,
+            pixel_ratio: (1, 1),
             grid: (16, 16),
             s: Structure {
                 layers: vec![Layer {
@@ -694,6 +696,7 @@ impl Document {
             subdivision: sp.subdivision,
             color_mode: sp.color_mode,
             grid: sp.grid,
+            pixel_ratio: sp.pixel_ratio,
             layers: sp
                 .s
                 .layers

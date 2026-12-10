@@ -12,7 +12,9 @@ export function useThumbs(box: RefObject<HTMLElement | null>, doc: Doc, side: nu
   draw.current = () => {
     if (!box.current || !side) return;
     const view = box.current.getBoundingClientRect();
-    const { width: w, height: h } = doc.meta;
+    // El tamaño con que se ve: con píxeles 2:1, el doble de ancho.
+    const { width, height, pixel_ratio: [rx, ry] } = doc.meta;
+    const [w, h] = [width * rx, height * ry];
     const room = side - GAP;
     const k = room / Math.max(w, h);
     const max = Math.round(room * devicePixelRatio);

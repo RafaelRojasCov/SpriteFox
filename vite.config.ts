@@ -4,5 +4,6 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { port: 5174, strictPort: true },
+  // `target/` son decenas de miles de archivos: vigilarlos llega a colgar el servidor.
+  server: { port: 5174, strictPort: true, watch: { ignored: ["**/target/**", "**/.claude/worktrees/**"] } },
 });

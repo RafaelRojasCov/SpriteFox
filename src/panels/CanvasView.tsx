@@ -6,7 +6,7 @@
  * lotes por frame de animación, no en cada evento del ratón.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { framePixels, silhouettePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
+import { framePixels, silhouettePixels, readMeta, shownSize, withAlpha, type Transform } from "../engine/engine";
 import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
 import { brushCanvas, loadBrush } from "../state/brushes";
 import { rampOf, rampReady } from "../state/shading";
@@ -150,8 +150,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const pan = useCallback((): P => {
     const d = docRef.current;
     let p = pans.get(d.id);
-    const pw = d.meta.width / d.meta.subdivision;
-    const ph = d.meta.height / d.meta.subdivision;
+    const [pw, ph] = shownSize(d.meta);
     if (!p) {
       p = { x: Math.round((size.current.w - pw * d.zoom) / 2), y: Math.round((size.current.h - ph * d.zoom) / 2) };
       // Sin tamaño aún (antes del primer ResizeObserver) no se fija el centrado.
@@ -265,9 +264,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
     const x0 = Math.round(p.x * dpr);
     const y0 = Math.round(p.y * dpr);
-    const W = Math.round(pw * z * dpr);
-    const H = Math.round(ph * z * dpr);
-    const cell = W / pw; // px de dispositivo por píxel
+    // Con píxeles 2:1 o 1:2, todo lo de abajo va el doble de ancho o de alto.
+    const [rx, ry] = m.pixel_ratio;
+    const W = Math.round(pw * rx * z * dpr);
+    const H = Math.round(ph * ry * z * dpr);
+    const cell = W / pw / rx; // px de dispositivo por píxel (por su lado corto)
     const subCellCss = z / sub;
     const subVisible = sub > 1 && st.grid.sub && subCellCss >= SUBGRID_MIN_CELL;
 
@@ -291,17 +292,17 @@ export function CanvasView({ doc }: { doc: Doc }) {
       };
       const lines = (cols: number, rows: number, step: number, skip: (i: number) => boolean) => {
         ctx.beginPath();
-        const [fx, tx] = vis(cols, step, x0, cv.width);
+        const [fx, tx] = vis(cols, step * rx, x0, cv.width);
         for (let i = fx; i <= tx; i++) {
           if (skip(i)) continue;
-          const x = Math.round(x0 + i * step) + 0.5;
+          const x = Math.round(x0 + i * step * rx) + 0.5;
           ctx.moveTo(x, Math.max(0, y0));
           ctx.lineTo(x, Math.min(cv.height, y0 + H));
         }
-        const [fy, ty] = vis(rows, step, y0, cv.height);
+        const [fy, ty] = vis(rows, step * ry, y0, cv.height);
         for (let i = fy; i <= ty; i++) {
           if (skip(i)) continue;
-          const y = Math.round(y0 + i * step) + 0.5;
+          const y = Math.round(y0 + i * step * ry) + 0.5;
           ctx.moveTo(Math.max(0, x0), y);
           ctx.lineTo(Math.min(cv.width, x0 + W), y);
         }
@@ -336,13 +337,15 @@ export function CanvasView({ doc }: { doc: Doc }) {
       : [c.checkerA, c.checkerB];
     const tile = document.createElement("canvas");
     const t = Math.max(1, Math.round(ck.size === "pixel" ? cell : { small: 4, medium: 8, large: 16 }[ck.size] * dpr));
-    tile.width = tile.height = t * 2;
+    const [tw, th] = ck.size === "pixel" ? [t * rx, t * ry] : [t, t];
+    tile.width = tw * 2;
+    tile.height = th * 2;
     const tc = tile.getContext("2d")!;
     tc.fillStyle = ca;
-    tc.fillRect(0, 0, t * 2, t * 2);
+    tc.fillRect(0, 0, tw * 2, th * 2);
     tc.fillStyle = cb;
-    tc.fillRect(t, 0, t, t);
-    tc.fillRect(0, t, t, t);
+    tc.fillRect(tw, 0, tw, th);
+    tc.fillRect(0, th, tw, th);
     const pat = ctx.createPattern(tile, "repeat")!;
     pat.setTransform(new DOMMatrix().translateSelf(x0, y0));
     // En silueta, un papel claro: el negro no se leería sobre el damero oscuro.
@@ -356,7 +359,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.globalAlpha = 1;
     }
     ctx.imageSmoothingEnabled = false;
-    const at = { x0, y0, W, H, F: cell / sub };
+    const at = { x0, y0, W, H, Fx: (cell / sub) * rx, Fy: (cell / sub) * ry };
     // En silueta, ni rejillas por encima que partan la forma ni referencias que la tapen.
     if (st.silhouette) grids();
     else guides.drawUnder(ctx, d, at);
@@ -390,9 +393,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
     ctx.strokeRect(x0 - 0.5, y0 - 0.5, W + 1, H + 1);
 
     /* Selección: hormigas, rectángulo en curso, caja de transformación. */
-    const F = cell / sub; // px de dispositivo por píxel fino
-    const dx = (x: number) => Math.round(x0 + x * F) + 0.5;
-    const dy = (y: number) => Math.round(y0 + y * F) + 0.5;
+    const [Fx, Fy] = [(cell / sub) * rx, (cell / sub) * ry]; // px de dispositivo por píxel fino
+    const dx = (x: number) => Math.round(x0 + x * Fx) + 0.5;
+    const dy = (y: number) => Math.round(y0 + y * Fy) + 0.5;
     readSelection(d);
     const dashed = (path: () => void) => {
       ctx.save();
@@ -423,7 +426,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const ry0 = Math.min(dg.start.y, dg.cur.y);
       const rx1 = Math.max(dg.start.x, dg.cur.x) + n;
       const ry1 = Math.max(dg.start.y, dg.cur.y) + n;
-      dashed(() => ctx.rect(dx(rx0), dy(ry0), Math.round((rx1 - rx0) * F), Math.round((ry1 - ry0) * F)));
+      dashed(() => ctx.rect(dx(rx0), dy(ry0), Math.round((rx1 - rx0) * Fx), Math.round((ry1 - ry0) * Fy)));
     }
     if (dg?.kind === "lasso" && dg.moved) {
       const h = step(d) / 2;
@@ -460,14 +463,15 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const pl = poly.current;
     if (pl?.tool === "polygon" && pl.pts.length > 1) {
       const n = step(d);
-      const s = Math.max(Math.round(7 * dpr), Math.round(n * F) + 2 * Math.round(dpr));
-      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n * F;
-      const [x, y] = [Math.round(x0 + mid(pl.pts[0].x) - s / 2) + 0.5, Math.round(y0 + mid(pl.pts[0].y) - s / 2) + 0.5];
+      const side = (F: number) => Math.max(Math.round(7 * dpr), Math.round(n * F) + 2 * Math.round(dpr));
+      const [sw, sh] = [side(Fx), side(Fy)];
+      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n;
+      const [x, y] = [Math.round(x0 + mid(pl.pts[0].x) * Fx - sw / 2) + 0.5, Math.round(y0 + mid(pl.pts[0].y) * Fy - sh / 2) + 0.5];
       ctx.save();
       for (const [color, w] of [["#000", 3], ["#fff", 1]] as const) {
         ctx.strokeStyle = color;
         ctx.lineWidth = w * dpr;
-        ctx.strokeRect(x, y, s, s);
+        ctx.strokeRect(x, y, sw, sh);
       }
       ctx.restore();
     }
@@ -483,22 +487,22 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.strokeStyle = c.accent;
       if (m.floating || liveT.current) {
         ctx.beginPath();
-        cs.forEach((p, i) => (i ? ctx.lineTo(x0 + p.x * F, y0 + p.y * F) : ctx.moveTo(x0 + p.x * F, y0 + p.y * F)));
+        cs.forEach((p, i) => (i ? ctx.lineTo(x0 + p.x * Fx, y0 + p.y * Fy) : ctx.moveTo(x0 + p.x * Fx, y0 + p.y * Fy)));
         ctx.closePath();
         ctx.stroke();
       }
       const hs = Math.round(7 * dpr);
       ctx.fillStyle = "#fff";
       for (const p of handlePoints(box)) {
-        const hx = Math.round(x0 + p.x * F - hs / 2) + 0.5;
-        const hy = Math.round(y0 + p.y * F - hs / 2) + 0.5;
+        const hx = Math.round(x0 + p.x * Fx - hs / 2) + 0.5;
+        const hy = Math.round(y0 + p.y * Fy - hs / 2) + 0.5;
         ctx.fillRect(hx, hy, hs, hs);
         ctx.strokeRect(hx, hy, hs, hs);
       }
       if (m.floating || liveT.current) {
         // Pivote del giro.
-        const px = x0 + box.px * F;
-        const py = y0 + box.py * F;
+        const px = x0 + box.px * Fx;
+        const py = y0 + box.py * Fy;
         ctx.beginPath();
         ctx.arc(px, py, 4 * dpr, 0, Math.PI * 2);
         ctx.fill();
@@ -540,24 +544,25 @@ export function CanvasView({ doc }: { doc: Doc }) {
       };
       if (a.diagonal) {
         // Solo lo que cae sobre el sprite.
-        const [cx, cy] = [(a.cx / 2) * cell, (a.cy / 2) * cell];
+        const [cx, cy] = [a.cx / 2, a.cy / 2];
         const { down, up } = a.diagonal;
-        const [l, r, t, b] = [-cx, W - cx, -cy, H - cy];
+        const [l, r, t, b] = [-cx, pw - cx, -cy, ph - cy];
+        const [ux, uy] = [W / pw, H / ph]; // la diagonal de los píxeles, no la de la pantalla
         ctx.save();
-        ctx.translate(x0 + cx, y0 + cy);
+        ctx.translate(x0 + cx * ux, y0 + cy * uy);
         const [d0, d1, u0, u1] = [Math.max(l, t), Math.min(r, b), Math.max(l, -b), Math.min(r, -t)];
-        if (down && d0 < d1) segment(d0, d0, d1, d1);
-        if (up && u0 < u1) segment(u0, -u0, u1, -u1);
+        if (down && d0 < d1) segment(d0 * ux, d0 * uy, d1 * ux, d1 * uy);
+        if (up && u0 < u1) segment(u0 * ux, -u0 * uy, u1 * ux, -u1 * uy);
         ctx.restore();
       }
       if (a.markX) {
-        const x = Math.round(x0 + (a.cx / 2) * cell) + 0.5;
+        const x = Math.round(x0 + (a.cx / 2) * cell * rx) + 0.5;
         if (a.x !== null) segment(x, y0, x, y0 + H);
         mark(x, y0 - 2 * dpr, "down");
         mark(x, y0 + H + 2 * dpr, "up");
       }
       if (a.markY) {
-        const y = Math.round(y0 + (a.cy / 2) * cell) + 0.5;
+        const y = Math.round(y0 + (a.cy / 2) * cell * ry) + 0.5;
         if (a.y !== null) segment(x0, y, x0 + W, y);
         mark(x0 - 2 * dpr, y, "right");
         mark(x0 + W + 2 * dpr, y, "left");
@@ -577,20 +582,19 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const side = (v: number) => (drawn ? Math.max(1, Math.floor((v * sub) / drawn.sub)) : bs * n);
       const [bw, bh] = [side(drawn?.w ?? 0), side(drawn?.h ?? 0)];
       const at = (v: number, len: number) => (Math.floor(v / n) - Math.floor((Math.ceil(len / n) - 1) / 2)) * n;
-      const f = cell / sub; // px de dispositivo por sub-píxel
-      const rx = Math.round(x0 + at(hv.x, bw) * f);
-      const ry = Math.round(y0 + at(hv.y, bh) * f);
-      const rw = Math.round(bw * f);
-      const rh = Math.round(bh * f);
+      const bx = Math.round(x0 + at(hv.x, bw) * Fx);
+      const by = Math.round(y0 + at(hv.y, bh) * Fy);
+      const rw = Math.round(bw * Fx);
+      const rh = Math.round(bh * Fy);
       if (drawn && t2 === "pencil" && !st.brushPattern && !stroke.current) {
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(brushCanvas(drawn), rx, ry, rw, rh);
+        ctx.drawImage(brushCanvas(drawn), bx, by, rw, rh);
       }
       ctx.strokeStyle = "#000";
-      ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      ctx.strokeRect(bx + 0.5, by + 0.5, rw - 1, rh - 1);
       if (rw > 3 && rh > 3) {
         ctx.strokeStyle = "#fff";
-        ctx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
+        ctx.strokeRect(bx + 1.5, by + 1.5, rw - 3, rh - 3);
       }
     }
   }, [pan]);
@@ -695,10 +699,26 @@ export function CanvasView({ doc }: { doc: Doc }) {
     flippedFor.current = { id: doc.id, flipped: !!doc.flipped };
     if (was.id !== doc.id || was.flipped === !!doc.flipped) return;
     const p = pan();
-    pans.set(doc.id, { x: size.current.w - p.x - (doc.meta.width / doc.meta.subdivision) * doc.zoom, y: p.y });
+    pans.set(doc.id, { x: size.current.w - p.x - shownSize(doc.meta)[0] * doc.zoom, y: p.y });
     draw(); // ya, para que no se vea un instante fuera de su sitio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.id, doc.flipped]);
+
+  /* Otra relación de píxel: se ensancha o se alarga desde el centro de la vista. */
+  const ratioFor = useRef({ id: doc.id, ratio: doc.meta.pixel_ratio });
+  useLayoutEffect(() => {
+    const was = ratioFor.current;
+    const now = doc.meta.pixel_ratio;
+    ratioFor.current = { id: doc.id, ratio: now };
+    if (was.id !== doc.id || String(was.ratio) === String(now)) return;
+    const p = pans.get(doc.id);
+    if (!p) return; // aún sin colocar: se centra al pintarse
+    const { w, h } = size.current;
+    const keep = (at: number, mid: number, k: number) => Math.round(mid - (mid - at) * k);
+    pans.set(doc.id, { x: keep(p.x, w / 2, now[0] / was.ratio[0]), y: keep(p.y, h / 2, now[1] / was.ratio[1]) });
+    draw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id, doc.meta.pixel_ratio]);
 
   /* Espacio: mano temporal. ⌘: mover temporal (el cursor lo anuncia). */
   useEffect(() => {
@@ -757,14 +777,20 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   /* ───────────── Puntero ───────────── */
 
+  /** Píxeles de pantalla por píxel fino, a lo ancho y a lo alto. */
+  const perFine = (d: Doc): P => {
+    const f = d.zoom / d.meta.subdivision;
+    return { x: f * d.meta.pixel_ratio[0], y: f * d.meta.pixel_ratio[1] };
+  };
+
   const toFine = (e: React.PointerEvent): P & { sx: number; sy: number } => {
     const r = view.current!.getBoundingClientRect();
     const sx = localX(e.clientX, r);
     const sy = e.clientY - r.top;
     const d = docRef.current;
     const p = pan();
-    const f = d.zoom / d.meta.subdivision;
-    return { x: Math.floor((sx - p.x) / f), y: Math.floor((sy - p.y) / f), sx, sy };
+    const f = perFine(d);
+    return { x: Math.floor((sx - p.x) / f.x), y: Math.floor((sy - p.y) / f.y), sx, sy };
   };
 
   /** Punto en píxeles finos con decimales, y píxeles de pantalla por píxel fino. */
@@ -772,14 +798,14 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const r = view.current!.getBoundingClientRect();
     const d = docRef.current;
     const p = pan();
-    const f = d.zoom / d.meta.subdivision;
-    return { x: (localX(e.clientX, r) - p.x) / f, y: (e.clientY - r.top - p.y) / f, f };
+    const f = perFine(d);
+    return { x: (localX(e.clientX, r) - p.x) / f.x, y: (e.clientY - r.top - p.y) / f.y, f };
   };
 
   const selectionBox = (d: Doc) => liveT.current ?? d.meta.floating ?? (d.meta.selection ? boxOf(d.meta.selection) : null);
 
   /** Qué parte de la selección hay bajo el puntero, según la herramienta. */
-  const hitAt = (d: Doc, box: Transform, q: P, f: number, t: ToolId): Hit => {
+  const hitAt = (d: Doc, box: Transform, q: P, f: P, t: ToolId): Hit => {
     const hit = hitTest(box, q, f, !!d.meta.floating);
     if (d.meta.floating) return hit;
     if (t === "lasso" || t === "wand") return useApp.getState().selectMode === "replace" && isSelected(d, q) ? { kind: "inside" } : { kind: "outside" };
@@ -1153,10 +1179,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const at = polyPoint(q, e.shiftKey);
       // Sobre la primera esquina, o dos veces en la última: se cierra.
       const n = step(d);
-      const f = d.zoom / d.meta.subdivision;
+      const f = perFine(d);
       const o = pan();
-      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n * f;
-      const near = (c: P) => sameUnit(c, at) || Math.hypot(o.x + mid(c.x) - q.sx, o.y + mid(c.y) - q.sy) <= 6;
+      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n;
+      const near = (c: P) => sameUnit(c, at) || Math.hypot(o.x + mid(c.x) * f.x - q.sx, o.y + mid(c.y) * f.y - q.sy) <= 6;
       if (near(p.pts[0]) || near(p.pts[p.pts.length - 1])) return finishPoly();
       p.pts.push(at);
     }
@@ -1191,10 +1217,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const p = pan();
     const z = docRef.current.zoom;
     const m = docRef.current.meta;
-    const W = (m.width / m.subdivision) * z;
-    const H = (m.height / m.subdivision) * z;
-    if (a.markX && Math.abs(sx - (p.x + (a.cx / 2) * z)) <= 7 && (sy < p.y && sy > p.y - 16 || sy > p.y + H && sy < p.y + H + 16)) return "x";
-    if (a.markY && Math.abs(sy - (p.y + (a.cy / 2) * z)) <= 7 && (sx < p.x && sx > p.x - 16 || sx > p.x + W && sx < p.x + W + 16)) return "y";
+    const [W, H] = shownSize(m).map((v) => v * z);
+    const [rx, ry] = m.pixel_ratio;
+    if (a.markX && Math.abs(sx - (p.x + (a.cx / 2) * z * rx)) <= 7 && (sy < p.y && sy > p.y - 16 || sy > p.y + H && sy < p.y + H + 16)) return "x";
+    if (a.markY && Math.abs(sy - (p.y + (a.cy / 2) * z * ry)) <= 7 && (sx < p.x && sx > p.x - 16 || sx > p.x + W && sx < p.x + W + 16)) return "y";
     return null;
   };
 
@@ -1336,8 +1362,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (axisDrag.current) {
       const m = docRef.current.meta;
       const p = pan();
-      const z = docRef.current.zoom;
       const k = axisDrag.current;
+      const z = docRef.current.zoom * m.pixel_ratio[k === "x" ? 0 : 1];
       const max = k === "x" ? m.width / m.subdivision : m.height / m.subdivision;
       const v = Math.min(max * 2, Math.max(0, Math.round((2 * ((k === "x" ? q.sx - p.x : q.sy - p.y))) / z)));
       useApp.setState((s) => ({ symmetry: { ...s.symmetry, [k]: v } }));
@@ -1379,9 +1405,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (evs.length > 1) {
         const r = view.current!.getBoundingClientRect();
         const pp = pan();
-        const f = docRef.current.zoom / docRef.current.meta.subdivision;
+        const f = perFine(docRef.current);
         for (const ce of evs) {
-          s.pending.push(Math.floor((localX(ce.clientX, r) - pp.x) / f), Math.floor((ce.clientY - r.top - pp.y) / f));
+          s.pending.push(Math.floor((localX(ce.clientX, r) - pp.x) / f.x), Math.floor((ce.clientY - r.top - pp.y) / f.y));
           s.press?.push(penMove(ce));
         }
       } else {
@@ -1437,7 +1463,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         tabIndex={0}
         role="img"
         data-canvas
-        aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}${silhouette ? ", en silueta" : ""}`}
+        aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}${doc.meta.pixel_ratio[0] === doc.meta.pixel_ratio[1] ? "" : `, de relación ${doc.meta.pixel_ratio.join(":")}`}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}${silhouette ? ", en silueta" : ""}`}
         className="absolute inset-0 size-full touch-none outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         style={{ cursor, transform: doc.flipped ? "scaleX(-1)" : undefined }}
         onPointerDown={onPointerDown}

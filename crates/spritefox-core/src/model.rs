@@ -198,6 +198,8 @@ pub struct Sprite {
     pub color_mode: ColorMode,
     pub subdivision: u8,
     pub grid: (u32, u32),
+    /// Ancho y alto con que se ve cada píxel (2:1, el doble de ancho). No cambia los píxeles. Ver `ratio`.
+    pub pixel_ratio: (u8, u8),
     pub s: Structure,
     pub images: HashMap<ImageId, Image>,
     /// Selección actual (no se guarda en el archivo).
@@ -267,6 +269,9 @@ impl Sprite {
         let sub = self.subdivision as u32;
         if !(1..=4).contains(&sub) || !self.width.is_multiple_of(sub) || !self.height.is_multiple_of(sub) {
             return Err("la subdivisión debe dividir exacto el tamaño".into());
+        }
+        if !crate::ratio::PIXEL_RATIOS.contains(&self.pixel_ratio) {
+            return Err("esa relación de aspecto de píxel no existe".into());
         }
         if self.s.frames.is_empty() || self.s.layers.is_empty() {
             return Err("hace falta al menos un frame y una capa".into());

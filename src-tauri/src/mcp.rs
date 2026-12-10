@@ -205,7 +205,7 @@ pub fn call_files(name: &str, a: &Value) -> Result<Value, String> {
                 return Err(format!("El sprite tiene {n} frames."));
             }
             let scale = a.get("scale").and_then(Value::as_u64).unwrap_or(1).clamp(1, 32) as u32;
-            let opts = spritefox_core::export::ExportOpts { scale, pixel_resolution: false };
+            let opts = spritefox_core::export::ExportOpts { scale, pixel_resolution: false, apply_ratio: false };
             if a.get("skip_empty") == Some(&json!(true)) && spritefox_core::empty::is_empty(&doc.sprite, frame as u32, opts, 1) {
                 return Ok(json!({ "text": format!("El frame {frame} está vacío: no se ha exportado.") }));
             }

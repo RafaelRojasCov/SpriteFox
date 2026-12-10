@@ -101,6 +101,7 @@ pub fn sample(seed: u64) -> Document {
         height: h,
         color_mode: ColorMode::Rgba,
         subdivision: sub as u8,
+        pixel_ratio: (1, 1),
         grid: (8, 8),
         s: Structure {
             layers: vec![layer(pot_layer, ids.uuid(), "Maceta", true), layer(sprout_layer, ids.uuid(), "Brote", false)],

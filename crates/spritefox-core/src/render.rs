@@ -219,16 +219,16 @@ pub fn to_pixel_resolution(data: &[u8], w: u32, h: u32, sub: u32) -> (Vec<u8>, u
     (r.data, r.width, r.height)
 }
 
-/// Escala entera con vecino más próximo.
-pub fn scale_nearest(data: &[u8], w: u32, h: u32, k: u32) -> Vec<u8> {
-    if k == 1 {
+/// Escala entera con vecino más próximo, a lo ancho y a lo alto.
+pub fn scale_nearest(data: &[u8], w: u32, h: u32, (kx, ky): (u32, u32)) -> Vec<u8> {
+    if (kx, ky) == (1, 1) {
         return data.to_vec();
     }
-    let (nw, nh) = (w * k, h * k);
+    let (nw, nh) = (w * kx, h * ky);
     let mut out = vec![0u8; (nw * nh * 4) as usize];
     for y in 0..nh {
         for x in 0..nw {
-            let si = (((y / k) * w + x / k) * 4) as usize;
+            let si = (((y / ky) * w + x / kx) * 4) as usize;
             let di = ((y * nw + x) * 4) as usize;
             out[di..di + 4].copy_from_slice(&data[si..si + 4]);
         }

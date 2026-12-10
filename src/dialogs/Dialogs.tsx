@@ -19,6 +19,7 @@ import { PALETTES } from "../engine/palettes";
 import { platform, stripExt } from "../platform";
 import { ShortcutsDialog } from "./Shortcuts";
 import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
+import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -395,11 +396,13 @@ function ExportDialog({ doc }: { doc: Doc }) {
   const [scale, setScale] = useState(4);
   const [validScale, setValidScale] = useState(true);
   const [res, setRes] = useState<"pixel" | "subpixel">("subpixel");
+  const [ratio, setRatio] = useState(true);
+  const [rx, ry] = exportRatio(doc, ratio);
   const { busy, at, start, onOpenChange } = useExport();
   const sub = doc.meta.subdivision;
   const k = res === "pixel" ? 1 : sub;
-  const ow = (doc.meta.width / sub) * k * scale;
-  const oh = (doc.meta.height / sub) * k * scale;
+  const ow = (doc.meta.width / sub) * k * scale * rx;
+  const oh = (doc.meta.height / sub) * k * scale * ry;
   const base = stripExt(doc.name);
   const px = res === "pixel";
   const [skip, setSkip] = useState(false);
@@ -414,13 +417,13 @@ function ExportDialog({ doc }: { doc: Doc }) {
     if (format === "png") {
       const t = await platform.pickSave(`${base}.png`, "png");
       if (!t) return;
-      await platform.write(t, doc.engine.export_png(doc.frame, scale, px));
+      await platform.write(t, doc.engine.export_png(doc.frame, scale, px, ratio));
       close();
       await finish("PNG exportado", t.path);
     } else if (format === "gif") {
       const t = await platform.pickSave(`${base}.gif`, "gif");
       if (!t) return;
-      const out = doc.engine.start_gif(scale, px);
+      const out = doc.engine.start_gif(scale, px, ratio);
       try {
         await each(frames, (f) => out.add(doc.engine, f));
         const gif = out.finish(doc.engine, t.name);
@@ -445,7 +448,7 @@ function ExportDialog({ doc }: { doc: Doc }) {
       await each(frames, async (f, i) => {
         const name = `${stem}-${String(i + 1).padStart(digits, "0")}.png`;
         const target = i === 0 && t.name === name ? t : platform.sibling(t, name);
-        await platform.write(target, doc.engine.export_png(f, scale, px));
+        await platform.write(target, doc.engine.export_png(f, scale, px, ratio));
       }, (n) => (n === 0 ? "" : n === 1 ? `Se ha guardado 1 de ${frames.length} PNG.` : `Se han guardado ${n} de ${frames.length} PNG.`));
       close();
       await finish(`${frames.length} PNG exportados`, t.path);
@@ -478,6 +481,7 @@ function ExportDialog({ doc }: { doc: Doc }) {
           </p>
         </div>}
         <ResolutionField doc={doc} value={res} onChange={setRes} />
+        {format !== "ase" && <RatioField doc={doc} value={ratio} onChange={setRatio} />}
         {format === "ase" && (
           <p className="text-sm text-text-muted">
             Para seguir en otro editor de pixel art: lleva las capas, los grupos, los frames, las etiquetas y la paleta.
@@ -500,11 +504,13 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const [pow2, setPow2] = useState(false);
   const [scale, setScale] = useState(1);
   const [res, setRes] = useState<"pixel" | "subpixel">("subpixel");
+  const [ratio, setRatio] = useState(true);
+  const [rx, ry] = exportRatio(doc, ratio);
   const { busy, at, start, onOpenChange } = useExport();
   const sub = doc.meta.subdivision;
   const k = res === "pixel" ? 1 : sub;
-  const fw = (doc.meta.width / sub) * k * scale;
-  const fh = (doc.meta.height / sub) * k * scale;
+  const fw = (doc.meta.width / sub) * k * scale * rx;
+  const fh = (doc.meta.height / sub) * k * scale * ry;
   const [skip, setSkip] = useState(false);
   const span = framesOf(doc, range);
   const empty = useEmptyFrames(skip, doc.engine, doc.meta.revision, span, res === "pixel", false);
@@ -520,7 +526,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const go = () => start(async (each, check) => {
     const t = await platform.pickSave(`${stripExt(doc.name)}-sheet.png`, "png");
     if (!t) return;
-    const out = doc.engine.start_sheet(n, layout, padding, pow2, scale, res === "pixel");
+    const out = doc.engine.start_sheet(n, layout, padding, pow2, scale, res === "pixel", ratio);
     try {
       out.skip(new Uint32Array(empty));
       await each(frames, (f) => out.add(doc.engine, f));
@@ -557,6 +563,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
         </div>
         <Checkbox label="Tamaño en potencia de dos (64, 128, 256…)" checked={pow2} onChange={(v) => setPow2(v === true)} />
         <ResolutionField doc={doc} value={res} onChange={setRes} />
+        <RatioField doc={doc} value={ratio} onChange={setRatio} />
         {/* Alto fijo: si el texto crece al salir de un campo, el botón se mueve y el clic se pierde. */}
         <p className="min-h-[3lh] text-sm text-text-muted tabular-nums" aria-live="polite">
           {n > 0 && `${n} ${n === 1 ? "frame" : "frames"} de ${fw}×${fh} en ${cols}×${rows}: la imagen mide ${sw}×${sh}. Junto a ella se guarda un JSON con la posición y la duración de cada frame y las etiquetas.`}
@@ -1072,34 +1079,6 @@ function TagDialog({ doc, index }: { doc: Doc; index?: number }) {
   );
 }
 
-/* ───────────── S19 Propiedades del sprite ───────────── */
-
-function SpriteInfoDialog({ doc }: { doc: Doc }) {
-  const m = doc.meta;
-  const rows: [string, string][] = [
-    ["Tamaño", `${m.width / m.subdivision}×${m.height / m.subdivision} píxeles`],
-    ["Subdivisión", m.subdivision === 1 ? "Ninguna" : `${m.subdivision}×${m.subdivision} (el archivo mide ${m.width}×${m.height})`],
-    ["Modo de color", m.color_mode === "indexed" ? "Indexado" : m.color_mode === "grayscale" ? "Escala de grises" : "RGBA"],
-    ["Capas", String(m.layers.length)],
-    ["Frames", String(m.frames.length)],
-    ["Duración total", `${m.frames.reduce((a, f) => a + f.duration_ms, 0)} ms`],
-    ["Paleta", `${m.palette.length} colores`],
-    ["Archivo", doc.path ?? (doc.target ? doc.target.name : "Sin guardar")],
-  ];
-  return (
-    <Dialog open onOpenChange={onOpenChange} title={`Propiedades de ${doc.name}`} size="sm" actions={<DialogClose asChild><Button variant="primary" data-autofocus>Cerrar</Button></DialogClose>}>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-text-muted">{k}</dt>
-            <dd className="min-w-0 break-words tabular-nums">{v}</dd>
-          </div>
-        ))}
-      </dl>
-    </Dialog>
-  );
-}
-
 /* ───────────── S22 Modo de color ───────────── */
 
 function ColorModeDialog({ doc }: { doc: Doc }) {
@@ -1493,7 +1472,7 @@ export function DialogHost() {
     case "layer": return <LayerDialog key={dialog.layerId} doc={doc!} layerId={dialog.layerId} />;
     case "frame": return <FrameDialog doc={doc!} />;
     case "tag": return <TagDialog key={dialog.index ?? "new"} doc={doc!} index={dialog.index} />;
-    case "spriteInfo": return <SpriteInfoDialog doc={doc!} />;
+    case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;
     case "palette": return <PaletteDialog doc={doc!} />;
     case "colorMode": return <ColorModeDialog doc={doc!} />;
     case "recovery": return <RecoveryDialog />;

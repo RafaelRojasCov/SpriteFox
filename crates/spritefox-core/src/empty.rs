@@ -55,8 +55,8 @@ mod tests {
     use crate::export::{self, play_order, SheetLayout, SheetWriter, GIF_ALPHA};
     use crate::model::{ColorMode, Direction};
 
-    const FINE: ExportOpts = ExportOpts { scale: 3, pixel_resolution: false };
-    const PIXEL: ExportOpts = ExportOpts { scale: 3, pixel_resolution: true };
+    const FINE: ExportOpts = ExportOpts { scale: 3, pixel_resolution: false, apply_ratio: false };
+    const PIXEL: ExportOpts = ExportOpts { scale: 3, pixel_resolution: true, apply_ratio: false };
 
     /// `n` frames de 2×2 píxeles; en los de `painted`, un punto.
     fn doc(n: u32, painted: &[u32], sub: u8) -> Document {
