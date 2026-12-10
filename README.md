@@ -7,12 +7,12 @@ Editor de pixel art y animación para macOS.
 ## Qué hace
 
 - **Sub-píxeles**: cada píxel se puede dividir en 2×2, 3×3 o 4×4 para el detalle fino, con su propia rejilla y su propio pincel.
-- **Dibujo**: lápiz, borrador, bote, degradado con tramado, línea, curva, rectángulo (con esquinas rectas o redondeadas), elipse, contorno y polígono; simetría, trazo limpio y modo mosaico.
-- **Selección**: marco, lazo y varita; mover, escalar y girar.
-- **Capas y animación**: grupos, modos de fusión, máscaras de recorte, frames, etiquetas y papel cebolla.
+- **Dibujo**: lápiz, borrador, bote, degradado con tramado, línea, curva, rectángulo (con esquinas rectas o redondeadas), elipse, contorno y polígono; simetría, trazo limpio, modo mosaico, tinta de sombreado y presión del lápiz de una tableta.
+- **Selección**: marco, lazo y varita; mover, escalar, girar y sacar lo elegido a un sprite nuevo.
+- **Capas y animación**: grupos, modos de fusión, máscaras de recorte, imágenes de referencia, frames, etiquetas y papel cebolla.
 - **Vista**: silueta en negro para juzgar la forma, y una vista previa que flota o se ancla, con su propio zoom.
 - **Color**: selector HSL y RGB, paletas con grupos y un gestor de paletas.
-- **Archivos**: guarda en `.spritefox`; abre y exporta PNG, GIF y `.ase`, y exporta sprite sheets.
+- **Archivos**: guarda en `.spritefox`; abre y exporta PNG, GIF y `.ase`, y exporta sprite sheets, con los frames vacíos o sin ellos. Píxeles cuadrados, 2:1 o 1:2.
 - **Conexión con Claude**: un servidor MCP integrado para que Claude lea y dibuje tus sprites.
 
 ## Compilar
