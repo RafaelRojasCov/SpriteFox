@@ -687,7 +687,7 @@ mod tests {
         d.stroke_end();
         d.flip(true, None).unwrap();
         assert_eq!(px(&d, 3, 0), RED);
-        d.flip(false, Some((&[l], 0))).unwrap();
+        d.flip(false, Some((&[l], 0, (0, 0)))).unwrap();
         assert_eq!(px(&d, 3, 1), RED);
         d.rotate(1);
         assert_eq!((d.sprite.width, d.sprite.height), (2, 4));

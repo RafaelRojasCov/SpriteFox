@@ -244,6 +244,7 @@ export function Timeline({ doc }: { doc: Doc }) {
       { label: count > 1 ? `Copiar ${count} cels` : "Copiar cel", onSelect: on(copyCels) },
       { label: clip?.kind === "cels" ? `Pegar aquí ${clip.what}` : "Pegar cels aquí", disabled: clip?.kind !== "cels", onSelect: on(pasteTimeline) },
       "separator" as const,
+      { label: count > 1 ? `Transformar ${count} cels` : "Transformar el cel", shortcut: k("edit.transform"), onSelect: on(() => execute("edit.transform")) },
       { label: "Duplicar el cel en el frame siguiente", onSelect: on(() => execute("cel.copyNext")) },
       "separator" as const,
       { label: count > 1 ? "Opacidad de los cels…" : "Opacidad del cel…", disabled: doc.meta.layers.some((l) => l.id === id && l.is_background) || (inSel ? !chosenCels(doc).length : !doc.meta.cels.some((c) => c.layer === id && c.frame === f && !c.empty)), onSelect: on(() => execute("cel.properties")) },

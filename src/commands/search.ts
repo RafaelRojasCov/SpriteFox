@@ -29,6 +29,7 @@ export const KEYWORDS: Record<string, string> = {
   "edit.copy": "copy clipboard portapapeles duplicate duplicar",
   "edit.paste": "paste clipboard portapapeles imagen image",
   "edit.clear": "delete clear erase eliminar vaciar",
+  "edit.transform": "transform free scale rotate move girar escalar agrandar mover varios frames cels",
   "edit.cancel": "cancel transform free escape",
   "edit.apply": "apply commit transform confirmar soltar",
   "edit.swapColors": "swap switch foreground background color frontal fondo",
@@ -150,7 +151,7 @@ export const MENU: Record<string, string> = Object.fromEntries(
   Object.entries({
     SpriteFox: "app.preferences app.quit",
     Archivo: "file.new file.newFromClipboard file.open file.openAsLayers file.openSequence file.importSheet file.recovery file.close file.save file.saveAs file.export file.exportSheet",
-    Edición: "edit.undo edit.redo edit.history edit.cut edit.copy edit.paste edit.clear brush.fromSelection cel.flipH cel.flipV",
+    Edición: "edit.undo edit.redo edit.history edit.cut edit.copy edit.paste edit.clear edit.transform brush.fromSelection cel.flipH cel.flipV",
     Seleccionar: "select.all select.none select.reselect select.invert",
     Sprite: "sprite.size sprite.canvas sprite.trim sprite.center sprite.rotateCW sprite.rotateCCW sprite.rotate180 sprite.flipH sprite.flipV sprite.resolution sprite.colorMode sprite.properties",
     Capa: "layer.new layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip",

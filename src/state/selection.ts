@@ -39,6 +39,18 @@ export function setFloating(d: Doc, t: Transform) {
 /** Las capas elegidas, para el motor (un grupo vale por las que contiene). */
 export const targets = (d: Doc) => new Uint32Array(chosenLayers(d));
 
+/** Frames en los que se mueve, transforma o borra: los elegidos en la timeline, si el que se ve es uno de ellos. */
+export function editFrames(d: Doc): [number, number] {
+  const [a, b] = frameSpan(d);
+  return d.frame >= a && d.frame <= b ? [a, b] : [d.frame, d.frame];
+}
+
+/** « en los frames 2–5», si son varios. */
+export function inFrames(d: Doc): string {
+  const [a, b] = editFrames(d);
+  return b > a ? ` en los frames ${a + 1}–${b + 1}` : "";
+}
+
 /** Avisa si alguna de las capas elegidas no se puede tocar. */
 export function tellSkipped(d: Doc) {
   const n = d.meta.layers.filter((l) => d.layers?.includes(l.id) && l.kind === "image" && (l.locked || !l.visible)).length;
@@ -49,7 +61,7 @@ export function tellSkipped(d: Doc) {
 export function liftSelection(d: Doc, copy: boolean): boolean {
   if (d.meta.floating) return true;
   try {
-    d.engine.float_begin(targets(d), d.frame, copy);
+    d.engine.float_begin(targets(d), d.frame, ...editFrames(d), copy);
     tellSkipped(d);
     return true;
   } catch (e) {
@@ -79,6 +91,35 @@ export function reselect() {
   if (run((d) => d.engine.reselect()) === false) say("No hay una selección anterior");
 }
 
+/** Levanta lo seleccionado para transformarlo; sin selección, todo lo dibujado en los cels elegidos. */
+export function transform() {
+  const d = activeDoc();
+  if (!d || d.meta.floating) return;
+  if (!d.meta.selection) {
+    const r = d.engine.content_rect(targets(d), ...editFrames(d));
+    const x = Math.max(0, r[0]);
+    const y = Math.max(0, r[1]);
+    const w = Math.min(d.meta.width, r[0] + r[2]) - x;
+    const h = Math.min(d.meta.height, r[1] + r[3]) - y;
+    if (!r.length || w <= 0 || h <= 0) return say("Aquí no hay nada dibujado que transformar");
+    d.engine.select_rect(x, y, w, h, "replace");
+  }
+  const t = get().tool;
+  if (!isSelectTool(t) && t !== "move") useApp.setState({ tool: "marquee" });
+  liftSelection(d, false);
+  refresh(d.id);
+  // Con el teclado en la timeline, las flechas cambiarían de frame. Espera a que se cierre el menú o la búsqueda.
+  setTimeout(() => document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true }), 60);
+}
+
+export function flipCels(horizontal: boolean) {
+  run((d) => {
+    const where = inFrames(d);
+    d.engine.flip(horizontal, targets(d), d.frame, ...editFrames(d));
+    if (where) say(`Volteado${where}`);
+  });
+}
+
 /** Copia los píxeles; con varios frames elegidos y sin selección, esos frames enteros. */
 export function copy(cut = false) {
   const d = activeDoc();
@@ -101,7 +142,7 @@ export function copy(cut = false) {
   const sub = d.meta.subdivision;
   const size = `${Math.max(1, Math.round(w / sub))}×${Math.max(1, Math.round(h / sub))}`;
   if (cut) {
-    run((x) => x.engine.clear_selection(targets(x), x.frame, "cortar"));
+    run((x) => x.engine.clear_selection(targets(x), x.frame, x.frame, "cortar"));
     say(`Cortado: ${size} px${from}`);
   } else {
     refresh(d.id);
@@ -242,8 +283,13 @@ function pasteClip(d: Doc, c: Clip): boolean {
 }
 
 export function clearSelection() {
-  const r = run((d) => d.engine.clear_selection(targets(d), d.frame, d.meta.selection ? "borrar" : "borrar cel"));
+  let where = "";
+  const r = run((d) => {
+    where = inFrames(d);
+    return d.engine.clear_selection(targets(d), ...editFrames(d), d.meta.selection ? "borrar" : where ? "borrar cels" : "borrar cel");
+  });
   if (r === false) say("No hay nada que borrar ahí");
+  else if (r && where) say(`Borrado${where}`);
 }
 
 /** Flechas: mueve lo seleccionado un paso (levantándolo si hace falta). */
@@ -266,7 +312,7 @@ export function nudge(dx: number, dy: number) {
 /** Centra en el lienzo lo seleccionado o, sin selección, todo el dibujo. */
 export function center(horizontal = true, vertical = true) {
   const all = !activeDoc()?.meta.selection;
-  const r = run((d) => d.engine.center(targets(d), d.frame, horizontal, vertical, step(d)));
+  const r = run((d) => d.engine.center(targets(d), d.frame, ...editFrames(d), horizontal, vertical, step(d)));
   if (r !== undefined) say(r ? "Centrado en el lienzo" : all ? "El dibujo ya está centrado" : "Lo seleccionado ya está centrado, o no hay nada ahí");
 }
 
@@ -274,14 +320,14 @@ export function selectLayerPixels(layer: number, mode: "replace" | "add" | "subt
   run((d) => d.engine.select_layer(layer, d.frame, mode));
 }
 
-/* Lo que flota se suelta al cambiar de herramienta (salvo a las de selección), de documento, de frame o de capa. */
+/* Lo que flota se suelta al cambiar de herramienta (salvo a las de selección), de documento, de frame o de capa, o al elegir otros. */
 useApp.subscribe((s, p) => {
   const keep = (t: ToolId) => isSelectTool(t) || t === "move";
   const pending = p.docs.filter((pd) => {
     if (!pd.meta.floating) return false;
     const nd = s.docs.find((x) => x.id === pd.id);
     if (!nd || !nd.meta.floating) return false;
-    return s.activeId !== pd.id || !keep(s.tool) || nd.frame !== pd.frame || nd.layer !== pd.layer || nd.layers !== pd.layers;
+    return s.activeId !== pd.id || !keep(s.tool) || nd.frame !== pd.frame || String(nd.range ?? "") !== String(pd.range ?? "") || nd.layer !== pd.layer || nd.layers !== pd.layers;
   });
   if (!pending.length) return;
   queueMicrotask(() => {

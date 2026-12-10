@@ -51,6 +51,9 @@ pub(crate) struct Floating {
     /// La estructura de antes, si hubo que crear cels o capas.
     s_before: Option<Box<Structure>>,
     src_mask: Mask,
+    /// Cels de otros frames que cambian igual, al soltar.
+    rest: Vec<(LayerId, FrameIdx)>,
+    copy: bool,
     sel_before: Option<Mask>,
     pub(crate) t: Transform,
     label: &'static str,
@@ -143,6 +146,25 @@ fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: 
     }
     let mask = Mask::from_fn(fx0, fy0, bw, bh, |x, y| hits[((y - fy0) as u32 * bw + (x - fx0) as u32) as usize]);
     (Rect { x: fx0, y: fy0, w: bw as i32, h: bh as i32 }, mask.normalized(img.width, img.height))
+}
+
+/// Lo seleccionado de un cel y el cel sin ello (entero si es una copia).
+fn lift(cel: &Image, sel: &Mask, copy: bool) -> (Image, Image) {
+    let src = Image::from_fn_rgba(sel.w, sel.h, |lx, ly| {
+        let (x, y) = (sel.x + lx, sel.y + ly);
+        if sel.contains(x, y) { cel.get(x, y).unwrap_or(TRANSPARENT) } else { TRANSPARENT }
+    });
+    let mut base = cel.clone();
+    if !copy {
+        for y in sel.y..sel.y + sel.h as i32 {
+            for x in sel.x..sel.x + sel.w as i32 {
+                if sel.contains(x, y) {
+                    base.set(x, y, TRANSPARENT);
+                }
+            }
+        }
+    }
+    (src, base)
 }
 
 fn restore(img: &mut Image, base: &Image, r: Rect) {
@@ -348,9 +370,36 @@ impl Document {
             .collect()
     }
 
+    /// Los cels de esas capas entre los frames `span` (ambos incluidos), los de
+    /// `frame` primero. De los vinculados, que comparten dibujo, solo uno.
+    pub(crate) fn cels_in(&self, layers: &[LayerId], frame: FrameIdx, span: (FrameIdx, FrameIdx)) -> Vec<(LayerId, FrameIdx)> {
+        let last = (self.sprite.s.frames.len() as FrameIdx).saturating_sub(1);
+        let mut seen = std::collections::HashSet::new();
+        std::iter::once(frame)
+            .chain((span.0..=span.1.min(last)).filter(|&f| f != frame))
+            .flat_map(|f| layers.iter().map(move |&l| (l, f)))
+            .filter(|at| self.sprite.s.cels.get(at).is_some_and(|c| seen.insert(c.image)))
+            .collect()
+    }
+
+    /// Abre esos cels para cambiarlos. Devuelve sus imágenes.
+    pub(crate) fn open_existing(&mut self, cels: &[(LayerId, FrameIdx)]) -> Vec<ImageId> {
+        self.window_close();
+        for &(l, f) in cels {
+            self.window_push(l, f);
+        }
+        cels.iter().map(|at| self.sprite.s.cels[at].image).collect()
+    }
+
     /// Levanta lo seleccionado de los cels de `layers` para transformarlo. Con
     /// `copy`, el original se queda.
     pub fn float_begin(&mut self, layers: &[LayerId], frame: FrameIdx, copy: bool) -> Result<(), Error> {
+        self.float_begin_in(layers, frame, (frame, frame), copy)
+    }
+
+    /// Como `float_begin`, en todos los frames de `span`: mientras flota se ve
+    /// en `frame`, y los demás cambian igual al soltarlo.
+    pub fn float_begin_in(&mut self, layers: &[LayerId], frame: FrameIdx, span: (FrameIdx, FrameIdx), copy: bool) -> Result<(), Error> {
         if self.floating.is_some() {
             return Ok(());
         }
@@ -362,10 +411,12 @@ impl Document {
             return Err(Error::Invalid("Ese frame no existe.".into()));
         }
         // Con varias, solo cuentan las que tienen algo en este frame.
-        if layers.len() > 1 && layers.iter().any(|&l| self.sprite.s.cels.contains_key(&(l, frame))) {
-            layers.retain(|&l| self.sprite.s.cels.contains_key(&(l, frame)));
+        let (here, rest): (Vec<_>, Vec<_>) = self.cels_in(&layers, frame, span).into_iter().partition(|c| c.1 == frame);
+        if here.is_empty() {
+            layers.truncate(1);
+        } else {
+            layers = here.into_iter().map(|c| c.0).collect();
         }
-        layers.truncate(if layers.iter().any(|&l| self.sprite.s.cels.contains_key(&(l, frame))) { usize::MAX } else { 1 });
         let rev_before = self.revision;
         let s0 = self.sprite.s.clone();
         let cels = self.open_cels(&layers, frame);
@@ -374,20 +425,7 @@ impl Document {
             .into_iter()
             .map(|(image, created)| {
                 let before = self.sprite.images[&image].clone();
-                let mut base = before.clone();
-                let src = Image::from_fn_rgba(sel.w, sel.h, |lx, ly| {
-                    let (x, y) = (sel.x + lx, sel.y + ly);
-                    if sel.contains(x, y) { before.get(x, y).unwrap_or(TRANSPARENT) } else { TRANSPARENT }
-                });
-                if !copy {
-                    for y in sel.y..sel.y + sel.h as i32 {
-                        for x in sel.x..sel.x + sel.w as i32 {
-                            if sel.contains(x, y) {
-                                base.set(x, y, TRANSPARENT);
-                            }
-                        }
-                    }
-                }
+                let (src, base) = lift(&before, &sel, copy);
                 Part { image, created, before, base, src, big: OnceCell::new() }
             })
             .collect();
@@ -395,6 +433,8 @@ impl Document {
             parts,
             s_before,
             src_mask: sel.clone(),
+            rest,
+            copy,
             sel_before: Some(sel.clone()),
             t: Transform::at(sel.x, sel.y, sel.w as i32, sel.h as i32),
             label: if copy { "copiar selección" } else { "mover selección" },
@@ -447,6 +487,7 @@ impl Document {
         let sel_after = self.sprite.selection.clone();
         let mut ops = Vec::new();
         let mut pixels = Vec::new();
+        let budget = rotsprite::BUDGET / f.parts.len().max(1);
         for p in f.parts {
             let after = &self.sprite.images[&p.image];
             if let Some(image) = p.created {
@@ -461,6 +502,20 @@ impl Document {
             let tiles = diff_tiles(&p.before, &self.sprite.images[&p.image]);
             if !tiles.is_empty() {
                 pixels.push(Op::Pixels { image: p.image, tiles });
+            }
+        }
+        // Los otros frames: lo mismo, de una vez.
+        for at in f.rest {
+            let Some(image) = self.sprite.s.cels.get(&at).map(|c| c.image) else { continue };
+            self.window_push(at.0, at.1);
+            let before = self.sprite.images[&image].clone();
+            let (src, mut img) = lift(&before, &f.src_mask, f.copy);
+            let big = if f.t.smooths() { enlarge(&src, budget) } else { None };
+            paint_transformed(&mut img, &src, big.as_ref(), &f.src_mask, &f.t);
+            let tiles = diff_tiles(&before, &img);
+            if !tiles.is_empty() {
+                self.sprite.images.insert(image, img);
+                pixels.push(Op::Pixels { image, tiles });
             }
         }
         if let Some(before) = f.s_before {
@@ -511,9 +566,9 @@ impl Document {
     }
 
     /// Voltea solo lo seleccionado, en su sitio.
-    pub(crate) fn flip_selection(&mut self, layers: &[LayerId], frame: FrameIdx, horizontal: bool) -> Result<(), Error> {
+    pub(crate) fn flip_selection(&mut self, layers: &[LayerId], frame: FrameIdx, span: (FrameIdx, FrameIdx), horizontal: bool) -> Result<(), Error> {
         self.float_drop();
-        self.float_begin(layers, frame, false)?;
+        self.float_begin_in(layers, frame, span, false)?;
         if let Some(f) = self.floating.as_mut() {
             if horizontal {
                 f.t.flip_x = !f.t.flip_x;
@@ -545,14 +600,19 @@ impl Document {
     /// Borra lo seleccionado (o los cels enteros sin selección) en `layers`.
     /// False si no había nada.
     pub fn clear_selection(&mut self, layers: &[LayerId], frame: FrameIdx, label: &str) -> Result<bool, Error> {
+        self.clear_selection_in(layers, (frame, frame), label)
+    }
+
+    /// Como `clear_selection`, en todos los frames de `span`.
+    pub fn clear_selection_in(&mut self, layers: &[LayerId], span: (FrameIdx, FrameIdx), label: &str) -> Result<bool, Error> {
         self.float_drop();
-        let mut layers = self.editable(layers)?;
-        layers.retain(|&l| self.sprite.s.cels.contains_key(&(l, frame)));
+        let layers = self.editable(layers)?;
+        let cels = self.cels_in(&layers, span.0, span);
         let m = self.sprite.selection.clone();
         let ops: Vec<Op> = self
-            .open_cels(&layers, frame)
+            .open_existing(&cels)
             .into_iter()
-            .filter_map(|(image, _)| {
+            .filter_map(|image| {
                 let img = self.sprite.images.get_mut(&image).unwrap();
                 let before = img.clone();
                 let w = img.width as usize;
@@ -638,6 +698,8 @@ impl Document {
             parts,
             s_before,
             src_mask: Mask::rect(0, 0, w, h),
+            rest: Vec::new(),
+            copy: true,
             sel_before: self.sprite.selection.clone(),
             t: Transform::at(x, y, w as i32, h as i32),
             label: "pegar",
@@ -961,7 +1023,7 @@ mod tests {
         dot(&mut d, 6, 0, BLUE);
         d.select_rect(0, 0, 3, 1, SelectMode::Replace);
         let id = l(&d);
-        d.flip(true, Some((&[id], 0))).unwrap();
+        d.flip(true, Some((&[id], 0, (0, 0)))).unwrap();
         assert_eq!((px(&d, 0, 0), px(&d, 2, 0), px(&d, 6, 0)), (NONE, RED, BLUE));
         assert_eq!(d.history.undo.last().unwrap().label, "voltear selección en horizontal");
         assert_eq!(bounds(&d), Some((0, 0, 3, 1)));
@@ -1114,7 +1176,7 @@ mod tests {
         d.undo();
         d.deselect();
         assert_eq!((at(&d, a, 0, 1), at(&d, b, 1, 1)), (RED, BLUE));
-        d.flip(true, Some((&[a, b], 0))).unwrap();
+        d.flip(true, Some((&[a, b], 0, (0, 0)))).unwrap();
         assert_eq!((at(&d, a, 7, 1), at(&d, b, 6, 1)), (RED, BLUE));
         let n = d.history.undo.len();
         assert!(d.clear_selection(&[a, b], 0, "borrar").unwrap());
@@ -1122,6 +1184,154 @@ mod tests {
         assert_eq!(d.history.undo.len(), n + 1);
         d.undo();
         assert_eq!((at(&d, a, 7, 1), at(&d, b, 6, 1)), (RED, BLUE));
+    }
+
+    /// Tres frames en una capa: un punto rojo en (f, 0) del frame f.
+    fn three_frames(sub: u8) -> Document {
+        let mut d = doc(8, 8, sub);
+        let l = l(&d);
+        for f in 0..3u32 {
+            if f > 0 {
+                d.frame_add(f - 1, false);
+            }
+            d.stroke_begin(l, f, StrokeSettings { color: RED, ..Default::default() }, f as i32 * sub as i32, 0).unwrap();
+            d.stroke_end();
+        }
+        d
+    }
+    /// Los píxeles finos pintados de cada frame.
+    fn painted(d: &Document) -> Vec<Vec<(i32, i32)>> {
+        let (w, h) = (d.sprite.width as i32, d.sprite.height as i32);
+        (0..d.sprite.s.frames.len() as u32)
+            .map(|f| (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| d.pick(f, x, y)[3] > 0).collect())
+            .collect()
+    }
+    fn shift(d: &mut Document, dx: i32, dy: i32) {
+        let t = d.floating().unwrap();
+        d.float_set(Transform { x: t.x + dx, y: t.y + dy, px: t.px + dx as f32, py: t.py + dy as f32, ..t }).unwrap();
+    }
+
+    #[test]
+    fn several_frames_transform_together_in_one_step() {
+        let mut d = three_frames(1);
+        let l = l(&d);
+        d.select_rect(0, 0, 4, 1, SelectMode::Replace);
+        let steps = d.history.undo.len();
+        d.float_begin_in(&[l], 1, (1, 2), false).unwrap();
+        shift(&mut d, 2, 3);
+        assert_eq!(painted(&d), [[(0, 0)], [(3, 3)], [(2, 0)]], "los demás, al soltar");
+        d.float_drop();
+        assert_eq!(painted(&d), [[(0, 0)], [(3, 3)], [(4, 3)]]);
+        assert_eq!(d.history.undo.len(), steps + 1);
+        assert_eq!(d.undo().as_deref(), Some("mover selección"));
+        assert_eq!(painted(&d), [[(0, 0)], [(1, 0)], [(2, 0)]]);
+        d.redo();
+        assert_eq!(painted(&d)[2], [(4, 3)]);
+        d.undo();
+        // Girar media vuelta, escalar al doble y copiar también.
+        d.float_begin_in(&[l], 0, (0, 2), false).unwrap();
+        let t = d.floating().unwrap();
+        d.float_set(Transform { angle: 180.0, ..t }).unwrap();
+        d.float_drop();
+        assert_eq!(painted(&d), [[(3, 0)], [(2, 0)], [(1, 0)]]);
+        d.undo();
+        d.float_begin_in(&[l], 0, (0, 2), true).unwrap();
+        shift(&mut d, 0, 2);
+        d.float_drop();
+        assert_eq!(painted(&d), [[(0, 0), (0, 2)], [(1, 0), (1, 2)], [(2, 0), (2, 2)]]);
+        d.undo();
+        // Cancelar, o soltarlo donde estaba, no deja nada.
+        let rev = d.revision;
+        d.float_begin_in(&[l], 0, (0, 2), false).unwrap();
+        shift(&mut d, 1, 1);
+        d.float_cancel();
+        d.float_begin_in(&[l], 0, (0, 2), false).unwrap();
+        d.float_drop();
+        assert_eq!((d.revision, painted(&d).concat()), (rev, vec![(0, 0), (1, 0), (2, 0)]));
+        // Un frame de más no rompe nada, y en uno sin dibujo no se crea nada.
+        d.frame_add(2, false);
+        d.float_begin_in(&[l], 3, (0, 9), false).unwrap();
+        shift(&mut d, 0, 1);
+        d.float_drop();
+        assert_eq!(painted(&d).concat(), [(0, 1), (1, 1), (2, 1)]);
+        assert!(!d.sprite.s.cels.contains_key(&(l, 3)));
+        d.sprite.validate().unwrap();
+    }
+
+    #[test]
+    fn several_frames_with_linked_and_displaced_cels() {
+        let mut d = three_frames(2);
+        let l = l(&d);
+        d.cel_link(l, 0, 1).unwrap();
+        // El del frame 2, desplazado: parte de su imagen queda fuera del lienzo.
+        d.move_begin(&[l], 2, BrushUnit::Pixel, 0, 0).unwrap();
+        d.stroke_move(&[(-4, 2)]);
+        d.stroke_end();
+        d.move_begin(&[l], 2, BrushUnit::Pixel, 0, 0).unwrap();
+        d.stroke_move(&[(-2, 0)]);
+        d.stroke_end();
+        d.stroke_begin(l, 2, StrokeSettings { color: BLUE, ..Default::default() }, 2, 2).unwrap();
+        d.stroke_end();
+        let block = |x: i32, y: i32| vec![(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+        let was = [block(0, 0), block(0, 0), block(2, 2)];
+        assert_eq!(painted(&d), was);
+        let cel = d.sprite.s.cels[&(l, 2)];
+        assert!(cel.x < 0, "{cel:?}");
+        // Los vinculados se mueven una sola vez.
+        d.select_rect(0, 0, 8, 8, SelectMode::Replace);
+        for copy in [false, true] {
+            d.float_begin_in(&[l], 0, (0, 2), copy).unwrap();
+            shift(&mut d, 4, 0);
+            d.float_drop();
+            let moved = painted(&d);
+            assert!(block(4, 0).iter().all(|p| moved[0].contains(p) && moved[1].contains(p)));
+            assert!(block(6, 2).iter().all(|p| moved[2].contains(p)));
+            assert_eq!(moved[2].contains(&(2, 2)), copy);
+            assert_eq!((d.sprite.s.cels[&(l, 2)].x, d.sprite.s.cels[&(l, 0)].image), (cel.x, d.sprite.s.cels[&(l, 1)].image));
+            d.undo();
+            assert_eq!(painted(&d), was);
+        }
+        // Lo que estaba fuera del lienzo sigue ahí.
+        d.redo();
+        d.move_begin(&[l], 2, BrushUnit::Pixel, 0, 0).unwrap();
+        d.stroke_move(&[(2, 0)]);
+        d.stroke_end();
+        assert_eq!(d.pick(2, 0, 2), RED);
+        d.sprite.validate().unwrap();
+    }
+
+    #[test]
+    fn several_frames_clear_flip_center_and_move() {
+        let mut d = three_frames(1);
+        let l = l(&d);
+        let was = painted(&d);
+        d.select_rect(0, 0, 2, 1, SelectMode::Replace);
+        assert!(d.clear_selection_in(&[l], (0, 2), "borrar").unwrap());
+        assert_eq!(painted(&d), [vec![], vec![], vec![(2, 0)]]);
+        d.undo();
+        d.flip(true, Some((&[l], 0, (0, 1)))).unwrap();
+        assert_eq!(painted(&d), [[(1, 0)], [(0, 0)], [(2, 0)]], "dentro de lo seleccionado");
+        d.undo();
+        d.deselect();
+        d.flip(true, Some((&[l], 2, (1, 2)))).unwrap();
+        assert_eq!(painted(&d), [[(0, 0)], [(6, 0)], [(5, 0)]]);
+        assert_eq!(d.undo().as_deref(), Some("voltear en horizontal"));
+        // Con la herramienta de mover; los vinculados, una vez.
+        d.cel_link(l, 0, 1).unwrap();
+        d.move_begin_in(&[l], 2, (0, 2), BrushUnit::Pixel, 0, 0).unwrap();
+        d.stroke_move(&[(1, 4)]);
+        d.stroke_end();
+        assert_eq!(painted(&d), [[(1, 4)], [(1, 4)], [(3, 4)]]);
+        assert_eq!(d.undo().as_deref(), Some("mover cels"));
+        d.undo();
+        assert_eq!(painted(&d), was);
+        // Centrar lo seleccionado: todos a la vez, sin descolocarse entre ellos.
+        d.select_rect(0, 0, 8, 1, SelectMode::Replace);
+        assert!(d.center_in(&[l], 0, (0, 2), false, true, 1).unwrap());
+        let y = painted(&d)[0][0].1;
+        assert!(y == 3 || y == 4);
+        assert_eq!(painted(&d), [[(0, y)], [(1, y)], [(2, y)]]);
+        d.sprite.validate().unwrap();
     }
 
     #[test]

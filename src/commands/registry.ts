@@ -14,7 +14,7 @@ import {
   dropFiles, flipView, chosenCels, chosenLayers, importSheet, loadPalette, openAsLayers, openSequence, savePalette, toast, zoomFit, zoomStep, zoomTo, type DialogState, type Keymap, type ToolId,
 } from "../state/store";
 import {
-  cancelFloating, center, clearSelection, commitFloating, copy, deselect, invertSelection, newFromClipboard, nudge, paste, reselect, selectAll, targets,
+  cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, nudge, paste, reselect, selectAll, transform,
 } from "../state/selection";
 import { stepColor } from "../state/palettes";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
@@ -87,6 +87,7 @@ export const commands: Command[] = [
   { id: "edit.paste", label: "Pegar", keys: "mod+v", group: "Edición", run: () => void paste() },
   { id: "edit.clear", label: "Borrar", keys: "backspace", group: "Edición", run: clearSelection, enabled: hasDoc },
   { id: "edit.clearDel", label: "Borrar", keys: "delete", group: "Edición", run: clearSelection, enabled: hasDoc },
+  { id: "edit.transform", label: "Transformar lo seleccionado o los cels elegidos", keys: "mod+t", group: "Edición", run: transform, enabled: hasDoc, native: true },
   { id: "edit.cancel", label: "Cancelar la transformación", keys: "escape", group: "Edición", run: () => void cancelFloating() },
   { id: "edit.apply", label: "Aplicar la transformación", group: "Edición", run: () => commitFloating(), enabled: hasDoc },
   ...([["Left", -1, 0, "a la izquierda"], ["Right", 1, 0, "a la derecha"], ["Up", 0, -1, "hacia arriba"], ["Down", 0, 1, "hacia abajo"]] as const).map(([k, dx, dy, where]): Command => ({
@@ -137,13 +138,13 @@ export const commands: Command[] = [
   { id: "sprite.center", label: "Centrar en el lienzo", keys: "shift+c", group: "Sprite", enabled: hasDoc, run: () => center() },
   { id: "sprite.centerH", label: "Centrar en horizontal", group: "Sprite", enabled: hasDoc, run: () => center(true, false) },
   { id: "sprite.centerV", label: "Centrar en vertical", group: "Sprite", enabled: hasDoc, run: () => center(false, true) },
-  { id: "sprite.flipH", label: "Voltear sprite en horizontal", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.flip(true, undefined, 0)) },
-  { id: "sprite.flipV", label: "Voltear sprite en vertical", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.flip(false, undefined, 0)) },
+  { id: "sprite.flipH", label: "Voltear sprite en horizontal", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.flip(true, undefined, 0, 0, 0)) },
+  { id: "sprite.flipV", label: "Voltear sprite en vertical", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.flip(false, undefined, 0, 0, 0)) },
   { id: "sprite.rotateCW", label: "Girar 90° a la derecha", group: "Sprite", enabled: hasDoc, run: () => { run((d) => d.engine.rotate(1)); zoomFit(); } },
   { id: "sprite.rotateCCW", label: "Girar 90° a la izquierda", group: "Sprite", enabled: hasDoc, run: () => { run((d) => d.engine.rotate(3)); zoomFit(); } },
   { id: "sprite.rotate180", label: "Girar 180°", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.rotate(2)) },
-  { id: "cel.flipH", label: "Voltear la selección o el cel en horizontal", keys: "shift+h", group: "Capa", enabled: hasDoc, run: () => run((d) => d.engine.flip(true, targets(d), d.frame)) },
-  { id: "cel.flipV", label: "Voltear la selección o el cel en vertical", keys: "shift+v", group: "Capa", enabled: hasDoc, run: () => run((d) => d.engine.flip(false, targets(d), d.frame)) },
+  { id: "cel.flipH", label: "Voltear la selección o el cel en horizontal", keys: "shift+h", group: "Capa", enabled: hasDoc, run: () => flipCels(true) },
+  { id: "cel.flipV", label: "Voltear la selección o el cel en vertical", keys: "shift+v", group: "Capa", enabled: hasDoc, run: () => flipCels(false) },
   { id: "sprite.colorMode", label: "Modo de color…", group: "Sprite", run: dialog({ kind: "colorMode" }), enabled: hasDoc },
   { id: "view.symmetryH", label: "Simetría de izquierda a derecha", keys: "shift+mod+h", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, h: !s.symmetry.h } })) },
   { id: "view.symmetryV", label: "Simetría de arriba abajo", keys: "shift+mod+j", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, v: !s.symmetry.v } })) },

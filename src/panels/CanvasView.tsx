@@ -10,7 +10,7 @@ import { framePixels, readMeta, withAlpha, type Transform } from "../engine/engi
 import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
 import { brushCanvas, loadBrush } from "../state/brushes";
 import { holdUsed } from "../state/tempTool";
-import { commitFloating, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
+import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, zoomAnchor } from "../state/view";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
@@ -1197,7 +1197,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (cell) {
       snap = { cell };
       if (t === "move") {
-        const r = d.engine.content_rect(targets(d), d.frame);
+        const r = d.engine.content_rect(targets(d), d.frame, d.frame);
         if (r.length) snap.box = { x: r[0], y: r[1] };
       } else {
         start = t === "line" || t === "gradient" ? toCorner(q, cell) : snapped(q, cell);
@@ -1215,7 +1215,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         return;
       }
       if (t === "move") {
-        d.engine.move_begin(targets(d), d.frame, d.meta.subdivision > 1 && (st.unit === "subpixel" || cell > 0), q.x, q.y);
+        d.engine.move_begin(targets(d), d.frame, ...editFrames(d), d.meta.subdivision > 1 && (st.unit === "subpixel" || cell > 0), q.x, q.y);
         tellSkipped(d);
       } else {
         if (t === "pencil" || t === "eraser") loadBrush(d);
@@ -1335,6 +1335,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         ref={view}
         tabIndex={0}
         role="img"
+        data-canvas
         aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}`}
         className="absolute inset-0 size-full touch-none outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         style={{ cursor, transform: doc.flipped ? "scaleX(-1)" : undefined }}

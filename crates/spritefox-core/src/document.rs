@@ -361,6 +361,9 @@ struct Stroke {
     moving: Option<(Vec<CelAt>, Box<Structure>)>,
 }
 
+/// Capas, el frame a la vista y el tramo de frames (ambos incluidos).
+pub type CelSpan<'a> = (&'a [LayerId], FrameIdx, (FrameIdx, FrameIdx));
+
 /// La imagen de un cel y su posición.
 type CelAt = (ImageId, (i32, i32));
 
@@ -810,12 +813,17 @@ impl Document {
     /// Mover los cels de `layers`: cambia su posición; los píxeles no se tocan
     /// hasta soltar.
     pub fn move_begin(&mut self, layers: &[LayerId], frame: FrameIdx, unit: BrushUnit, x: i32, y: i32) -> Result<(), Error> {
+        self.move_begin_in(layers, frame, (frame, frame), unit, x, y)
+    }
+
+    /// Como `move_begin`, en todos los frames de `span`.
+    pub fn move_begin_in(&mut self, layers: &[LayerId], frame: FrameIdx, span: (FrameIdx, FrameIdx), unit: BrushUnit, x: i32, y: i32) -> Result<(), Error> {
         self.float_drop();
         let layers = self.editable(layers)?;
         let settings = StrokeSettings { tool: Tool::Move, unit, ..Default::default() };
         let n = self.unit_size(&settings);
         let u = (x.div_euclid(n), y.div_euclid(n));
-        let from: Vec<CelAt> = layers.iter().filter_map(|&l| self.sprite.s.cels.get(&(l, frame))).map(|c| (c.image, (c.x, c.y))).collect();
+        let from: Vec<CelAt> = self.cels_in(&layers, frame, span).iter().map(|at| self.sprite.s.cels[at]).map(|c| (c.image, (c.x, c.y))).collect();
         let Some(&(image, _)) = from.first() else { return Ok(()) };
         self.stroke = Some(Stroke {
             settings,
@@ -1678,8 +1686,9 @@ impl Document {
         self.changed();
     }
 
-    /// Voltea todo el sprite, o solo el cel de (layer, frame) si se da.
-    pub fn flip(&mut self, horizontal: bool, cels: Option<(&[LayerId], FrameIdx)>) -> Result<(), Error> {
+    /// Voltea todo el sprite o, si se dan, los cels de esas capas en un tramo
+    /// de frames; con selección, solo lo seleccionado.
+    pub fn flip(&mut self, horizontal: bool, cels: Option<CelSpan>) -> Result<(), Error> {
         let flip_img = |img: &mut Image| {
             let src = img.clone();
             let (w, h) = (img.width as i32, img.height as i32);
@@ -1692,14 +1701,14 @@ impl Document {
         };
         let label = if horizontal { "voltear en horizontal" } else { "voltear en vertical" };
         match cels {
-            Some((layers, frame)) if self.sprite.selection.is_some() => self.flip_selection(layers, frame, horizontal)?,
-            Some((layers, frame)) => {
-                let mut layers = self.editable(layers)?;
-                layers.retain(|&l| self.sprite.s.cels.contains_key(&(l, frame)));
+            Some((layers, frame, span)) if self.sprite.selection.is_some() => self.flip_selection(layers, frame, span, horizontal)?,
+            Some((layers, frame, span)) => {
+                let layers = self.editable(layers)?;
                 // Se voltea lo que se ve en el lienzo; lo que está fuera se queda.
                 self.float_drop();
                 let mut ops = Vec::new();
-                for (image, _) in self.open_cels(&layers, frame) {
+                let cels = self.cels_in(&layers, frame, span);
+                for image in self.open_existing(&cels) {
                     let img = self.sprite.images.get_mut(&image).unwrap();
                     let before = img.clone();
                     flip_img(img);

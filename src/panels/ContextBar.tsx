@@ -8,7 +8,7 @@ import { CircleFilled, Dither, LineBrush, OnionSkin, PixelPerfect, SquareFilled 
 import { brush_offsets } from "../engine/engine";
 import { isSelectTool, useApp, type AppState, type Doc } from "../state/store";
 import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush, pickBrush, sameBrush, toggleSaved, type BrushImage, type SavedBrush } from "../state/brushes";
-import { cancelFloating, commitFloating, setFloating } from "../state/selection";
+import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
 
@@ -298,6 +298,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const unit = sub === 1 ? "pixel" : s.unit;
   const t = s.tool;
   const drawing = t === "pencil" || t === "eraser";
+  const frames = inFrames(doc).trim().replace(/^e/, "E");
   const closed = t === "contour" || t === "polygon";
   const shape = t === "line" || t === "rectangle" || t === "ellipse" || closed;
   const set = useApp.setState;
@@ -428,6 +429,12 @@ export function ContextBar({ doc }: { doc: Doc }) {
         </>
       )}
       {t === "pipette" && <span className="text-sm text-text-muted">Clic: color frontal. Clic derecho: color de fondo.</span>}
+      {(selecting || t === "move") && frames && !doc.meta.floating && (
+        <>
+          <Sep />
+          <span className="shrink-0 whitespace-nowrap text-sm text-text" title="Lo que muevas, transformes o borres cambia en todos los frames elegidos en la timeline">{frames}</span>
+        </>
+      )}
       {(selecting || t === "move") && doc.meta.floating ? (
         <>
           <Sep />
@@ -444,7 +451,10 @@ export function ContextBar({ doc }: { doc: Doc }) {
               refresh(doc.id);
             }}
           />
-          <span className="shrink-0 text-sm text-text-muted">{Math.round(doc.meta.floating.w / sub)}×{Math.round(doc.meta.floating.h / sub)} px</span>
+          <span className="shrink-0 whitespace-nowrap text-sm text-text-muted">
+            {Math.round(doc.meta.floating.w / sub)}×{Math.round(doc.meta.floating.h / sub)} px
+            {frames && <span className="text-text" title="Cambia en todos los frames elegidos en la timeline"> en {editFrames(doc)[1] - editFrames(doc)[0] + 1} frames</span>}
+          </span>
           <Button size="sm" variant="ghost" onClick={() => cancelFloating()}><X size={14} aria-hidden />Cancelar <kbd className="text-text-muted">Esc</kbd></Button>
           <Button size="sm" onClick={() => commitFloating()}><Check size={14} aria-hidden />Aplicar <kbd className="opacity-70">{k("frame.play")}</kbd></Button>
           <Sep />

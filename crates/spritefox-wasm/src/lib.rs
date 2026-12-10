@@ -287,9 +287,10 @@ impl Engine {
     }
 
     /// Empieza a mover los cels de `layers`; sigue con `stroke_move` y `stroke_end`.
-    pub fn move_begin(&mut self, layers: &[u32], frame: u32, subpixel: bool, x: i32, y: i32) -> Result<(), JsError> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn move_begin(&mut self, layers: &[u32], frame: u32, from: u32, to: u32, subpixel: bool, x: i32, y: i32) -> Result<(), JsError> {
         let unit = if subpixel { spritefox_core::BrushUnit::Subpixel } else { spritefox_core::BrushUnit::Pixel };
-        self.doc.move_begin(layers, frame, unit, x, y).map_err(js)
+        self.doc.move_begin_in(layers, frame, (from, to), unit, x, y).map_err(js)
     }
 
     /// Puntos en píxeles finos, aplanados: [x0, y0, x1, y1, …].
@@ -314,8 +315,8 @@ impl Engine {
     }
 
     /// Caja de lo pintado en esas capas: [x, y, w, h], o nada.
-    pub fn content_rect(&self, layers: &[u32], frame: u32) -> Vec<i32> {
-        self.doc.content_rect(layers, frame).map(|r| vec![r.x, r.y, r.w, r.h]).unwrap_or_default()
+    pub fn content_rect(&self, layers: &[u32], from: u32, to: u32) -> Vec<i32> {
+        self.doc.content_rect(layers, (from, to)).map(|r| vec![r.x, r.y, r.w, r.h]).unwrap_or_default()
     }
 
     pub fn stroke_end(&mut self) {
@@ -604,8 +605,8 @@ impl Engine {
     }
 
     /// Voltea el sprite entero, o solo los cels de `layers` si no es None.
-    pub fn flip(&mut self, horizontal: bool, layers: Option<Vec<u32>>, frame: u32) -> Result<(), JsError> {
-        self.doc.flip(horizontal, layers.as_deref().map(|l| (l, frame))).map_err(js)
+    pub fn flip(&mut self, horizontal: bool, layers: Option<Vec<u32>>, frame: u32, from: u32, to: u32) -> Result<(), JsError> {
+        self.doc.flip(horizontal, layers.as_deref().map(|l| (l, frame, (from, to)))).map_err(js)
     }
 
     pub fn rotate(&mut self, quarter: u8) {
@@ -621,8 +622,9 @@ impl Engine {
     }
 
     /// Centra lo seleccionado en `layers`, o todo el dibujo. Ver `Document::center`.
-    pub fn center(&mut self, layers: &[u32], frame: u32, horizontal: bool, vertical: bool, unit: i32) -> Result<bool, JsError> {
-        self.doc.center(layers, frame, horizontal, vertical, unit).map_err(js)
+    #[allow(clippy::too_many_arguments)]
+    pub fn center(&mut self, layers: &[u32], frame: u32, from: u32, to: u32, horizontal: bool, vertical: bool, unit: i32) -> Result<bool, JsError> {
+        self.doc.center_in(layers, frame, (from, to), horizontal, vertical, unit).map_err(js)
     }
 
     pub fn trim(&mut self) -> Result<bool, JsError> {
@@ -678,8 +680,8 @@ impl Engine {
         self.doc.selection().map(|m| m.bytes()).unwrap_or_default()
     }
 
-    pub fn float_begin(&mut self, layers: &[u32], frame: u32, copy: bool) -> Result<(), JsError> {
-        self.doc.float_begin(layers, frame, copy).map_err(js)
+    pub fn float_begin(&mut self, layers: &[u32], frame: u32, from: u32, to: u32, copy: bool) -> Result<(), JsError> {
+        self.doc.float_begin_in(layers, frame, (from, to), copy).map_err(js)
     }
 
     /// Transformación en JSON: { x, y, w, h, angle, px, py, flip_x, flip_y }.
@@ -707,8 +709,8 @@ impl Engine {
         self.copied.to_vec()
     }
 
-    pub fn clear_selection(&mut self, layers: &[u32], frame: u32, label: &str) -> Result<bool, JsError> {
-        self.doc.clear_selection(layers, frame, label).map_err(js)
+    pub fn clear_selection(&mut self, layers: &[u32], from: u32, to: u32, label: &str) -> Result<bool, JsError> {
+        self.doc.clear_selection_in(layers, (from, to), label).map_err(js)
     }
 
     /// Pega una imagen en cada capa de `layers`: `data` son sus píxeles, seguidos.

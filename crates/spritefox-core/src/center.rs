@@ -17,10 +17,11 @@ fn bounds(points: impl Iterator<Item = (i32, i32)>) -> Option<Rect> {
 }
 
 impl Document {
-    /// Caja de lo pintado en esas capas (las que se pueden tocar) en un frame.
-    pub fn content_rect(&self, layers: &[LayerId], frame: FrameIdx) -> Option<Rect> {
+    /// Caja de lo pintado en esas capas (las que se pueden tocar) entre los frames `span`.
+    pub fn content_rect(&self, layers: &[LayerId], span: (FrameIdx, FrameIdx)) -> Option<Rect> {
         let layers = self.editable(layers).ok()?;
-        bounds(layers.iter().filter_map(|&l| self.sprite.s.cels.get(&(l, frame))).flat_map(|c| {
+        bounds(self.cels_in(&layers, span.0, span).into_iter().flat_map(|at| {
+            let c = &self.sprite.s.cels[&at];
             let img = &self.sprite.images[&c.image];
             let opaque = img.data.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0);
             opaque.map(move |(i, _)| (c.x + i as i32 % img.width as i32, c.y + i as i32 / img.width as i32))
@@ -32,13 +33,19 @@ impl Document {
     /// (así la animación no se descoloca). El fondo no se mueve. Se alinea a
     /// `unit` píxeles finos. False si ya estaba centrado o no hay nada.
     pub fn center(&mut self, layers: &[LayerId], frame: FrameIdx, horizontal: bool, vertical: bool, unit: i32) -> Result<bool, Error> {
+        self.center_in(layers, frame, (frame, frame), horizontal, vertical, unit)
+    }
+
+    /// Como `center`; lo seleccionado, en todos los frames de `span`.
+    pub fn center_in(&mut self, layers: &[LayerId], frame: FrameIdx, span: (FrameIdx, FrameIdx), horizontal: bool, vertical: bool, unit: i32) -> Result<bool, Error> {
         self.float_drop();
         let (cw, ch) = (self.sprite.width as i32, self.sprite.height as i32);
         let unit = unit.max(1);
         let shift = |space: i32, at: i32, size: i32, on: bool| if on { (space - size - 2 * at).div_euclid(2 * unit) * unit } else { 0 };
         if let Some(sel) = self.sprite.selection.clone() {
             let layers = self.editable(layers)?;
-            let opaque = layers.iter().filter_map(|&l| self.sprite.s.cels.get(&(l, frame))).flat_map(|c| {
+            let opaque = self.cels_in(&layers, frame, span).into_iter().flat_map(|at| {
+                let c = &self.sprite.s.cels[&at];
                 let (img, sel) = (&self.sprite.images[&c.image], &sel);
                 (sel.y..sel.y + sel.h as i32)
                     .flat_map(move |y| (sel.x..sel.x + sel.w as i32).map(move |x| (x, y)))
@@ -49,7 +56,7 @@ impl Document {
             if (dx, dy) == (0, 0) {
                 return Ok(false);
             }
-            self.float_begin(&layers, frame, false)?;
+            self.float_begin_in(&layers, frame, span, false)?;
             let t = self.floating().unwrap();
             self.float_set(crate::selection::Transform { x: t.x + dx, y: t.y + dy, px: t.px + dx as f32, py: t.py + dy as f32, ..t })?;
             self.float_label("centrar selección");
