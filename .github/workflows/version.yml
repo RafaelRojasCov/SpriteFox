@@ -1,0 +1,107 @@
+# Al subir una etiqueta «v1.2.3»: pasa las pruebas, compila el .dmg universal y
+# lo deja en un borrador de lanzamiento. Publicarlo se hace a mano. Ver docs/publicar.md.
+name: Versión
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: version-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: 1.95.0
+
+jobs:
+  etiqueta:
+    name: La etiqueta coincide con la versión
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::La etiqueta es $GITHUB_REF_NAME, pero Cargo.toml dice $version. Corrige uno de los dos."
+            exit 1
+          fi
+
+  pruebas:
+    needs: etiqueta
+    permissions:
+      contents: read
+    uses: ./.github/workflows/pruebas.yml
+
+  compilar:
+    name: Compilar el .dmg
+    needs: pruebas
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Sin cachés: lo que se reparte se compila desde cero.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.19.0
+          package-manager-cache: false
+      - name: Preparar Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown
+          ./scripts/instalar-wasm-bindgen.sh
+      - run: npm ci
+      - run: npm run wasm
+      - run: npx tauri build --no-bundle --target universal-apple-darwin -- --locked
+      # Los secretos solo existen en este paso, con la app y sus dependencias ya compiladas.
+      - name: Firmar y empaquetar
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: ./scripts/empaquetar.sh
+      - run: shasum -a 256 *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
+        working-directory: target/universal-apple-darwin/release/bundle/dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador
+          path: |
+            target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  borrador:
+    name: Dejar el borrador
+    needs: compilar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # el único trabajo que puede escribir: crea el borrador
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: instalador
+          path: instalador
+      - name: Crear el borrador de lanzamiento
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          estado=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || echo ninguno)
+          case "$estado" in
+            ninguno) gh release create "$GITHUB_REF_NAME" instalador/* --draft --verify-tag --generate-notes --title "SpriteFox ${GITHUB_REF_NAME#v}" ;;
+            true) gh release upload "$GITHUB_REF_NAME" instalador/* --clobber ;;
+            *) echo "::error::$GITHUB_REF_NAME ya está publicada: no se toca."; exit 1 ;;
+          esac
