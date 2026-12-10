@@ -24,6 +24,8 @@ pub enum Op {
     /// Imágenes nuevas creadas por un comando (para que un rehacer las encuentre).
     AddImage { id: ImageId, image: Image },
     Sprite { before: Box<Sprite>, after: Box<Sprite> },
+    /// Relación de aspecto de los píxeles: ni estructura ni píxeles.
+    PixelRatio { before: (u8, u8), after: (u8, u8) },
     /// Cambio de la selección (va solo o junto a los píxeles que la movieron).
     Selection { before: Option<Mask>, after: Option<Mask> },
 }
@@ -88,6 +90,7 @@ impl Op {
         match self {
             Op::Pixels { tiles, .. } => tiles.iter().map(|t| t.before.len() * 2).sum(),
             Op::Structure { .. } => 4096,
+            Op::PixelRatio { .. } => 64,
             Op::AddImage { image, .. } => image.data.len(),
             Op::Sprite { before, after } => {
                 before.images.values().map(|i| i.data.len()).sum::<usize>() + after.images.values().map(|i| i.data.len()).sum::<usize>()
@@ -115,6 +118,9 @@ impl Op {
             }
             Op::Sprite { before, after } => {
                 *sprite = if forward { (**after).clone() } else { (**before).clone() };
+            }
+            Op::PixelRatio { before, after } => {
+                sprite.pixel_ratio = if forward { *after } else { *before };
             }
             Op::Selection { before, after } => {
                 sprite.selection = if forward { after.clone() } else { before.clone() };

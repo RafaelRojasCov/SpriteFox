@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn loose_images_become_frames() {
-        let png = |w, h, c| crate::export::png(&Document::from_images(vec![("a".into(), Image::filled(w, h, c))], 1).unwrap().sprite, 0, ExportOpts { scale: 1, pixel_resolution: false }).unwrap();
+        let png = |w, h, c| crate::export::png(&Document::from_images(vec![("a".into(), Image::filled(w, h, c))], 1).unwrap().sprite, 0, ExportOpts { scale: 1, pixel_resolution: false, apply_ratio: false }).unwrap();
         let (a, b, e) = (png(4, 2, RED), png(2, 4, BLUE), png(1, 1, TRANSPARENT));
         let d = open_sequence(&[&a, &b, &e], 60, 9).unwrap();
         assert_eq!((d.sprite.width, d.sprite.height, d.sprite.s.frames.len(), d.sprite.s.frames[2].duration_ms), (4, 4, 3, 60));
@@ -258,7 +258,7 @@ mod tests {
     fn a_gif_comes_back_as_frames() {
         let mut d = sheet().slice(&CUT, 1).unwrap();
         d.frame_set_duration_range(1, 1, 250).unwrap();
-        let bytes = gif(&d.sprite, &[0, 1, 2, 3], ExportOpts { scale: 2, pixel_resolution: false }).unwrap();
+        let bytes = gif(&d.sprite, &[0, 1, 2, 3], ExportOpts { scale: 2, pixel_resolution: false, apply_ratio: false }).unwrap();
         let r = crate::open_bytes(&bytes, 3).unwrap();
         assert_eq!((r.sprite.width, r.sprite.s.frames.len()), (4, 4));
         assert_eq!(r.sprite.s.frames.iter().map(|f| f.duration_ms).collect::<Vec<_>>(), [80, 250, 80, 80]);

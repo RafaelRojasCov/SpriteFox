@@ -95,7 +95,8 @@
           "default": [
             1,
             1
-          ]
+          ],
+          "description": "Ancho y alto con que se ve cada píxel: [1, 1], [2, 1] o [1, 2]. No cambia los píxeles guardados."
         },
         "grid": {
           "type": "object",

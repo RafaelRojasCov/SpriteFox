@@ -94,8 +94,8 @@ fn mode(m: &str) -> SelectMode {
     }
 }
 
-fn opts(scale: u32, pixel_resolution: bool) -> ExportOpts {
-    ExportOpts { scale, pixel_resolution }
+fn opts(scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> ExportOpts {
+    ExportOpts { scale, pixel_resolution, apply_ratio: apply_ratio.unwrap_or(false) }
 }
 
 /// Una imagen pequeña, con su tamaño.
@@ -606,6 +606,11 @@ impl Engine {
         self.doc.subpixel_detail() as u32
     }
 
+    /// Con qué ancho y alto se ve cada píxel: 1:1, 2:1 o 1:2.
+    pub fn set_pixel_ratio(&mut self, w: u8, h: u8) -> Result<(), JsError> {
+        self.doc.set_pixel_ratio((w, h)).map_err(js)
+    }
+
     pub fn set_subdivision(&mut self, n: u8) -> Result<(), JsError> {
         self.doc.set_subdivision(n).map_err(js)
     }
@@ -781,12 +786,12 @@ impl Engine {
         self.doc.save_bytes().map_err(js)
     }
 
-    pub fn export_png(&self, frame: u32, scale: u32, pixel_resolution: bool) -> Result<Vec<u8>, JsError> {
-        export::png(&self.doc.sprite, frame, opts(scale, pixel_resolution)).map_err(js)
+    pub fn export_png(&self, frame: u32, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Vec<u8>, JsError> {
+        export::png(&self.doc.sprite, frame, opts(scale, pixel_resolution, apply_ratio)).map_err(js)
     }
 
-    pub fn export_gif(&self, frames: &[u32], scale: u32, pixel_resolution: bool) -> Result<Vec<u8>, JsError> {
-        export::gif(&self.doc.sprite, frames, opts(scale, pixel_resolution)).map_err(js)
+    pub fn export_gif(&self, frames: &[u32], scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Vec<u8>, JsError> {
+        export::gif(&self.doc.sprite, frames, opts(scale, pixel_resolution, apply_ratio)).map_err(js)
     }
 
     /// Lo que traía el archivo abierto y SpriteFox no tiene.
@@ -799,19 +804,20 @@ impl Engine {
     }
 
     /// Empieza un GIF: luego, un `Exporter.add` por frame.
-    pub fn start_gif(&self, scale: u32, pixel_resolution: bool) -> Result<Exporter, JsError> {
-        let w = export::GifWriter::new(&self.doc.sprite, opts(scale, pixel_resolution)).map_err(js)?;
+    pub fn start_gif(&self, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Exporter, JsError> {
+        let w = export::GifWriter::new(&self.doc.sprite, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
         Ok(Exporter { writer: Some(Writer::Gif(w)), json: String::new() })
     }
 
     /// Empieza un sprite sheet de `count` frames.
-    pub fn start_sheet(&self, count: u32, layout: &str, padding: u32, pow2: bool, scale: u32, pixel_resolution: bool) -> Result<Exporter, JsError> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_sheet(&self, count: u32, layout: &str, padding: u32, pow2: bool, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Exporter, JsError> {
         let l = match layout {
             "vertical" => SheetLayout::Vertical,
             "grid" => SheetLayout::Grid,
             _ => SheetLayout::Horizontal,
         };
-        let w = export::SheetWriter::new(&self.doc.sprite, count, l, padding, pow2, opts(scale, pixel_resolution)).map_err(js)?;
+        let w = export::SheetWriter::new(&self.doc.sprite, count, l, padding, pow2, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
         Ok(Exporter { writer: Some(Writer::Sheet(w)), json: String::new() })
     }
 

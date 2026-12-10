@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod model;
 mod palette_groups;
 mod polygon;
+pub mod ratio;
 pub mod palette_io;
 pub mod render;
 mod rotsprite;
@@ -622,10 +623,10 @@ mod tests {
         d.stroke_begin(l, 0, pencil(RED, BrushUnit::Pixel), 0, 0).unwrap();
         d.stroke_end();
         d.frame_add(0, true);
-        let o = ExportOpts { scale: 3, pixel_resolution: true };
+        let o = ExportOpts { scale: 3, pixel_resolution: true, apply_ratio: false };
         let (_, w, h) = export::frame_rgba(&d.sprite, 0, o);
         assert_eq!((w, h), (12, 12));
-        let o2 = ExportOpts { scale: 1, pixel_resolution: false };
+        let o2 = ExportOpts { scale: 1, pixel_resolution: false, apply_ratio: false };
         assert_eq!(export::frame_rgba(&d.sprite, 0, o2).1, 8);
         let png = export::png(&d.sprite, 0, o).unwrap();
         let back = format::decode_png(&png).unwrap();
@@ -645,7 +646,7 @@ mod tests {
         let mut w = export::SheetWriter::new(&d.sprite, 2, export::SheetLayout::Grid, 0, false, o).unwrap();
         w.add(&d.sprite, 0).unwrap();
         assert!(w.add(&d.sprite, 9).is_err());
-        assert!(export::SheetWriter::new(&d.sprite, 4000, export::SheetLayout::Horizontal, 0, false, export::ExportOpts { scale: 64, pixel_resolution: false }).is_err());
+        assert!(export::SheetWriter::new(&d.sprite, 4000, export::SheetLayout::Horizontal, 0, false, export::ExportOpts { scale: 64, pixel_resolution: false, apply_ratio: false }).is_err());
         assert_eq!(export::play_order(0, 3, model::Direction::PingPong), vec![0, 1, 2, 3, 2, 1]);
     }
 
