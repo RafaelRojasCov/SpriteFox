@@ -252,6 +252,8 @@ impl Engine {
             tile_x: bool,
             #[serde(default)]
             tile_y: bool,
+            #[serde(default)]
+            pen: Option<spritefox_core::pen::Pen>,
         }
         fn opaque() -> u8 {
             255
@@ -278,6 +280,7 @@ impl Engine {
             dither: s.dither,
             tile_x: s.tile_x,
             tile_y: s.tile_y,
+            pen: s.pen,
         };
         self.doc.stroke_begin(layer, frame, st, x, y).map_err(js)?;
         Ok(())
@@ -303,6 +306,12 @@ impl Engine {
     pub fn stroke_move(&mut self, points: &[i32]) {
         let pts: Vec<(i32, i32)> = points.chunks_exact(2).map(|p| (p[0], p[1])).collect();
         self.doc.stroke_move(&pts);
+    }
+
+    /// Como `stroke_move`, con la presión del lápiz (0–1) en cada punto.
+    pub fn stroke_move_pen(&mut self, points: &[i32], pressures: &[f32]) {
+        let pts: Vec<(i32, i32, f32)> = points.chunks_exact(2).zip(pressures).map(|(p, &f)| (p[0], p[1], f)).collect();
+        self.doc.stroke_move_pen(&pts);
     }
 
     /// Polígono: todos sus puntos, aplanados como en `stroke_move`.
