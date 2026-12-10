@@ -83,9 +83,11 @@ pub fn tools(files: bool) -> Value {
                 "color2": { "type": "string", "description": "Degradado: color final (por defecto, transparente). Llena el lienzo o lo seleccionado, del primer punto al segundo." },
                 "radial": { "type": "boolean", "description": "Degradado en círculo alrededor del primer punto." },
                 "dither": { "type": "integer", "enum": [0, 2, 4, 8], "description": "Degradado: tramado de Bayer con solo los dos colores; 0 los mezcla." },
+                "ramp": { "type": "array", "items": { "type": "string" }, "minItems": 2, "description": "Sombrear: en vez de poner `color` (que sobra), cada píxel que tenga uno de estos colores pasa al siguiente; los demás no cambian. No vale con gradient." },
+                "back": { "type": "boolean", "description": "Con `ramp`: al color anterior." },
                 "layer": layer_prop(), "frame": frame_prop(),
             }),
-            &["shape", "points", "color"],
+            &["shape", "points"],
         ),
         tool(
             "fill",
@@ -301,15 +303,23 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             let path = matches!(tool, Tool::Polygon | Tool::Curve);
             // Al centro del bloque del píxel: el pincel en píxeles lo ajusta.
             let fine = |(x, y): (i32, i32)| (x * sub + sub / 2, y * sub + sub / 2);
+            let ramp = match a.get("ramp").and_then(Value::as_array) {
+                Some(_) if tool == Tool::Gradient => return Err("Un degradado no puede sombrear con ramp.".into()),
+                Some(l) => Some(l.iter().map(|c| color(Some(c))).collect::<Result<Vec<_>, _>>()?),
+                None => None,
+            };
+            if let Some(ramp) = &ramp {
+                doc.set_shade(ramp, a.get("back").and_then(Value::as_bool).unwrap_or(false));
+            }
             let st = StrokeSettings {
                 tool,
-                color: color(a.get("color"))?,
+                color: if ramp.is_some() { [0; 4] } else { color(a.get("color"))? },
                 size: int(a, "size").unwrap_or(1).clamp(1, 64) as u32,
                 shape: BrushShape::Square,
                 unit: BrushUnit::Pixel,
                 filled: a.get("filled").and_then(Value::as_bool).unwrap_or(false),
                 radius: int(a, "radius").unwrap_or(0).clamp(0, 64) as u32,
-                ink: Ink::Compose,
+                ink: if ramp.is_some() { Ink::Shade } else { Ink::Compose },
                 color2: a.get("color2").map_or(Ok([0; 4]), |c| color(Some(c)))?,
                 radial: a.get("radial").and_then(Value::as_bool).unwrap_or(false),
                 dither: int(a, "dither").unwrap_or(0).clamp(0, 8) as u8,
@@ -576,6 +586,25 @@ mod tests {
         let info = info(&d, cx);
         assert_eq!(info["width"], json!(8));
         assert_eq!(info["frames"][1]["duration_ms"], json!(80));
+    }
+
+    #[test]
+    fn draw_shades_along_a_ramp() {
+        let mut d = doc();
+        let cx = Ctx::default();
+        let pixels = json!([{ "x": 0, "y": 0, "color": "#111111" }, { "x": 1, "y": 0, "color": "#555555" }, { "x": 2, "y": 0, "color": "#ff0000" }]);
+        call(&mut d, "set_pixels", &json!({ "pixels": pixels }), cx).unwrap();
+        let row = |d: &Document| [0, 1, 2, 3].map(|x| crate::model::rgba_to_hex(d.pick(0, x * 2, 0)));
+        // Sin color: con una rampa no hace falta.
+        let shade = |back: bool| json!({ "shape": "line", "points": [[0, 0], [3, 0]], "ramp": ["#111111", "#555555", "#999999"], "back": back });
+        call(&mut d, "draw", &shade(false), cx).unwrap();
+        assert_eq!(row(&d), ["#555555ff", "#999999ff", "#ff0000ff", "#00000000"]);
+        call(&mut d, "draw", &shade(true), cx).unwrap();
+        assert_eq!(row(&d), ["#111111ff", "#555555ff", "#ff0000ff", "#00000000"]);
+        for bad in [json!({ "shape": "line", "points": [[0, 0], [3, 0]], "ramp": ["#111111"] }), json!({ "shape": "gradient", "points": [[0, 0], [3, 0]], "ramp": ["#111111", "#555555"] }), json!({ "shape": "line", "points": [[0, 0], [3, 0]] })] {
+            assert!(call(&mut d, "draw", &bad, cx).is_err(), "{bad}");
+        }
+        assert_eq!(row(&d), ["#111111ff", "#555555ff", "#ff0000ff", "#00000000"]);
     }
 
     #[test]

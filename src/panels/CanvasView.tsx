@@ -9,6 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { framePixels, silhouettePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
 import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
 import { brushCanvas, loadBrush } from "../state/brushes";
+import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, zoomAnchor } from "../state/view";
@@ -999,7 +1000,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     return { x: start.x + Math.sign(dx || 1) * s, y: start.y + Math.sign(dy || 1) * s };
   };
 
-  const settings = (t: ToolId, color: string, color2 = color) => {
+  /** `back`: con el botón derecho, la tinta de sombreado va al revés. */
+  const settings = (t: ToolId, color: string, color2 = color, back = false) => {
     const st = useApp.getState();
     return JSON.stringify({
       tool: t,
@@ -1013,6 +1015,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       radius: t === "rectangle" ? st.cornerRadius : 0,
       opacity: st.toolOpacity,
       ink: st.ink,
+      ...(st.ink === "shade" && { ramp: rampOf(docRef.current, st.fg).colors, back }),
       ...(t === "gradient"
         ? { color2: st.gradient.toTransparent ? "#00000000" : withAlpha(color2), radial: st.gradient.radial, dither: st.gradient.dither }
         : { ...mirrors(), ...tileOpts() }),
@@ -1060,7 +1063,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const st = useApp.getState();
     const pts = !keep && p.at ? [...p.pts, p.at] : p.pts;
     try {
-      d.engine.stroke_begin(d.layer, d.frame, settings(p.tool, p.which === "bg" ? st.bg : st.fg), pts[0].x, pts[0].y);
+      d.engine.stroke_begin(d.layer, d.frame, settings(p.tool, p.which === "bg" ? st.bg : st.fg, undefined, p.which === "bg"), pts[0].x, pts[0].y);
       d.engine.stroke_path(new Int32Array(pts.flatMap((q) => [q.x, q.y])));
       if (keep) d.engine.stroke_end();
       else {
@@ -1250,6 +1253,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     }
     // Lápiz, borrador y formas.
     if (DRAW.includes(t) && !poly.current && beyond(q)) return;
+    if (st.ink === "shade" && DRAW.includes(t) && t !== "eraser" && !rampReady(d)) return;
     if (t === "polygon" || t === "curve") {
       polyDown(e, q, which, t);
       return;
@@ -1271,7 +1275,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (e.shiftKey && (t === "pencil" || t === "eraser") && lastPoint.current) {
         // ⇧ + clic: línea recta desde el último punto.
         loadBrush(d);
-        d.engine.stroke_begin(d.layer, d.frame, settings(t, color), lastPoint.current.x, lastPoint.current.y);
+        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, undefined, which === "bg"), lastPoint.current.x, lastPoint.current.y);
         d.engine.stroke_move(new Int32Array([q.x, q.y]));
         d.engine.stroke_end();
         lastPoint.current = q;
@@ -1283,7 +1287,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         tellSkipped(d);
       } else {
         if (t === "pencil" || t === "eraser") loadBrush(d);
-        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, which === "bg" ? st.fg : st.bg), start.x, start.y);
+        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, which === "bg" ? st.fg : st.bg, which === "bg"), start.x, start.y);
       }
     } catch (err) {
       say(String((err as Error).message ?? err));

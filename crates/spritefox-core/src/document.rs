@@ -115,6 +115,8 @@ pub enum Ink {
     Replace,
     /// Solo pinta donde ya hay color, y cada píxel conserva su alfa.
     LockAlpha,
+    /// Cada píxel pasa al siguiente color de una rampa (ver `shade`).
+    Shade,
 }
 
 fn opaque() -> u8 {
@@ -361,6 +363,7 @@ impl StrokeSettings {
             Ink::Replace => Some(c),
             Ink::Compose if c[3] == 255 || !mixes => Some(c),
             Ink::Compose => Some(over(c, under)),
+            Ink::Shade => None,
         }
     }
 }
@@ -543,6 +546,8 @@ pub struct Document {
     pub(crate) last_selection: Option<Mask>,
     /// El dibujo del pincel del próximo trazo.
     brush: Option<BrushImage>,
+    /// La rampa de la tinta de sombreado.
+    pub(crate) shade: crate::shade::Shade,
     /// Cel desplazado que se está editando en coordenadas del lienzo (ver `cels`).
     pub(crate) windows: Vec<crate::cels::Window>,
     /// Lo que traía el archivo y SpriteFox no tiene (al abrir un `.ase`).
@@ -634,7 +639,7 @@ impl Document {
 
     pub fn from_sprite(mut sprite: Sprite, ids: Ids) -> Self {
         crate::cels::normalize(&mut sprite);
-        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_undo_len: 0, stroke: None, floating: None, last_selection: None, brush: None, windows: Vec::new(), lost: Vec::new() }
+        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_undo_len: 0, stroke: None, floating: None, last_selection: None, brush: None, shade: Default::default(), windows: Vec::new(), lost: Vec::new() }
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -824,7 +829,7 @@ impl Document {
                     if !sel.is_none_or(|m| m.contains(x, y)) {
                         continue;
                     }
-                    if let Some(c) = st.before.get(x, y).and_then(|under| ink.ink_pixel(under, mixes)) {
+                    if let Some(c) = st.before.get(x, y).and_then(|under| self.shade.ink_pixel(&ink, under, mixes)) {
                         img.set(x, y, c);
                     }
                 }
@@ -839,6 +844,7 @@ impl Document {
     pub fn stroke_begin(&mut self, layer: LayerId, frame: FrameIdx, mut settings: StrokeSettings, x: i32, y: i32) -> Result<Rect, Error> {
         self.float_drop();
         let brush = self.brush.take().filter(|_| matches!(settings.tool, Tool::Pencil | Tool::Eraser));
+        self.shade_begin(&mut settings)?;
         if settings.tool != Tool::Eraser && settings.opacity < 255 {
             for c in [&mut settings.color, &mut settings.color2] {
                 c[3] = ((c[3] as u32 * settings.opacity as u32 + 127) / 255) as u8;
@@ -1143,7 +1149,7 @@ impl Document {
                         if !sel.is_none_or(|m| m.contains(x, y)) {
                             continue;
                         }
-                        if let Some(c) = before.get(x, y).and_then(|under| s.ink_pixel(under, mixes)) {
+                        if let Some(c) = before.get(x, y).and_then(|under| self.shade.ink_pixel(&s, under, mixes)) {
                             img.set(x, y, c);
                         }
                     }

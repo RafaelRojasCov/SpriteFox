@@ -249,6 +249,11 @@ impl Engine {
             opacity: u8,
             #[serde(default)]
             ink: spritefox_core::Ink,
+            /// Tinta de sombreado: los colores de la rampa, y si va al revés.
+            #[serde(default)]
+            ramp: Vec<String>,
+            #[serde(default)]
+            back: bool,
             #[serde(default)]
             mirror_x: Option<i32>,
             #[serde(default)]
@@ -292,6 +297,10 @@ impl Engine {
             tile_x: s.tile_x,
             tile_y: s.tile_y,
         };
+        if st.ink == spritefox_core::Ink::Shade {
+            let ramp: Vec<_> = s.ramp.iter().filter_map(|c| hex_to_rgba(c)).collect();
+            self.doc.set_shade(&ramp, s.back);
+        }
         self.doc.stroke_begin(layer, frame, st, x, y).map_err(js)?;
         Ok(())
     }

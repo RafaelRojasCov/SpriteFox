@@ -100,4 +100,6 @@
   &::before { content: ""; position: absolute; inset: 0; margin: auto; width: 6px; height: 6px;
     border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #000; }
 }
+/* Los colores de la rampa de sombreado: una raya por arriba, seguida de uno a otro. */
+@utility bar-swatch-ramp { position: absolute; inset: 0 0 auto 0; height: 5px; pointer-events: none; background: #fff; border-block: 1px solid #000; }
 @utility ring-swatch-focus { box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px #000; }

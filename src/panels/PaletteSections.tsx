@@ -3,7 +3,7 @@
  * arrastrar colores de uno a otro.
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Ellipsis, FolderPlus, Plus, Replace, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Contrast, Ellipsis, FolderPlus, Plus, Replace, Settings2, Trash2 } from "lucide-react";
 import { useShortcuts } from "../commands/registry";
 import { Button, IconButton } from "../ui/button";
 import { Segmented, TextField } from "../ui/controls";
@@ -11,6 +11,8 @@ import { PaletteGrid } from "../ui/editor";
 import { Popover } from "../ui/overlays";
 import { normColor, paletteSections, withAlpha, type PaletteSection } from "../engine/engine";
 import { PaletteManager } from "./PaletteManager";
+import { RampRow } from "./Shading";
+import { chooseColors, chosenAt, rampOf, startShading } from "../state/shading";
 import { addToPalette, patchDoc, run, setColor, useApp, type Doc } from "../state/store";
 
 /** Un color de la paleta bajo el puntero, y su sección. */
@@ -35,6 +37,17 @@ export function PaletteSections({ doc }: { doc: Doc }) {
   useEffect(() => { if (index >= 0) setOrigin({ edits, index, color }); }, [edits, index, color]);
   const linked = index < 0 && origin?.edits === edits && colors[origin.index] === origin.color ? origin.index : -1;
   const which = edits === "fg" ? "frontal" : "de fondo";
+  const shading = useApp((s) => s.ink === "shade");
+  const marked = shading ? rampOf(doc, fg).at : chosenAt(doc);
+  /** Desde dónde va el tramo que elige ⇧ clic. */
+  const anchor = useRef(-1);
+  const choose = (i: number, range: boolean) => {
+    const from = colors[anchor.current] ? anchor.current : fgIndex >= 0 ? fgIndex : i;
+    const now = chosenAt(doc);
+    if (range) return chooseColors(doc, colors.flatMap((_, k) => (k >= Math.min(from, i) && k <= Math.max(from, i) ? [k] : [])));
+    anchor.current = i;
+    chooseColors(doc, now.some((k) => colors[k] === colors[i]) ? now.filter((k) => colors[k] !== colors[i]) : [...now, i]);
+  };
   const columns = colors.length > 64 ? 12 : 8;
   const grouped = sections.length > 1;
   const folded = doc.folded ?? [];
@@ -113,6 +126,7 @@ export function PaletteSections({ doc }: { doc: Doc }) {
           </IconButton>
         </span>
       </div>
+      <RampRow doc={doc} />
       <div
         ref={root}
         className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto"
@@ -139,7 +153,7 @@ export function PaletteSections({ doc }: { doc: Doc }) {
                     <span className="truncate">{s.name}</span>
                     <span className="ml-auto pr-1 text-xs text-text-muted tabular-nums">{s.colors.length}</span>
                   </button>
-                  <GroupOptions section={s} index={i} count={sections.length} fg={fg} />
+                  <GroupOptions doc={doc} section={s} index={i} count={sections.length} fg={fg} />
                 </div>
               )}
               {open && (
@@ -152,7 +166,12 @@ export function PaletteSections({ doc }: { doc: Doc }) {
                   fg={fgIndex - s.start}
                   bg={bgIndex - s.start}
                   linked={linked - s.start}
-                  onPick={(k, as) => setColor(as === "bg" ? "bg" : edits, s.colors[k])}
+                  marked={marked}
+                  onPick={(k, as, e) => {
+                    if (as === "fg" && (e.shiftKey || e.metaKey)) return choose(s.start + k, e.shiftKey);
+                    anchor.current = s.start + k;
+                    setColor(as === "bg" ? "bg" : edits, s.colors[k]);
+                  }}
                 />
               )}
             </section>
@@ -202,7 +221,7 @@ function NewGroup({ doc, fgIndex }: { doc: Doc; fgIndex: number }) {
   );
 }
 
-function GroupOptions({ section, index, count, fg }: { section: PaletteSection; index: number; count: number; fg: string }) {
+function GroupOptions({ doc, section, index, count, fg }: { doc: Doc; section: PaletteSection; index: number; count: number; fg: string }) {
   const id = section.id!;
   const [name, setName] = useState(section.name);
   const rename = () => {
@@ -222,6 +241,7 @@ function GroupOptions({ section, index, count, fg }: { section: PaletteSection; 
       </form>
       <div className="flex flex-col">
         <Button variant="ghost" className={action} onClick={() => run((d) => d.engine.palette_add(withAlpha(fg), index))}><Plus size={14} aria-hidden />Añadir el color frontal</Button>
+        <Button variant="ghost" className={action} disabled={section.colors.length < 2} onClick={() => { chooseColors(doc, section.colors.map((_, k) => section.start + k)); startShading(); }}><Contrast size={14} aria-hidden />Sombrear con sus colores</Button>
         <Button variant="ghost" className={action} disabled={index <= 1} onClick={() => run((d) => d.engine.palette_group_move(id, -1))}><ArrowUp size={14} aria-hidden />Subir</Button>
         <Button variant="ghost" className={action} disabled={index >= count - 1} onClick={() => run((d) => d.engine.palette_group_move(id, 1))}><ArrowDown size={14} aria-hidden />Bajar</Button>
         <Button variant="danger" className={action} onClick={() => run((d) => d.engine.palette_group_remove(id))}><Trash2 size={14} aria-hidden />Quitar el grupo</Button>
