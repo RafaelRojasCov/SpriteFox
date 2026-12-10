@@ -24,6 +24,7 @@ pub mod render;
 mod rotsprite;
 pub mod sample;
 pub mod selection;
+mod shade;
 
 pub use document::{brush_offsets, Background, BrushShape, BrushUnit, Document, FillOpts, Ink, StrokeSettings, TagProps, Tool};
 pub use model::{ColorMode, Ids, Mask, SelectMode};
