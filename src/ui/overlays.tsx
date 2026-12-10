@@ -1,10 +1,17 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ContextMenu as RContext, Dialog as RDialog, Popover as RPopover, Toast as RToast } from "radix-ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, CircleAlert, CircleCheck, Info, X } from "lucide-react";
+import { overlayOpened } from "./afterOverlay";
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
+
+/** Dentro de un menú o un diálogo: avisa de que tiene el teclado (ver `afterOverlay`). */
+function HoldsKeyboard() {
+  useEffect(overlayOpened, []);
+  return null;
+}
 
 /* ───────────── Popover ───────────── */
 
@@ -78,6 +85,7 @@ export function Dialog({
   }, [open]);
   const body = (
     <>
+      <HoldsKeyboard />
       <RDialog.Title className="text-lg">{title}</RDialog.Title>
       {description ? (
         <RDialog.Description className="mt-1 text-base text-text-muted">{description}</RDialog.Description>
@@ -220,6 +228,7 @@ export function ContextMenu({
       <RContext.Trigger asChild>{children}</RContext.Trigger>
       <RContext.Portal>
         <RContext.Content className="z-50 min-w-48 rounded-md bg-surface-raised p-1 shadow-pop">
+          <HoldsKeyboard />
           {items.map((it, i) =>
             it === "separator" ? (
               <RContext.Separator key={i} className="mx-1 my-1 h-px bg-border" />

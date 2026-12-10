@@ -7,6 +7,7 @@ import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refr
 import { activeReference, nudgeReference, placeReference } from "./reference";
 import { Engine, framePixels, newSeed, readMeta, type Meta, type Transform } from "../engine/engine";
 import { platform } from "../platform";
+import { afterOverlay } from "../ui/afterOverlay";
 
 const get = useApp.getState;
 
@@ -111,8 +112,8 @@ export function transform() {
   if (!isSelectTool(t) && t !== "move") useApp.setState({ tool: "marquee" });
   liftSelection(d, false);
   refresh(d.id);
-  // Con el teclado en la timeline, las flechas cambiarían de frame. Espera a que se cierre el menú o la búsqueda.
-  setTimeout(() => document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true }), 60);
+  // Con el teclado en la timeline, las flechas cambiarían de frame.
+  afterOverlay(() => document.querySelector<HTMLElement>("[data-canvas]")?.focus({ preventScroll: true }));
 }
 
 export function flipCels(horizontal: boolean) {

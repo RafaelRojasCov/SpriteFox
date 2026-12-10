@@ -123,6 +123,20 @@ test.describe("F40 Varios cels a la vez", () => {
     expect(await painted(app)).toEqual(["1,1", "2,0", "3,0 6,5"]);
   });
 
+  test("F40-E6 aunque el menú tarde en cerrarse, el teclado acaba en el lienzo", async ({ app, page }) => {
+    await three(app);
+    await page.getByRole("gridcell", { name: /^Capa 1, frame 2/ }).click({ button: "right" });
+    // Un ordenador ocupado: lo que se deja para «ahora mismo» tarda.
+    await page.evaluate(() => {
+      const now = window.setTimeout;
+      (window as any).setTimeout = (fn: () => void, ms = 0, ...args: unknown[]) => now(fn, ms || 200, ...args);
+    });
+    await page.getByRole("menuitem", { name: /^Transformar/ }).click();
+    await expect.poll(async () => (await app.meta()).floating).not.toBeNull();
+    await page.waitForTimeout(1000);
+    expect(await page.evaluate(() => document.activeElement?.hasAttribute("data-canvas"))).toBe(true);
+  });
+
   test("F40-E1 Esc lo cancela en todos, y cambiar de frame lo suelta", async ({ app }) => {
     await three(app);
     await choose(app, 1, 3);

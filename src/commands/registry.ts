@@ -21,6 +21,7 @@ import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
 import { toggleShading } from "../state/shading";
 import { togglePressure } from "../state/pen";
+import { afterOverlay } from "../ui/afterOverlay";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 
 export interface Command {
@@ -42,10 +43,10 @@ const hasDoc = () => !!activeDoc();
 const dialog = (d: DialogState) => () => set({ dialog: d });
 const tool = (t: ToolId) => () => set({ tool: t });
 
-/** Va a un control de la ventana y lo pulsa; si hace falta, con la herramienta que lo enseña. */
 /** Cuando el buscador de comandos ya ha devuelto el foco: si no, al volver cierra la ventanita recién abierta. */
-const afterSearch = (fn: () => void) => () => void setTimeout(fn, 60);
+const afterSearch = (fn: () => void) => () => afterOverlay(fn);
 
+/** Va a un control de la ventana y lo pulsa; si hace falta, con la herramienta que lo enseña. */
 const go = (label: string, t?: ToolId) => () => {
   const find = () => document.querySelector<HTMLElement>(`button[aria-label^="${label}"]`);
   if (t && !find()) set({ tool: t });
