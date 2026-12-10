@@ -25,6 +25,15 @@ function Base({ size = 16, strokeWidth = 1.75, children, ...rest }: P) {
   );
 }
 
+/** Silueta: un personaje relleno, sin detalles. */
+export function Silhouette(p: P) {
+  return (
+    <Base {...p}>
+      <path d="M5 21V10a7 7 0 0 1 14 0v11l-3.5-2.5L12 21l-3.5-2.5Z" fill="currentColor" />
+    </Base>
+  );
+}
+
 /** Onion skin: tres hojas desplazadas, la central opaca. */
 export function OnionSkin(p: P) {
   return (

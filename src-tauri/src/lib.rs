@@ -304,6 +304,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "view.snap", "Ajustar a la rejilla", None)?,
             &item(app, "view.onion", "Papel cebolla", Some("F3"))?,
             &item(app, "view.thumbnails", "Miniaturas en la timeline", None)?,
+            &item(app, "view.silhouette", "Silueta en negro", None)?,
             &item(app, "view.preview", "Vista previa", Some("F7"))?,
             &item(app, "view.tiled", "Modo mosaico", None)?,
             &item(app, "view.flip", "Vista en espejo", None)?,

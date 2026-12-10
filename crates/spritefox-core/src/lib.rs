@@ -21,6 +21,7 @@ mod palette_groups;
 mod polygon;
 pub mod palette_io;
 pub mod render;
+pub mod silhouette;
 mod rotsprite;
 pub mod sample;
 pub mod selection;

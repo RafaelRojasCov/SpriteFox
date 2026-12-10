@@ -175,9 +175,13 @@ export interface AppState {
   /** Girar lo seleccionado con RotSprite (más limpio) o rápido (píxel más cercano). */
   rotsprite: boolean;
   playing: boolean;
+  /** Silueta: lo dibujado se ve en negro (el dibujo no cambia), todo o solo la capa activa. */
+  silhouette: boolean;
+  silhouetteLayer: boolean;
   /** Vista previa (S31): a cuánto está de la esquina de abajo a la derecha (px) y
-   * cuánto mide en pantalla un píxel del sprite (0 = la ajusta ella). */
-  preview: { open: boolean; x: number; y: number; zoom: number };
+   * cuánto mide en pantalla un píxel del sprite (`scale`; 0 = que quepa). `w` y `h`
+   * son lo que mide flotando y `dockH`, su alto anclada a la derecha. */
+  preview: { open: boolean; x: number; y: number; w: number; h: number; scale: number; docked: boolean; dockH: number; silhouette: boolean };
   previewPlaying: boolean;
   theme: Theme;
   wheelZooms: boolean;
@@ -253,7 +257,9 @@ export const useApp = create<AppState>(() => ({
   checker: { size: "medium", colors: "theme", a: "#404044", b: "#535357", ...prefs.checker },
   rotsprite: prefs.rotsprite ?? false,
   playing: false,
-  preview: { open: false, x: 16, y: 16, zoom: 0, ...prefs.preview },
+  silhouette: false,
+  silhouetteLayer: false,
+  preview: { open: false, x: 16, y: 16, w: 200, h: 136, scale: 1, docked: false, dockH: 160, silhouette: false, ...prefs.preview },
   previewPlaying: true,
   theme: prefs.theme ?? "dark",
   wheelZooms: prefs.wheelZooms ?? false,

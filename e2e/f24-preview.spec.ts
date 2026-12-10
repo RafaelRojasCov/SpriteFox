@@ -62,7 +62,7 @@ test.describe("F24 Vista previa", () => {
     await page.getByRole("option", { name: "4×" }).click();
     const cv = (await panel(app).getByRole("img").boundingBox())!;
     expect([cv.width, cv.height]).toEqual([32, 32]);
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("spritefox.prefs")!).preview)).toEqual({ open: true, x: 116, y: 76, zoom: 4 });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("spritefox.prefs")!).preview)).toMatchObject({ open: true, x: 116, y: 76, scale: 4 });
   });
 
   test("F24-E1 con una etiqueta, solo reproduce la etiqueta", async ({ app, page }) => {

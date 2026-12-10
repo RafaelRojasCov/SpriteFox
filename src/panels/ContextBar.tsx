@@ -1,14 +1,15 @@
 /** Barra de contexto (S06): opciones de la herramienta activa, rejillas y papel cebolla. */
-import { Check, CircleHelp, Droplet, FlipHorizontal2, Grid3x3, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
+import { Check, CircleHelp, Droplet, FlipHorizontal2, Grid3x3, PictureInPicture2, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
 import { useShortcuts } from "../commands/registry";
 import { Button, IconButton } from "../ui/button";
 import { Checkbox, NumberField, Segmented, Slider, Switch } from "../ui/controls";
 import { Popover } from "../ui/overlays";
-import { CircleFilled, Dither, LineBrush, OnionSkin, PixelPerfect, SquareFilled } from "../ui/icons";
+import { CircleFilled, Dither, LineBrush, OnionSkin, PixelPerfect, Silhouette, SquareFilled } from "../ui/icons";
 import { brush_offsets } from "../engine/engine";
 import { isSelectTool, useApp, type AppState, type Doc } from "../state/store";
 import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush, pickBrush, sameBrush, toggleSaved, type BrushImage, type SavedBrush } from "../state/brushes";
 import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
+import { setPreview } from "../state/preview";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
 
@@ -495,6 +496,12 @@ export function ContextBar({ doc }: { doc: Doc }) {
       <GridPopover doc={doc} />
       <IconButton label="Papel cebolla" shortcut={k("view.onion")} description="Muestra en transparencia los frames vecinos" tooltipSide="bottom" toggle active={s.onion} onClick={() => set({ onion: !s.onion })}>
         <OnionSkin size={16} />
+      </IconButton>
+      <IconButton label="Silueta en negro" shortcut={k("view.silhouette")} description="Ve lo dibujado en negro para juzgar su forma, sin cambiarlo" tooltipSide="bottom" toggle active={s.silhouette} onClick={() => set({ silhouette: !s.silhouette })}>
+        <Silhouette size={16} />
+      </IconButton>
+      <IconButton label="Vista previa" shortcut={k("view.preview")} description="El sprite en pequeño, como se vería de lejos" tooltipSide="bottom" toggle active={s.preview.open} onClick={() => setPreview({ open: !s.preview.open })}>
+        <PictureInPicture2 size={16} />
       </IconButton>
     </div>
   );

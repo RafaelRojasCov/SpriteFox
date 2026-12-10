@@ -14,6 +14,7 @@ import { ToolBar } from "../panels/ToolBar";
 import { ContextBar } from "../panels/ContextBar";
 import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
+import { SilhouetteBar } from "../panels/Silhouette";
 import { ColorBar } from "../panels/ColorBar";
 import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
@@ -67,7 +68,7 @@ function TitleBar() {
 }
 
 function Editor({ doc }: { doc: Doc }) {
-  const preview = useApp((s) => s.preview.open);
+  const preview = useApp((s) => (s.preview.open ? (s.preview.docked ? "docked" : "floating") : null));
   return (
     <div id="doc-panel" role="tabpanel" aria-labelledby={`tab-${doc.id}`} className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
@@ -76,10 +77,14 @@ function Editor({ doc }: { doc: Doc }) {
           <ContextBar doc={doc} />
           <div className="relative flex min-h-0 flex-1 flex-col">
             <CanvasView doc={doc} />
-            {preview && <Preview doc={doc} />}
+            <SilhouetteBar />
+            {preview === "floating" && <Preview doc={doc} />}
           </div>
         </div>
-        <ColorBar doc={doc} />
+        <div className="flex w-60 shrink-0 flex-col">
+          <ColorBar doc={doc} />
+          {preview === "docked" && <Preview doc={doc} />}
+        </div>
       </div>
       <Timeline doc={doc} />
       <StatusBar doc={doc} />

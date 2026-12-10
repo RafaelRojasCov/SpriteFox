@@ -10,7 +10,7 @@ export function ColorBar({ doc }: { doc: Doc }) {
   const pickerMode = useApp((s) => s.pickerMode);
   const target = useApp((s) => s.colorTarget);
   return (
-    <aside aria-label="Color" className="flex w-60 shrink-0 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-2">
+    <aside aria-label="Color" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-2">
       <ColorPicker
         lead={<ColorPair fg={fg} bg={bg} target={target} onTarget={(t) => useApp.setState({ colorTarget: t })} onSwap={() => useApp.setState({ fg: bg, bg: fg })} />}
         caption={target === "fg" ? "Frontal" : "Fondo"}

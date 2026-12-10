@@ -16,6 +16,7 @@ import {
 import {
   cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, nudge, paste, reselect, selectAll, transform,
 } from "../state/selection";
+import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 
@@ -151,7 +152,12 @@ export const commands: Command[] = [
   { id: "view.symmetryDown", label: "Simetría en diagonal ↘", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, down: !s.symmetry.down } })) },
   { id: "view.symmetryUp", label: "Simetría en diagonal ↗", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, up: !s.symmetry.up } })) },
   { id: "view.symmetryCenter", label: "Centrar los ejes de simetría", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, x: null, y: null } })) },
-  { id: "view.preview", label: "Ventana de vista previa", keys: "f7", group: "Ver", run: () => set((s) => ({ preview: { ...s.preview, open: !s.preview.open }, previewPlaying: true })), enabled: hasDoc, native: true },
+  { id: "view.silhouette", label: "Silueta en negro (o no)", keys: "n", group: "Ver", run: () => set((s) => ({ silhouette: !s.silhouette })), enabled: hasDoc },
+  { id: "view.silhouetteLayer", label: "Silueta solo de la capa", group: "Ver", run: () => set({ silhouette: true, silhouetteLayer: true }), enabled: hasDoc },
+  { id: "view.preview", label: "Vista previa (o no)", keys: "f7", group: "Ver", run: () => set((s) => ({ preview: { ...s.preview, open: !s.preview.open }, previewPlaying: true })), enabled: hasDoc, native: true },
+  { id: "view.previewDock", label: "Anclar o soltar la vista previa", group: "Ver", run: () => setPreview({ open: true, docked: !useApp.getState().preview.docked }), enabled: hasDoc },
+  { id: "view.previewIn", label: "Acercar la vista previa", group: "Ver", run: () => { setPreview({ open: true }); previewZoom(1); }, enabled: hasDoc },
+  { id: "view.previewOut", label: "Alejar la vista previa", group: "Ver", run: () => { setPreview({ open: true }); previewZoom(-1); }, enabled: hasDoc },
   { id: "view.previewPlay", label: "Reproducir o pausar la vista previa", keys: "shift+enter", group: "Ver", run: () => set((s) => (s.preview.open ? { previewPlaying: !s.previewPlaying } : { preview: { ...s.preview, open: true }, previewPlaying: true })), enabled: hasDoc },
 
   { id: "layer.new", label: "Nueva capa", keys: "shift+n", group: "Capa", run: addLayer, enabled: hasDoc },

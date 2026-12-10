@@ -216,6 +216,12 @@ impl Engine {
         self.frame.as_ptr()
     }
 
+    /// Como `render`, pero con lo dibujado en negro (de una capa o grupo, si se pide).
+    pub fn silhouette(&mut self, frame: u32, layer: Option<u32>) -> *const u8 {
+        self.doc.silhouette(frame, layer, &mut self.frame);
+        self.frame.as_ptr()
+    }
+
     /// Ajustes en JSON: { tool, color: "#rrggbbaa", size, shape, unit, pixel_perfect }.
     pub fn stroke_begin(&mut self, layer: u32, frame: u32, settings: &str, x: i32, y: i32) -> Result<(), JsError> {
         #[derive(serde::Deserialize)]

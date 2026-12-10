@@ -725,6 +725,11 @@ impl Document {
         render::composite_with(&self.sprite, frame, out, |l| !l.onion_ignore);
     }
 
+    /// Lo dibujado en un frame, en negro; con `layer`, solo esa capa o grupo.
+    pub fn silhouette(&self, frame: FrameIdx, layer: Option<LayerId>, out: &mut Vec<u8>) {
+        crate::silhouette::silhouette(&self.sprite, frame, layer, out);
+    }
+
     /// Color compuesto (lo que se ve) en un píxel fino.
     pub fn pick(&self, frame: FrameIdx, x: i32, y: i32) -> Rgba {
         let mut buf = Vec::new();

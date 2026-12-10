@@ -6,7 +6,7 @@
  * lotes por frame de animación, no en cada evento del ratón.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import { framePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
+import { framePixels, silhouettePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
 import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
 import { brushCanvas, loadBrush } from "../state/brushes";
 import { holdUsed } from "../state/tempTool";
@@ -102,6 +102,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const theme = useApp((s) => s.theme);
   const checker = useApp((s) => s.checker);
   const symmetry = useApp((s) => s.symmetry);
+  const silhouette = useApp((s) => s.silhouette);
+  /** La capa de la silueta, si es solo de una. */
+  const silhouetteOf = useApp((s) => (s.silhouette && s.silhouetteLayer ? doc.layer : null));
   const tiled = useApp((s) => s.tiled);
   const unitPref = useApp((s) => s.unit);
   const brushSize = useApp((s) => s.brushSize);
@@ -174,7 +177,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       cv.width = w;
       cv.height = h;
     }
-    const px = framePixels(d.engine, frame, onion);
+    const st = useApp.getState();
+    const px = st.silhouette && !onion
+      ? silhouettePixels(d.engine, frame, st.silhouetteLayer ? d.layer : undefined)
+      : framePixels(d.engine, frame, onion);
     cv.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
   };
 
@@ -262,6 +268,49 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const OH = H * around[1].length;
     const copies = around[1].flatMap((j) => around[0].map((i) => [x0 + i * W, y0 + j * H] as const));
 
+    // Rejillas: solo las líneas visibles.
+    const grids = () => {
+      ctx.lineWidth = 1;
+      const ink = (color: string, alpha: number) => (st.silhouette ? `rgba(0, 0, 0, ${alpha})` : color);
+      const vis = (count: number, step: number, origin: number, extent: number) => {
+        const from = Math.max(1, Math.floor(-origin / step));
+        const to = Math.min(count - 1, Math.ceil((extent - origin) / step));
+        return [from, to] as const;
+      };
+      const lines = (cols: number, rows: number, step: number, skip: (i: number) => boolean) => {
+        ctx.beginPath();
+        const [fx, tx] = vis(cols, step, x0, cv.width);
+        for (let i = fx; i <= tx; i++) {
+          if (skip(i)) continue;
+          const x = Math.round(x0 + i * step) + 0.5;
+          ctx.moveTo(x, Math.max(0, y0));
+          ctx.lineTo(x, Math.min(cv.height, y0 + H));
+        }
+        const [fy, ty] = vis(rows, step, y0, cv.height);
+        for (let i = fy; i <= ty; i++) {
+          if (skip(i)) continue;
+          const y = Math.round(y0 + i * step) + 0.5;
+          ctx.moveTo(Math.max(0, x0), y);
+          ctx.lineTo(Math.min(cv.width, x0 + W), y);
+        }
+        ctx.stroke();
+      };
+      if (subVisible) {
+        ctx.strokeStyle = ink(c.sub, 0.1);
+        ctx.setLineDash([2 * dpr, 2 * dpr]);
+        lines(m.width, m.height, cell / sub, (i) => i % sub === 0);
+        ctx.setLineDash([]);
+      }
+      if (st.grid.pixel && z >= 4) {
+        ctx.strokeStyle = ink(c.pixel, 0.15);
+        lines(pw, ph, cell, (i) => st.grid.show && i % st.grid.size === 0);
+      }
+      if (st.grid.show && st.grid.size > 0) {
+        ctx.strokeStyle = ink(c.grid, 0.32);
+        lines(pw, ph, cell, (i) => i % st.grid.size !== 0);
+      }
+    };
+
     // Damero alineado con el sprite: tamaño y colores de Ajustes.
     ctx.save();
     ctx.beginPath();
@@ -284,9 +333,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
     tc.fillRect(0, t, t, t);
     const pat = ctx.createPattern(tile, "repeat")!;
     pat.setTransform(new DOMMatrix().translateSelf(x0, y0));
-    ctx.fillStyle = pat;
+    // En silueta, un papel claro: el negro no se leería sobre el damero oscuro.
+    ctx.fillStyle = st.silhouette ? c.checkerLightB : pat;
     ctx.fillRect(ox, oy, OW, OH);
-    if (subVisible) {
+    if (subVisible && !st.silhouette) {
       // Con la subcuadrícula, el damero se suaviza para no competir con ella.
       ctx.globalAlpha = 0.55;
       ctx.fillStyle = ca;
@@ -294,7 +344,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ctx.globalAlpha = 1;
     }
     ctx.imageSmoothingEnabled = false;
-    if (st.onion && m.frames.length > 1 && !st.playing) {
+    // Y las rejillas por debajo, para no partir la forma.
+    if (st.silhouette) grids();
+    if (st.onion && !st.silhouette && m.frames.length > 1 && !st.playing) {
       // Los más lejanos, más tenues.
       const base = st.onionOpacity / 100;
       for (const list of [prev.current, next.current]) {
@@ -317,45 +369,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     }
     ctx.restore();
 
-    // Rejillas: solo las líneas visibles.
+    if (!st.silhouette) grids();
     ctx.lineWidth = 1;
-    const vis = (count: number, step: number, origin: number, extent: number) => {
-      const from = Math.max(1, Math.floor(-origin / step));
-      const to = Math.min(count - 1, Math.ceil((extent - origin) / step));
-      return [from, to] as const;
-    };
-    const lines = (cols: number, rows: number, step: number, skip: (i: number) => boolean) => {
-      ctx.beginPath();
-      const [fx, tx] = vis(cols, step, x0, cv.width);
-      for (let i = fx; i <= tx; i++) {
-        if (skip(i)) continue;
-        const x = Math.round(x0 + i * step) + 0.5;
-        ctx.moveTo(x, Math.max(0, y0));
-        ctx.lineTo(x, Math.min(cv.height, y0 + H));
-      }
-      const [fy, ty] = vis(rows, step, y0, cv.height);
-      for (let i = fy; i <= ty; i++) {
-        if (skip(i)) continue;
-        const y = Math.round(y0 + i * step) + 0.5;
-        ctx.moveTo(Math.max(0, x0), y);
-        ctx.lineTo(Math.min(cv.width, x0 + W), y);
-      }
-      ctx.stroke();
-    };
-    if (subVisible) {
-      ctx.strokeStyle = c.sub;
-      ctx.setLineDash([2 * dpr, 2 * dpr]);
-      lines(m.width, m.height, cell / sub, (i) => i % sub === 0);
-      ctx.setLineDash([]);
-    }
-    if (st.grid.pixel && z >= 4) {
-      ctx.strokeStyle = c.pixel;
-      lines(pw, ph, cell, (i) => st.grid.show && i % st.grid.size === 0);
-    }
-    if (st.grid.show && st.grid.size > 0) {
-      ctx.strokeStyle = c.grid;
-      lines(pw, ph, cell, (i) => i % st.grid.size !== 0);
-    }
     ctx.strokeStyle = c.border;
     ctx.strokeRect(x0 - 0.5, y0 - 0.5, W + 1, H + 1);
 
@@ -604,7 +619,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (stroke.current) return;
     updateSprite(onion);
     schedule();
-  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, updateSprite, schedule]);
+  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, updateSprite, schedule]);
 
   /* El polígono a medias se deja si cambia lo que había debajo. */
   useEffect(() => {
@@ -1364,7 +1379,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         tabIndex={0}
         role="img"
         data-canvas
-        aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}`}
+        aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}${silhouette ? ", en silueta" : ""}`}
         className="absolute inset-0 size-full touch-none outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
         style={{ cursor, transform: doc.flipped ? "scaleX(-1)" : undefined }}
         onPointerDown={onPointerDown}

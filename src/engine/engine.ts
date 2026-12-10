@@ -18,6 +18,12 @@ export function framePixels(e: Engine, frame: number, onion = false): Uint8Clamp
   return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
 }
 
+/** Lo dibujado en el frame, en negro; con `layer`, solo lo de esa capa o grupo. */
+export function silhouettePixels(e: Engine, frame: number, layer?: number): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.silhouette(frame, layer);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
 export const newSeed = () => Math.floor(Math.random() * 2 ** 52);
 
 export interface LayerMeta {
