@@ -16,6 +16,7 @@ import { BLEND_MODES, Engine, framePixels, newSeed, readMeta, TAG_COLORS, TAG_CO
 import { PALETTES } from "../engine/palettes";
 import { platform, stripExt } from "../platform";
 import { ShortcutsDialog } from "./Shortcuts";
+import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -264,13 +265,19 @@ function rangeOptions(doc: Doc) {
   ];
 }
 
-function framesOf(doc: Doc, r: Range, playback: boolean): number[] {
+const tagOf = (doc: Doc, r: Range) => (r.startsWith("tag:") ? doc.meta.tags[Number(r.slice(4))] : undefined);
+
+function framesOf(doc: Doc, r: Range): number[] {
   if (r === "current") return [doc.frame];
-  if (r.startsWith("tag:")) {
-    const t = doc.meta.tags[Number(r.slice(4))];
-    return playback ? Array.from(Engine.play_order(t.from, t.to, t.direction)) : Array.from({ length: t.to - t.from + 1 }, (_, i) => t.from + i);
-  }
+  const t = tagOf(doc, r);
+  if (t) return Array.from({ length: t.to - t.from + 1 }, (_, i) => t.from + i);
   return doc.meta.frames.map((_, i) => i);
+}
+
+/** `frames` (los de `r`, o los que quedan) en el orden en que se reproducen. */
+function played(doc: Doc, r: Range, frames: number[]): number[] {
+  const t = tagOf(doc, r);
+  return t && frames.length > 0 ? Array.from(Engine.play_order(0, frames.length - 1, t.direction), (i) => frames[i]) : frames;
 }
 
 function RangeField({ doc, value, onChange }: { doc: Doc; value: Range; onChange: (r: Range) => void }) {
@@ -391,9 +398,15 @@ function ExportDialog({ doc }: { doc: Doc }) {
   const k = res === "pixel" ? 1 : sub;
   const ow = (doc.meta.width / sub) * k * scale;
   const oh = (doc.meta.height / sub) * k * scale;
-  const frames = framesOf(doc, format === "png" ? "current" : range, format === "gif");
   const base = stripExt(doc.name);
   const px = res === "pixel";
+  const [skip, setSkip] = useState(false);
+  const animated = format === "gif" || format === "sequence";
+  const span = framesOf(doc, format === "png" ? "current" : range);
+  const empty = useEmptyFrames(skip && animated, doc.engine, doc.meta.revision, span, px, format === "gif");
+  const kept = span.filter((f) => !empty.includes(f));
+  const frames = format === "gif" ? played(doc, range, kept) : kept;
+  const nothing = frames.length === 0;
 
   const go = () => start(async (each, check) => {
     if (format === "png") {
@@ -444,8 +457,8 @@ function ExportDialog({ doc }: { doc: Doc }) {
       title={`Exportar ${doc.name}`}
       keepOpen={busy}
       size="md"
-      onSubmit={() => void go()}
-      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" loading={busy} disabled={!validScale && format !== "ase"}>Exportar…</Button></>}
+      onSubmit={() => { if (!nothing) void go(); }}
+      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" loading={busy} disabled={nothing || (!validScale && format !== "ase")}>Exportar…</Button></>}
     >
       <div inert={busy} className={clsx("flex flex-col gap-4", busy && "opacity-60")}>
         <div className="flex flex-col gap-1.5">
@@ -454,7 +467,8 @@ function ExportDialog({ doc }: { doc: Doc }) {
             { value: "png", label: "PNG (un frame)" }, { value: "gif", label: "GIF animado" }, { value: "sequence", label: "Secuencia PNG" }, { value: "ase", label: ".ase" },
           ]} />
         </div>
-        {(format === "gif" || format === "sequence") && <RangeField doc={doc} value={range} onChange={setRange} />}
+        {animated && <RangeField doc={doc} value={range} onChange={setRange} />}
+        {animated && <SkipEmptyField checked={skip} onChange={setSkip} skipped={empty.length} of={span.length} />}
         {format !== "ase" && <div className="flex items-end gap-4">
           <NumberField label="Escala" value={scale} min={1} max={64} unit="×" onChange={setScale} onValidityChange={setValidScale} />
           <p className="pb-1 text-sm text-text-muted tabular-nums" aria-live="polite">
@@ -489,10 +503,15 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const k = res === "pixel" ? 1 : sub;
   const fw = (doc.meta.width / sub) * k * scale;
   const fh = (doc.meta.height / sub) * k * scale;
-  const frames = framesOf(doc, range, false);
+  const [skip, setSkip] = useState(false);
+  const span = framesOf(doc, range);
+  const empty = useEmptyFrames(skip, doc.engine, doc.meta.revision, span, res === "pixel", false);
+  const frames = span.filter((f) => !empty.includes(f));
   const n = frames.length;
-  const cols = layout === "horizontal" ? n : layout === "vertical" ? 1 : Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / cols);
+  const lost = empty.length > 0 ? doc.meta.tags.filter((t) => Array.from({ length: t.to - t.from + 1 }, (_, i) => t.from + i).every((f) => empty.includes(f))).map((t) => `«${t.name}»`) : [];
+  const cells = Math.max(1, n);
+  const cols = layout === "horizontal" ? cells : layout === "vertical" ? 1 : Math.ceil(Math.sqrt(cells));
+  const rows = Math.ceil(cells / cols);
   const up = (v: number) => (pow2 ? 2 ** Math.ceil(Math.log2(Math.max(1, v))) : v);
   const sw = up(cols * fw + padding * (cols - 1));
   const sh = up(rows * fh + padding * (rows - 1));
@@ -501,6 +520,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
     if (!t) return;
     const out = doc.engine.start_sheet(n, layout, padding, pow2, scale, res === "pixel");
     try {
+      out.skip(new Uint32Array(empty));
       await each(frames, (f) => out.add(doc.engine, f));
       const png = out.finish(doc.engine, t.name);
       await check();
@@ -519,8 +539,8 @@ function SheetDialog({ doc }: { doc: Doc }) {
       title="Exportar sprite sheet"
       keepOpen={busy}
       size="md"
-      onSubmit={() => void go()}
-      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" loading={busy}>Exportar…</Button></>}
+      onSubmit={() => { if (n > 0) void go(); }}
+      actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" loading={busy} disabled={n === 0}>Exportar…</Button></>}
     >
       <div inert={busy} className={clsx("flex flex-col gap-4", busy && "opacity-60")}>
         <div className="flex flex-col gap-1.5">
@@ -528,6 +548,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
           <Segmented label="Disposición" value={layout} onChange={setLayout} items={[{ value: "horizontal", label: "En fila" }, { value: "vertical", label: "En columna" }, { value: "grid", label: "Matriz" }]} />
         </div>
         <RangeField doc={doc} value={range} onChange={setRange} />
+        <SkipEmptyField checked={skip} onChange={setSkip} skipped={empty.length} of={span.length} />
         <div className="flex gap-4">
           <NumberField label="Escala" value={scale} min={1} max={64} unit="×" onChange={setScale} />
           <NumberField label="Separación" value={padding} min={0} max={64} unit="px" onChange={setPadding} />
@@ -536,7 +557,8 @@ function SheetDialog({ doc }: { doc: Doc }) {
         <ResolutionField doc={doc} value={res} onChange={setRes} />
         {/* Alto fijo: si el texto crece al salir de un campo, el botón se mueve y el clic se pierde. */}
         <p className="min-h-[3lh] text-sm text-text-muted tabular-nums" aria-live="polite">
-          {n} {n === 1 ? "frame" : "frames"} de {fw}×{fh} en {cols}×{rows}: la imagen mide {sw}×{sh}. Junto a ella se guarda un JSON con la posición y la duración de cada frame y las etiquetas.
+          {n > 0 && `${n} ${n === 1 ? "frame" : "frames"} de ${fw}×${fh} en ${cols}×${rows}: la imagen mide ${sw}×${sh}. Junto a ella se guarda un JSON con la posición y la duración de cada frame y las etiquetas.`}
+          {n > 0 && lost.length > 0 && ` Sin frames, no ${lost.length === 1 ? "sale la etiqueta" : "salen las etiquetas"} ${lost.join(", ")}.`}
         </p>
       </div>
       <ExportProgress at={at} />
