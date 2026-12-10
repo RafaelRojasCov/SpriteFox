@@ -5,7 +5,7 @@
 import type { BrushImage, SavedBrush } from "./brushes";
 import type { SavedPalette } from "./palettes";
 import { create } from "zustand";
-import { Engine, framePixels, newSeed, normColor, readMeta, withAlpha, type Meta } from "../engine/engine";
+import { Engine, framePixels, newSeed, normColor, readMeta, shownSize, withAlpha, type Meta } from "../engine/engine";
 import { resetPan } from "./view";
 import type { TimelineClip } from "./clip";
 import { baseName, platform, stripExt, type Backup, type OpenedFile, type SaveTarget } from "../platform";
@@ -334,8 +334,7 @@ let docCounter = 0;
 let untitled = 0;
 
 function fitZoom(m: Meta) {
-  const pw = m.width / m.subdivision;
-  const ph = m.height / m.subdivision;
+  const [pw, ph] = shownSize(m);
   // Hueco del lienzo: la ventana menos barras laterales, timeline y márgenes.
   const vw = Math.max(320, window.innerWidth - 44 - 208 - 64);
   const vh = Math.max(240, window.innerHeight - 38 - 36 - 176 - 24 - 64);

@@ -73,21 +73,23 @@ export type Hit = { kind: "handle"; index: number } | { kind: "rotate" } | { kin
 
 /**
  * Qué hay bajo el punto `q` (píxeles finos, con decimales). `f` = píxeles de
- * pantalla por píxel fino, para que las zonas tengan un tamaño fijo en pantalla.
+ * pantalla por píxel fino, a lo ancho y a lo alto, para que las zonas tengan un tamaño fijo en pantalla.
  */
-export function hitTest(t: Transform, q: P, f: number, floating: boolean): Hit {
-  const r = 7 / f;
-  if (floating && Math.hypot(q.x - t.px, q.y - t.py) <= r) return { kind: "pivot" };
+export function hitTest(t: Transform, q: P, f: P, floating: boolean): Hit {
+  const r = 7;
+  const dx = (p: P) => Math.abs(q.x - p.x) * f.x;
+  const dy = (p: P) => Math.abs(q.y - p.y) * f.y;
+  const dist = (p: P) => Math.hypot(dx(p), dy(p));
+  if (floating && dist({ x: t.px, y: t.py }) <= r) return { kind: "pivot" };
   const hs = handlePoints(t);
   for (let i = 0; i < hs.length; i++) {
-    if (Math.abs(q.x - hs[i].x) <= r && Math.abs(q.y - hs[i].y) <= r) return { kind: "handle", index: i };
+    if (dx(hs[i]) <= r && dy(hs[i]) <= r) return { kind: "handle", index: i };
   }
   const local = rotateAround(q, { x: t.px, y: t.py }, -t.angle);
   const inBox = local.x >= t.x && local.x <= t.x + t.w && local.y >= t.y && local.y <= t.y + t.h;
   if (inBox) return { kind: "inside" };
   // Junto a una esquina, por fuera: girar.
-  const near = 22 / f;
-  if (corners(t).some((c) => Math.hypot(q.x - c.x, q.y - c.y) <= near)) return { kind: "rotate" };
+  if (corners(t).some((c) => dist(c) <= 22)) return { kind: "rotate" };
   return { kind: "outside" };
 }
 

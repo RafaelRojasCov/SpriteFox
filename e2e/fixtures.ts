@@ -135,9 +135,10 @@ export class App {
     const { pan, zoom } = await this.page.evaluate(() => {
       const w = window as any;
       const s = w.__spritefox.useApp.getState();
-      return { pan: w.__spritefox.pans.get(s.activeId), zoom: s.docs.find((d: any) => d.id === s.activeId).zoom };
+      const { zoom, meta } = s.docs.find((d: any) => d.id === s.activeId);
+      return { pan: w.__spritefox.pans.get(s.activeId), zoom: meta.pixel_ratio.map((r: number) => r * zoom) };
     });
-    return { x: box.x + pan.x + (x + 0.5) * zoom, y: box.y + pan.y + (y + 0.5) * zoom };
+    return { x: box.x + pan.x + (x + 0.5) * zoom[0], y: box.y + pan.y + (y + 0.5) * zoom[1] };
   }
 
   async click(x: number, y: number, button: "left" | "right" = "left", modifiers: ("Shift" | "Alt" | "Meta")[] = []) {

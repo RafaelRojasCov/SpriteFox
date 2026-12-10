@@ -66,7 +66,7 @@ export const KEYWORDS: Record<string, string> = {
   "go.paletteGroup": "palette group color folder swatch carpeta muestra",
   "go.pixelPerfect": "pixel perfect stroke smooth esquinas limpio",
   "sprite.resolution": "subpixel subdivide resolution hd detalle",
-  "sprite.properties": "properties info information color profile",
+  "sprite.properties": "properties info information color profile pixel aspect ratio relación aspecto",
   "sprite.size": "resize scale image escalar redimensionar cambiar",
   "sprite.canvas": "canvas size resize ampliar redimensionar cambiar borde",
   "sprite.trim": "trim crop cortar ajustar",

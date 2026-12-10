@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GripVertical, Pause, Play, X } from "lucide-react";
 import { IconButton } from "../ui/button";
 import { Select } from "../ui/controls";
-import { framePixels } from "../engine/engine";
+import { framePixels, shownSize } from "../engine/engine";
 import { playOrder } from "../state/timeline";
 import { useShortcuts } from "../commands/registry";
 import { useApp, type Doc } from "../state/store";
@@ -97,7 +97,7 @@ export function Preview({ doc }: { doc: Doc }) {
     place(preview.x + by[0] * STEP, preview.y + by[1] * STEP);
   };
 
-  const [w, h] = [m.width / m.subdivision, m.height / m.subdivision];
+  const [w, h] = shownSize(m);
   const k = scaleOf(preview.zoom, w, h);
   const [ca, cb] = checker.colors === "custom" ? [checker.a, checker.b]
     : checker.colors === "theme" ? ["var(--px-checker-a)", "var(--px-checker-b)"]
