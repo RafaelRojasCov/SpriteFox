@@ -61,6 +61,8 @@ export interface Platform {
   setMenuState(state: Record<string, boolean>): void;
   /** Atajos del menú de macOS: { id: atajo, o null si ya no tiene }. */
   setMenuKeys(keys: Record<string, string | null>): void;
+  /** Escucha la presión del lápiz de una tableta (dónde está, en puntos de la ventana, y cuánto aprieta, 0–1) hasta que se llame a lo que devuelve. */
+  onPen(cb: (x: number, y: number, pressure: number) => void): () => void;
   /** Escala de toda la interfaz (1 = 100 %). */
   setScale(scale: number): void;
 }

@@ -11,6 +11,7 @@ import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush
 import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
+import { PenPopover } from "./PenPopover";
 
 const toolName: Record<string, string> = {
   pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea",
@@ -365,6 +366,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
               <PixelPerfect size={16} />
             </IconButton>
           )}
+          <PenPopover doc={doc} unit={unit} />
         </>
       )}
       {(t === "rectangle" || t === "ellipse") && (

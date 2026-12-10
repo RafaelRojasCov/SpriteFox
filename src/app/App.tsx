@@ -24,6 +24,7 @@ import { Guide } from "./Guide";
 import { Engine } from "../engine/engine";
 import { claudeCall, installClaudeBridge } from "../state/claude";
 import { backupDocs, installRecovery, recoveryIdle } from "../state/recovery";
+import { installPen, penSample } from "../state/pen";
 
 function TitleBar() {
   const docs = useApp((s) => s.docs);
@@ -95,7 +96,7 @@ function AppToast() {
 }
 
 /* En desarrollo, el estado queda a mano para depurar y para los tests de flujo. */
-if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, backup: () => { backupDocs(true); return recoveryIdle(); } } });
+if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, penSample, backup: () => { backupDocs(true); return recoveryIdle(); } } });
 
 export function App() {
   const doc = useDoc();
@@ -105,6 +106,7 @@ export function App() {
   useEffect(() => installKeyboard(), []);
   useEffect(() => void installClaudeBridge(), []);
   useEffect(() => installRecovery(), []);
+  useEffect(() => installPen(), []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);

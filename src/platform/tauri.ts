@@ -79,6 +79,15 @@ export const tauriPlatform: Platform = {
   setMenuKeys(keys) {
     void invoke("menu_set_keys", { keys });
   },
+  onPen(cb) {
+    // WKWebView da el lápiz por un ratón sin presión: la lee el lado nativo.
+    const p = listen<[number, number, number]>("tablet:pen", (e) => cb(...e.payload));
+    void invoke("tablet_listen", { on: true });
+    return () => {
+      void invoke("tablet_listen", { on: false });
+      void p.then((un) => un());
+    };
+  },
   setScale(scale) {
     // El zoom del webview escala todo y mantiene la nitidez: el lienzo lo ve
     // como un devicePixelRatio mayor.

@@ -18,6 +18,7 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 spritefox-core = { path = "../crates/spritefox-core" }
+block2 = "0.6"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSObject", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSBitmapImageRep", "NSColorSpace", "NSGraphics", "NSImageRep", "NSPasteboard"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSBitmapImageRep", "NSColorSpace", "NSEvent", "NSGraphics", "NSImageRep", "NSPasteboard", "NSResponder", "NSView", "NSWindow"] }
