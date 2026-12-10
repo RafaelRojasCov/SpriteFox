@@ -289,14 +289,14 @@ export function Timeline({ doc }: { doc: Doc }) {
                 return (
                   <ContextMenu key={l.id} items={[
                     { label: "Propiedades…", shortcut: k("layer.properties"), onSelect: () => openProps(id) },
-                    { label: "Seleccionar sus píxeles", shortcut: "⌘clic", onSelect: () => selectLayerPixels(id), disabled: l.kind === "group" },
+                    { label: "Seleccionar sus píxeles", shortcut: "⌘clic", onSelect: () => selectLayerPixels(id), disabled: l.kind === "group" || l.kind === "reference" },
                     "separator",
                     { label: many ? `Copiar ${chosen.length} capas` : l.kind === "group" ? "Copiar el grupo" : "Copiar capa", onSelect: on(copyLayers) },
                     { label: clip?.kind === "layers" ? `Pegar encima ${clip.what}` : "Pegar capas encima", disabled: clip?.kind !== "layers", onSelect: on(pasteTimeline) },
                     { label: many ? `Duplicar ${chosen.length} capas` : l.kind === "group" ? "Duplicar el grupo" : "Duplicar capa", shortcut: k("layer.duplicate"), onSelect: on(duplicateLayers) },
                     "separator",
                     { label: "Ver solo esta capa", shortcut: "⌥clic en el ojo", onSelect: () => run((d) => d.engine.layer_solo(id)) },
-                    { label: "Ignorar en el papel cebolla", checked: !!l.onionIgnore, disabled: l.kind === "group", onSelect: () => props(id, { onion_ignore: !l.onionIgnore }) },
+                    { label: "Ignorar en el papel cebolla", checked: !!l.onionIgnore, disabled: l.kind === "group" || l.kind === "reference", onSelect: () => props(id, { onion_ignore: !l.onionIgnore }) },
                     { label: many ? `Agrupar las ${chosen.length} capas elegidas` : "Agrupar", shortcut: k("layer.group"), disabled: l.kind === "background" && chosen.length < 2, onSelect: on(groupLayers) },
                     ...(l.kind === "group" || l.depth ? [{ label: "Desagrupar", shortcut: k("layer.ungroup"), onSelect: () => ungroupLayers(id) }] : []),
                     { label: "Recortar a la capa de abajo", shortcut: k("layer.clip"), checked: !!l.clip, disabled: l.kind !== "image" || !hasBelow(id), onSelect: () => props(id, { clip: !l.clip }) },
@@ -311,7 +311,7 @@ export function Timeline({ doc }: { doc: Doc }) {
                     { label: "Bajar", onSelect: () => run((d) => d.engine.layer_move(id, -1)), disabled: l.kind === "background" },
                     l.kind === "background"
                       ? { label: "Convertir en capa normal", onSelect: () => run((d) => d.engine.background_to_layer(id)) }
-                      : { label: "Convertir en fondo", disabled: l.kind === "group" || !!l.depth || hasBackground, onSelect: () => run((d) => d.engine.layer_to_background(id, withAlpha(useApp.getState().bg))) },
+                      : { label: "Convertir en fondo", disabled: l.kind === "group" || l.kind === "reference" || !!l.depth || hasBackground, onSelect: () => run((d) => d.engine.layer_to_background(id, withAlpha(useApp.getState().bg))) },
                     "separator",
                     { label: l.kind === "group" ? "Borrar el grupo y sus capas" : "Borrar capa", danger: true, onSelect: () => run((d) => d.engine.layer_remove(id)) },
                   ]}>

@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeftRight, Blend, ChevronDown, ChevronRight, CornerLeftDown, Eye, EyeOff, Folder, Link, Lock, LockOpen, Plus, Unlink, X } from "lucide-react";
+import { ArrowLeftRight, Blend, ChevronDown, ChevronRight, CornerLeftDown, Eye, EyeOff, Folder, Image as ImageIcon, Link, Lock, LockOpen, Plus, Unlink, X } from "lucide-react";
 import { ContextMenu, Popover } from "./overlays";
 import { ColorPicker, swatchBackground } from "./color";
 import { contextMenuKey, roving } from "./roving";
@@ -274,7 +274,7 @@ const COL = 24;
 export interface DemoLayer {
   id: string;
   name: string;
-  kind: "image" | "group" | "background";
+  kind: "image" | "group" | "background" | "reference";
   depth?: number;
   visible: boolean;
   locked: boolean;
@@ -388,7 +388,7 @@ export function LayerRow({
         data-roving
         tabIndex={active ? 0 : -1}
         aria-current={active || undefined}
-        aria-description={[!layer.visible && "oculta", chosen && !active && "elegida", layer.kind === "group" && (layer.collapsed ? "grupo plegado" : "grupo"), layer.clip && "recortada a la capa de abajo", layer.blend && `modo ${layer.blend}`, layer.onionIgnore && "fuera del papel cebolla"].filter(Boolean).join(", ") || undefined}
+        aria-description={[!layer.visible && "oculta", chosen && !active && "elegida", layer.kind === "group" && (layer.collapsed ? "grupo plegado" : "grupo"), layer.kind === "reference" && "imagen de referencia", layer.clip && "recortada a la capa de abajo", layer.blend && `modo ${layer.blend}`, layer.onionIgnore && "fuera del papel cebolla"].filter(Boolean).join(", ") || undefined}
         aria-selected={chosen || undefined}
         onClick={(e) => (onToggleChoice && e.shiftKey ? onToggleChoice() : onSelectPixels && (e.metaKey || e.ctrlKey) ? onSelectPixels() : onSelect())}
         onDoubleClick={onOpenProperties}
@@ -404,6 +404,7 @@ export function LayerRow({
         )}
       >
         {layer.kind === "group" && <Folder size={13} className="shrink-0 text-text-muted" />}
+        {layer.kind === "reference" && <ImageIcon size={13} aria-hidden className="shrink-0 text-text-muted" />}
         {layer.clip && <CornerLeftDown size={12} aria-hidden className="shrink-0 text-text-muted" />}
         <span className={clsx("truncate text-sm", layer.kind === "background" && "italic")}>{layer.name}</span>
         {layer.blend && <Blend size={12} aria-hidden className="ml-auto shrink-0 text-text-muted" />}
@@ -586,7 +587,7 @@ export function TimelineGrid({
                 data-layer={l.id}
                 data-frame={f}
                 tabIndex={isCurrent ? 0 : -1}
-                aria-label={`${l.name}, frame ${f + 1}, ${c === 0 ? "vacío" : c === 2 ? "vinculado" : "con contenido"}${opacity < 100 ? `, opacidad ${opacity} %` : ""}`}
+                aria-label={`${l.name}, frame ${f + 1}, ${l.kind === "reference" ? "imagen de referencia" : c === 0 ? "vacío" : c === 2 ? "vinculado" : "con contenido"}${opacity < 100 ? `, opacidad ${opacity} %` : ""}`}
                 aria-selected={isCurrent}
                 onClick={() => onPick(l.id, f)}
                 onDoubleClick={c === 0 ? undefined : () => onCelOpen?.(l.id, f)}

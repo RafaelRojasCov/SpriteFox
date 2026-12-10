@@ -9,6 +9,7 @@ import { brush_offsets } from "../engine/engine";
 import { isSelectTool, useApp, type AppState, type Doc } from "../state/store";
 import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush, pickBrush, sameBrush, toggleSaved, type BrushImage, type SavedBrush } from "../state/brushes";
 import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
+import { activeReference } from "../state/reference";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
 
@@ -487,7 +488,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
       ) : t === "wand" ? (
         <span className="truncate text-sm text-text-muted">Clic en un color. Arrastra dentro de lo seleccionado para moverlo.</span>
       ) : t === "move" ? (
-        <span className="truncate text-sm text-text-muted">{doc.meta.selection ? "Arrastra para mover lo seleccionado; con ⌘, una copia." : "Arrastra para mover la capa en este frame. Lo que sale del lienzo no se pierde: vuelve al traerlo de vuelta. Con otra herramienta, ⌘ y arrastrar."}</span>
+        <span className="truncate text-sm text-text-muted">{activeReference(doc) ? "Arrastra para mover la referencia, y sus manijas para cambiarle el tamaño (con ⇧, sin guardar la proporción)." : doc.meta.selection ? "Arrastra para mover lo seleccionado; con ⌘, una copia." : "Arrastra para mover la capa en este frame. Lo que sale del lienzo no se pierde: vuelve al traerlo de vuelta. Con otra herramienta, ⌘ y arrastrar."}</span>
       ) : null}
       {t === "hand" && <span className="text-sm text-text-muted">Arrastra para desplazar. La rueda y el trackpad también desplazan.</span>}
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}

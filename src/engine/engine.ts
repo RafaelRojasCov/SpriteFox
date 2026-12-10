@@ -18,12 +18,18 @@ export function framePixels(e: Engine, frame: number, onion = false): Uint8Clamp
   return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
 }
 
+/** Lo mismo, pero solo con las capas que están por encima de `layer`. */
+export function layersAbove(e: Engine, frame: number, layer: number): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.render_above(frame, layer);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
 export const newSeed = () => Math.floor(Math.random() * 2 ** 52);
 
 export interface LayerMeta {
   id: number;
   parent: number | null;
-  kind: "image" | "group";
+  kind: "image" | "group" | "reference";
   name: string;
   visible: boolean;
   locked: boolean;
@@ -37,6 +43,8 @@ export interface LayerMeta {
   onion_ignore: boolean;
   blend: BlendMode;
   depth: number;
+  /** Solo en las de referencia. La caja va en píxeles finos; `turn`, en cuartos de vuelta a la derecha (tras voltear). */
+  reference?: { key: string; image_width: number; image_height: number; x: number; y: number; w: number; h: number; flip: boolean; turn: number };
 }
 
 /** Modos de fusión, en el orden del menú (los mismos nombres que en el motor). */
