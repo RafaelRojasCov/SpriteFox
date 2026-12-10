@@ -14,7 +14,7 @@ import {
   dropFiles, flipView, chosenCels, chosenLayers, importSheet, loadPalette, openAsLayers, openSequence, savePalette, toast, zoomFit, zoomStep, zoomTo, type DialogState, type Keymap, type ToolId,
 } from "../state/store";
 import {
-  cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, nudge, paste, reselect, selectAll, transform,
+  cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, newFromSelection, nudge, paste, reselect, selectAll, transform,
 } from "../state/selection";
 import { stepColor } from "../state/palettes";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
@@ -27,6 +27,8 @@ export interface Command {
   group: string;
   run: () => void;
   enabled?: () => boolean;
+  /** Qué falta cuando está desactivado, si no es un sprite abierto. */
+  needs?: string;
   /** El menú nativo de la app de escritorio ya captura este atajo. */
   native?: boolean;
 }
@@ -66,6 +68,7 @@ const saveBrush = () => {
 export const commands: Command[] = [
   { id: "file.new", label: "Nuevo sprite…", keys: "mod+n", group: "Archivo", run: dialog({ kind: "new" }), native: true },
   { id: "file.newFromClipboard", label: "Nuevo sprite con lo copiado", group: "Archivo", run: () => void newFromClipboard() },
+  { id: "file.newFromSelection", label: "Nuevo sprite desde la selección", group: "Archivo", run: newFromSelection, enabled: () => !!activeDoc()?.meta.selection, needs: "selecciona antes lo que quieras llevarte", native: true },
   { id: "file.open", label: "Abrir…", keys: "mod+o", group: "Archivo", run: () => void openDialog(), native: true },
   { id: "file.save", label: "Guardar", keys: "mod+s", group: "Archivo", run: () => { const d = activeDoc(); if (d) void saveDoc(d.id); }, enabled: hasDoc, native: true },
   { id: "file.saveAs", label: "Guardar como…", keys: "shift+mod+s", group: "Archivo", run: () => { const d = activeDoc(); if (d) void saveDoc(d.id, true); }, enabled: hasDoc, native: true },
@@ -269,7 +272,7 @@ export function execute(id: string) {
   const c = byId(id);
   if (!c) return;
   if (c.enabled && !c.enabled()) {
-    say(`${c.label}: abre o crea un sprite primero`);
+    say(`${c.label}: ${c.needs ?? "abre o crea un sprite primero"}`);
     return;
   }
   c.run();

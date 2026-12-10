@@ -715,6 +715,12 @@ impl Engine {
         self.copied.to_vec()
     }
 
+    /// Sprite nuevo con lo que se ve en lo seleccionado, en los frames `from..=to`.
+    pub fn from_selection(&mut self, from: u32, to: u32, seed: f64) -> Result<Engine, JsError> {
+        let doc = self.doc.from_selection((from, to), seed as u64).map_err(js)?;
+        Ok(Engine { doc, frame: Vec::new(), copied: [0; 4] })
+    }
+
     pub fn clear_selection(&mut self, layers: &[u32], from: u32, to: u32, label: &str) -> Result<bool, JsError> {
         self.doc.clear_selection_in(layers, (from, to), label).map_err(js)
     }

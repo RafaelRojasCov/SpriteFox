@@ -10,7 +10,8 @@ type Cmd = Pick<Command, "id" | "label" | "group" | "keys">;
 /** Otros nombres de cada comando. */
 export const KEYWORDS: Record<string, string> = {
   "file.new": "new sprite file create crear documento archivo lienzo canvas",
-  "file.newFromClipboard": "new sprite from clipboard selection paste portapapeles pegar imagen image crear",
+  "file.newFromSelection": "new sprite from selection crop extract copy recortar extraer sacar separar seleccionado trozo pestaña crear",
+  "file.newFromClipboard": "new sprite from clipboard paste portapapeles pegar imagen image crear",
   "file.open": "open load import cargar importar imagen image png",
   "file.save": "save",
   "file.saveAs": "save as duplicar copia copy",
@@ -152,7 +153,7 @@ export const KEYWORDS: Record<string, string> = {
 export const MENU: Record<string, string> = Object.fromEntries(
   Object.entries({
     SpriteFox: "app.preferences app.quit",
-    Archivo: "file.new file.newFromClipboard file.open file.openAsLayers file.openSequence file.importSheet file.recovery file.close file.save file.saveAs file.export file.exportSheet",
+    Archivo: "file.new file.newFromClipboard file.newFromSelection file.open file.openAsLayers file.openSequence file.importSheet file.recovery file.close file.save file.saveAs file.export file.exportSheet",
     Edición: "edit.undo edit.redo edit.history edit.cut edit.copy edit.paste edit.clear edit.transform brush.fromSelection cel.flipH cel.flipV",
     Seleccionar: "select.all select.none select.reselect select.invert",
     Sprite: "sprite.size sprite.canvas sprite.trim sprite.center sprite.rotateCW sprite.rotateCCW sprite.rotate180 sprite.flipH sprite.flipV sprite.resolution sprite.colorMode sprite.properties",
