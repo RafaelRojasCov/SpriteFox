@@ -1,0 +1,164 @@
+/* Generado por build_tokens.py desde tokens.json. No editar a mano. */
+
+:root {
+  /* Damero: presets fijos que se pueden elegir en Ajustes con cualquier tema. */
+  --px-checker-dark-a: #404044;
+  --px-checker-dark-b: #535357;
+  --px-checker-light-a: #cfcfd3;
+  --px-checker-light-b: #e6e6e9;
+  --px-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
+  --px-text-xs: 11px;
+  --px-leading-xs: 14px;
+  --px-weight-xs: 500;
+  --px-text-sm: 12px;
+  --px-leading-sm: 16px;
+  --px-weight-sm: 400;
+  --px-text-base: 13px;
+  --px-leading-base: 18px;
+  --px-weight-base: 400;
+  --px-text-lg: 15px;
+  --px-leading-lg: 20px;
+  --px-weight-lg: 600;
+  --px-text-xl: 20px;
+  --px-leading-xl: 26px;
+  --px-weight-xl: 600;
+  --px-text-display: 28px;
+  --px-leading-display: 34px;
+  --px-weight-display: 600;
+  --px-radius-xs: 3px;
+  --px-radius-sm: 4px;
+  --px-radius-md: 6px;
+  --px-radius-lg: 10px;
+  --px-radius-pill: 999px;
+  --px-step: 2px;
+  --px-motion-fast: 100ms;
+  --px-motion-base: 160ms;
+  --px-motion-slow: 240ms;
+  --px-motion-ease-out: cubic-bezier(.2,.8,.2,1);
+  --px-motion-ease-in: cubic-bezier(.4,0,1,1);
+  --px-titlebar: 38px;
+  --px-tabbar: 32px;
+  --px-toolbar-width: 44px;
+  --px-contextbar: 36px;
+  --px-statusbar: 24px;
+  --px-colorbar-width: 208px;
+  --px-timeline-height: 176px;
+  --px-timeline-min: 96px;
+  --px-layer-row: 24px;
+  --px-frame-col: 24px;
+  --px-layer-name-col: 196px;
+  --px-swatch: 16px;
+  --px-control-sm: 24px;
+  --px-control-md: 28px;
+  --px-control-lg: 32px;
+  --px-dialog-sm: 360px;
+  --px-dialog-md: 480px;
+  --px-dialog-lg: 640px;
+  --px-symmetry-axis: rgba(77,141,255,0.9);
+  --px-scrim: rgba(0,0,0,0.45);
+  --px-onion-opacity: 0.35;
+}
+
+/* Tema oscuro por defecto; data-theme lo fija el usuario en Preferencias. */
+:root,
+[data-theme="dark"] {
+  --px-bg: #161617;
+  --px-surface: #1e1e20;
+  --px-surface-raised: #28282b;
+  --px-surface-hover: #303034;
+  --px-surface-selected: #3a3a3f;
+  --px-border: #2e2e32;
+  --px-border-input: #77777f;
+  --px-text: #ededef;
+  --px-text-muted: #aaaab1;
+  --px-text-disabled: #68686f;
+  --px-accent: #ededef;
+  --px-on-accent: #161617;
+  --px-focus: #ededef;
+  --px-danger: #ff6e66;
+  --px-warning: #f2b84b;
+  --px-success: #4fc98c;
+  --px-canvas-backdrop: #111112;
+  --px-checker-a: #404044;
+  --px-checker-b: #535357;
+  --px-onion-prev: #ff5a5a;
+  --px-onion-next: #4d8dff;
+  --px-shadow-pop: 0 8px 24px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.12);
+  --px-shadow-dialog: 0 24px 64px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.08);
+  --px-grid: rgba(255,255,255,0.34);
+  --px-pixel-grid: rgba(255,255,255,0.18);
+  --px-subpixel-grid: rgba(255,255,255,0.12);
+  --px-onion-prev: #e5484d;
+  --px-onion-next: #3e8ed0;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --px-bg: #ececee;
+  --px-surface: #f7f7f8;
+  --px-surface-raised: #ffffff;
+  --px-surface-hover: #e4e4e7;
+  --px-surface-selected: #d8d8dc;
+  --px-border: #d9d9dd;
+  --px-border-input: #85858d;
+  --px-text: #18181a;
+  --px-text-muted: #5a5a62;
+  --px-text-disabled: #a3a3aa;
+  --px-accent: #18181a;
+  --px-on-accent: #f7f7f8;
+  --px-focus: #18181a;
+  --px-danger: #c42f2a;
+  --px-warning: #8f5c00;
+  --px-success: #1b7346;
+  --px-canvas-backdrop: #dcdcdf;
+  --px-checker-a: #cfcfd3;
+  --px-checker-b: #e6e6e9;
+  --px-onion-prev: #d92626;
+  --px-onion-next: #1f5fd6;
+  --px-shadow-pop: 0 8px 24px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.06);
+  --px-shadow-dialog: 0 24px 64px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.08);
+  --px-grid: rgba(0,0,0,0.32);
+  --px-pixel-grid: rgba(0,0,0,0.15);
+  --px-subpixel-grid: rgba(0,0,0,0.10);
+  --px-onion-prev: #e5484d;
+  --px-onion-next: #3e8ed0;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --px-bg: #ececee;
+    --px-surface: #f7f7f8;
+    --px-surface-raised: #ffffff;
+    --px-surface-hover: #e4e4e7;
+    --px-surface-selected: #d8d8dc;
+    --px-border: #d9d9dd;
+    --px-border-input: #85858d;
+    --px-text: #18181a;
+    --px-text-muted: #5a5a62;
+    --px-text-disabled: #a3a3aa;
+    --px-accent: #18181a;
+    --px-on-accent: #f7f7f8;
+    --px-focus: #18181a;
+    --px-danger: #c42f2a;
+    --px-warning: #8f5c00;
+    --px-success: #1b7346;
+    --px-canvas-backdrop: #dcdcdf;
+    --px-checker-a: #cfcfd3;
+    --px-checker-b: #e6e6e9;
+    --px-onion-prev: #d92626;
+    --px-onion-next: #1f5fd6;
+    --px-shadow-pop: 0 8px 24px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.06);
+    --px-shadow-dialog: 0 24px 64px rgba(0,0,0,.18), 0 0 0 1px rgba(0,0,0,.08);
+    --px-grid: rgba(0,0,0,0.32);
+    --px-pixel-grid: rgba(0,0,0,0.15);
+    --px-subpixel-grid: rgba(0,0,0,0.10);
+    --px-onion-prev: #e5484d;
+    --px-onion-next: #3e8ed0;
+    color-scheme: light;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --px-motion-fast: 0ms; --px-motion-base: 0ms; --px-motion-slow: 0ms; }
+}

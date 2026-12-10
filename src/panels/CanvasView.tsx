@@ -1,0 +1,1358 @@
+/**
+ * El lienzo (S04). Un único <canvas> del tamaño del viewport, a resolución de
+ * pantalla: damero, papel cebolla, sprite escalado con vecino más próximo,
+ * las tres rejillas y la vista previa del pincel. El sprite sale del motor sin
+ * copiar (memoria del wasm → putImageData). Los trazos se mandan al motor en
+ * lotes por frame de animación, no en cada evento del ratón.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { framePixels, readMeta, withAlpha, type Transform } from "../engine/engine";
+import { activeDoc, isSelectTool, refresh, say, setColor, useApp, zoomStep, type Doc, type SelectMode, type ToolId } from "../state/store";
+import { brushCanvas, loadBrush } from "../state/brushes";
+import { holdUsed } from "../state/tempTool";
+import { commitFloating, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
+import { pans, zoomAnchor } from "../state/view";
+import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
+
+/** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
+export const SUBGRID_MIN_CELL = 6;
+/** Formas: pintan con un grosor de uno. */
+const SHAPES: ToolId[] = ["line", "rectangle", "ellipse", "contour", "polygon"];
+const DRAW: ToolId[] = ["pencil", "eraser", ...SHAPES];
+/** Herramientas desde las que ⌘ + arrastrar mueve (las demás ya mueven o usan ⌘ para otra cosa). */
+const TEMP_MOVE: ToolId[] = [...DRAW, "bucket", "gradient", "pipette"];
+/** El cursor de escalar en diagonal, visto en espejo. */
+const mirrored = (cursor: string, flipped?: boolean) =>
+  !flipped ? cursor : cursor === "nesw-resize" ? "nwse-resize" : cursor === "nwse-resize" ? "nesw-resize" : cursor;
+const baseCursor = (t: ToolId) => (t === "hand" ? "grab" : t === "zoom" ? "zoom-in" : t === "move" ? "move" : "crosshair");
+
+function cssVars() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n: string) => cs.getPropertyValue(n).trim();
+  return {
+    backdrop: v("--color-canvas-backdrop"),
+    checkerA: v("--color-checker-a"),
+    checkerB: v("--color-checker-b"),
+    checkerDarkA: v("--px-checker-dark-a"),
+    checkerDarkB: v("--px-checker-dark-b"),
+    checkerLightA: v("--px-checker-light-a"),
+    checkerLightB: v("--px-checker-light-b"),
+    grid: v("--px-grid"),
+    pixel: v("--px-pixel-grid"),
+    sub: v("--px-subpixel-grid"),
+    border: v("--color-border"),
+    accent: v("--color-focus"),
+    onionPrev: v("--px-onion-prev"),
+    onionNext: v("--px-onion-next"),
+  };
+}
+
+type P = { x: number; y: number };
+
+/** Modo mosaico: en qué direcciones se repite el sprite. */
+const tiles = () => {
+  const { tiled } = useApp.getState();
+  return { x: tiled === "x" || tiled === "both", y: tiled === "y" || tiled === "both" };
+};
+/** Lo mismo, como lo pide el motor. */
+const tileOpts = () => {
+  const t = tiles();
+  return { tile_x: t.x, tile_y: t.y };
+};
+
+/** Gesto en curso de la selección. */
+type Drag =
+  /** `n`: lado de lo mínimo que se elige (un sub-píxel, un píxel o una celda). */
+  | { kind: "select"; start: P; cur: P; n: number; mode: SelectMode; sx: number; sy: number; moved: boolean }
+  /** Lazo: los puntos, en píxeles finos y aplanados. */
+  | { kind: "lasso"; pts: number[]; mode: SelectMode; sx: number; sy: number; moved: boolean }
+  /** Varita dentro de lo seleccionado: un clic elige otra vez; arrastrar, mueve. */
+  | { kind: "tap"; start: P; sx: number; sy: number; copy: boolean }
+  | { kind: "move"; start: P; t0: Transform }
+  | { kind: "scale"; index: number; t0: Transform }
+  | { kind: "rotate"; a0: number; t0: Transform }
+  | { kind: "pivot"; t0: Transform };
+
+/** Ajuste a la rejilla de lo que se arrastra: el lado de la celda y, al mover, la caja del dibujo. */
+type Snap = { cell: number; box?: P };
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function CanvasView({ doc }: { doc: Doc }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLCanvasElement>(null);
+  const sprite = useRef<HTMLCanvasElement>(document.createElement("canvas"));
+  /** Papel cebolla: un canvas por frame vecino, el más cercano primero. */
+  const prev = useRef<HTMLCanvasElement[]>([]);
+  const next = useRef<HTMLCanvasElement[]>([]);
+  const onionPrev = useApp((s) => s.onionPrev);
+  const onionNext = useApp((s) => s.onionNext);
+  const onionTint = useApp((s) => s.onionTint);
+  const onionSwap = useApp((s) => s.onionSwap);
+  const onionOpacity = useApp((s) => s.onionOpacity);
+  const size = useRef({ w: 0, h: 0 });
+  const lastZoom = useRef(doc.zoom);
+  const raf = useRef(0);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+
+  const grid = useApp((s) => s.grid);
+  const onion = useApp((s) => s.onion);
+  const tool = useApp((s) => s.tool);
+  const theme = useApp((s) => s.theme);
+  const checker = useApp((s) => s.checker);
+  const symmetry = useApp((s) => s.symmetry);
+  const tiled = useApp((s) => s.tiled);
+  const unitPref = useApp((s) => s.unit);
+  const brushSize = useApp((s) => s.brushSize);
+  const brushImage = useApp((s) => s.brushImage);
+
+  const sub = doc.meta.subdivision;
+  const unit = sub === 1 ? "pixel" : unitPref;
+
+  /* Interacción */
+  const hover = useRef<P | null>(null);
+  const stroke = useRef<null | { pending: number[]; start: P; end: P; tool: ToolId; shape: boolean; snap?: Snap }>(null);
+  /**
+   * Polígono a medias: sus esquinas y el puntero, en píxeles finos. Vive aquí:
+   * el motor solo lo conoce mientras se pinta la vista previa y al cerrarlo.
+   */
+  const poly = useRef<null | { pts: P[]; at: P | null; which: "fg" | "bg"; doc: string; frame: number; layer: number; rev: number; down: P | null }>(null);
+  const panning = useRef<null | { sx: number; sy: number; px: number; py: number }>(null);
+  const lastPoint = useRef<P | null>(null);
+  const spaceDown = useRef(false);
+  const wheelAcc = useRef(0);
+  /* Selección */
+  const drag = useRef<Drag | null>(null);
+  const pendingT = useRef<Transform | null>(null);
+  /** Última transformación aplicada en el motor durante un gesto (meta aún no releído). */
+  const liveT = useRef<Transform | null>(null);
+  const ants = useRef<{ key: string; segs: number[]; rect: number[]; mask: Uint8Array }>({ key: "", segs: [], rect: [], mask: new Uint8Array() });
+  const antsPhase = useRef(0);
+
+  /** Coordenada horizontal dentro del lienzo: con la vista en espejo, desde la derecha. */
+  const localX = (clientX: number, r: DOMRect) => (docRef.current.flipped ? r.right - clientX : clientX - r.left);
+
+  const pan = useCallback((): P => {
+    const d = docRef.current;
+    let p = pans.get(d.id);
+    const pw = d.meta.width / d.meta.subdivision;
+    const ph = d.meta.height / d.meta.subdivision;
+    if (!p) {
+      p = { x: Math.round((size.current.w - pw * d.zoom) / 2), y: Math.round((size.current.h - ph * d.zoom) / 2) };
+      // Sin tamaño aún (antes del primer ResizeObserver) no se fija el centrado.
+      if (size.current.w > 0) pans.set(d.id, p);
+    }
+    return p;
+  }, []);
+
+  /** La selección del motor, releída solo cuando el documento cambia. */
+  const readSelection = (d: Doc) => {
+    const key = `${d.id}:${d.engine.revision()}`;
+    if (ants.current.key !== key) {
+      const r = [...d.engine.selection_rect()];
+      const mask = d.engine.selection_mask();
+      ants.current = { key, rect: r, mask, segs: r.length ? outline({ x: r[0], y: r[1], w: r[2], h: r[3] }, mask) : [] };
+    }
+    return ants.current;
+  };
+
+  /** ¿Está ese punto (en píxeles finos) dentro de lo seleccionado? */
+  const isSelected = (d: Doc, q: P) => {
+    const { rect: [x, y, w, h], mask } = readSelection(d);
+    const lx = Math.floor(q.x) - x;
+    const ly = Math.floor(q.y) - y;
+    return w > 0 && lx >= 0 && ly >= 0 && lx < w && ly < h && mask[ly * w + lx] > 0;
+  };
+
+  /* ───────────── Píxeles del motor → canvas del sprite ───────────── */
+
+  const blit = (cv: HTMLCanvasElement, frame: number, onion = false) => {
+    const d = docRef.current;
+    const { width: w, height: h } = d.meta;
+    if (cv.width !== w || cv.height !== h) {
+      cv.width = w;
+      cv.height = h;
+    }
+    const px = framePixels(d.engine, frame, onion);
+    cv.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
+  };
+
+  const updateSprite = useCallback((withOnion: boolean) => {
+    const d = docRef.current;
+    const n = d.meta.frames.length;
+    if (withOnion && n > 1) {
+      // Sin dar la vuelta: antes del primer frame no hay nada.
+      // Con tinte, rojo los anteriores y azul los siguientes (se tiñe aquí, una vez).
+      const st = useApp.getState();
+      const c = cssVars();
+      const sheets = (list: HTMLCanvasElement[], count: number, dir: -1 | 1, tint: string) => {
+        list.length = 0;
+        for (let k = 1; k <= count; k++) {
+          const f = d.frame + dir * k;
+          if (f < 0 || f >= n) break;
+          const cv = document.createElement("canvas");
+          blit(cv, f, true);
+          if (st.onionTint) {
+            const tc = cv.getContext("2d")!;
+            tc.globalCompositeOperation = "source-atop";
+            tc.globalAlpha = 0.85;
+            tc.fillStyle = tint;
+            tc.fillRect(0, 0, cv.width, cv.height);
+          }
+          list.push(cv);
+        }
+      };
+      sheets(prev.current, st.onionPrev, -1, st.onionSwap ? c.onionNext : c.onionPrev);
+      sheets(next.current, st.onionNext, 1, st.onionSwap ? c.onionPrev : c.onionNext);
+    }
+    blit(sprite.current, d.frame);
+  }, []);
+
+  /* ───────────── Dibujo del viewport ───────────── */
+
+  const draw = useCallback(() => {
+    const cv = view.current;
+    if (!cv) return;
+    const d = docRef.current;
+    const st = useApp.getState();
+    const dpr = window.devicePixelRatio || 1;
+    const { w, h } = size.current;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+    }
+    const ctx = cv.getContext("2d")!;
+    const c = cssVars();
+    const m = d.meta;
+    const sub = m.subdivision;
+    const pw = m.width / sub;
+    const ph = m.height / sub;
+    const z = d.zoom;
+
+    // Zoom alrededor del cursor (o del centro): el punto bajo él no se mueve.
+    if (lastZoom.current !== z) {
+      const p = pan();
+      const a = zoomAnchor.current ?? { x: w / 2, y: h / 2 };
+      const k = z / lastZoom.current;
+      pans.set(d.id, { x: Math.round(a.x - (a.x - p.x) * k), y: Math.round(a.y - (a.y - p.y) * k) });
+      zoomAnchor.current = null;
+      lastZoom.current = z;
+    }
+    const p = pan();
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = c.backdrop;
+    ctx.fillRect(0, 0, cv.width, cv.height);
+
+    const x0 = Math.round(p.x * dpr);
+    const y0 = Math.round(p.y * dpr);
+    const W = Math.round(pw * z * dpr);
+    const H = Math.round(ph * z * dpr);
+    const cell = W / pw; // px de dispositivo por píxel
+    const subCellCss = z / sub;
+    const subVisible = sub > 1 && st.grid.sub && subCellCss >= SUBGRID_MIN_CELL;
+
+    // Modo mosaico: una copia a cada lado, en las direcciones elegidas.
+    const tl = tiles();
+    const around = [tl.x ? [-1, 0, 1] : [0], tl.y ? [-1, 0, 1] : [0]];
+    const ox = x0 + around[0][0] * W;
+    const oy = y0 + around[1][0] * H;
+    const OW = W * around[0].length;
+    const OH = H * around[1].length;
+    const copies = around[1].flatMap((j) => around[0].map((i) => [x0 + i * W, y0 + j * H] as const));
+
+    // Damero alineado con el sprite: tamaño y colores de Ajustes.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ox, oy, OW, OH);
+    ctx.clip();
+    const ck = st.checker;
+    const [ca, cb] =
+      ck.colors === "dark" ? [c.checkerDarkA, c.checkerDarkB]
+      : ck.colors === "light" ? [c.checkerLightA, c.checkerLightB]
+      : ck.colors === "custom" ? [ck.a, ck.b]
+      : [c.checkerA, c.checkerB];
+    const tile = document.createElement("canvas");
+    const t = Math.max(1, Math.round(ck.size === "pixel" ? cell : { small: 4, medium: 8, large: 16 }[ck.size] * dpr));
+    tile.width = tile.height = t * 2;
+    const tc = tile.getContext("2d")!;
+    tc.fillStyle = ca;
+    tc.fillRect(0, 0, t * 2, t * 2);
+    tc.fillStyle = cb;
+    tc.fillRect(t, 0, t, t);
+    tc.fillRect(0, t, t, t);
+    const pat = ctx.createPattern(tile, "repeat")!;
+    pat.setTransform(new DOMMatrix().translateSelf(x0, y0));
+    ctx.fillStyle = pat;
+    ctx.fillRect(ox, oy, OW, OH);
+    if (subVisible) {
+      // Con la subcuadrícula, el damero se suaviza para no competir con ella.
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = ca;
+      ctx.fillRect(ox, oy, OW, OH);
+      ctx.globalAlpha = 1;
+    }
+    ctx.imageSmoothingEnabled = false;
+    if (st.onion && m.frames.length > 1 && !st.playing) {
+      // Los más lejanos, más tenues.
+      const base = st.onionOpacity / 100;
+      for (const list of [prev.current, next.current]) {
+        for (let k = list.length - 1; k >= 0; k--) {
+          ctx.globalAlpha = base * (1 - k / (list.length + 1));
+          for (const [x, y] of copies) ctx.drawImage(list[k], x, y, W, H);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (const [x, y] of copies) ctx.drawImage(sprite.current, x, y, W, H);
+    if (copies.length > 1) {
+      // Las copias, algo apagadas: el sprite es el del centro.
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = c.backdrop;
+      ctx.beginPath();
+      ctx.rect(ox, oy, OW, OH);
+      ctx.rect(x0, y0, W, H);
+      ctx.fill("evenodd");
+    }
+    ctx.restore();
+
+    // Rejillas: solo las líneas visibles.
+    ctx.lineWidth = 1;
+    const vis = (count: number, step: number, origin: number, extent: number) => {
+      const from = Math.max(1, Math.floor(-origin / step));
+      const to = Math.min(count - 1, Math.ceil((extent - origin) / step));
+      return [from, to] as const;
+    };
+    const lines = (cols: number, rows: number, step: number, skip: (i: number) => boolean) => {
+      ctx.beginPath();
+      const [fx, tx] = vis(cols, step, x0, cv.width);
+      for (let i = fx; i <= tx; i++) {
+        if (skip(i)) continue;
+        const x = Math.round(x0 + i * step) + 0.5;
+        ctx.moveTo(x, Math.max(0, y0));
+        ctx.lineTo(x, Math.min(cv.height, y0 + H));
+      }
+      const [fy, ty] = vis(rows, step, y0, cv.height);
+      for (let i = fy; i <= ty; i++) {
+        if (skip(i)) continue;
+        const y = Math.round(y0 + i * step) + 0.5;
+        ctx.moveTo(Math.max(0, x0), y);
+        ctx.lineTo(Math.min(cv.width, x0 + W), y);
+      }
+      ctx.stroke();
+    };
+    if (subVisible) {
+      ctx.strokeStyle = c.sub;
+      ctx.setLineDash([2 * dpr, 2 * dpr]);
+      lines(m.width, m.height, cell / sub, (i) => i % sub === 0);
+      ctx.setLineDash([]);
+    }
+    if (st.grid.pixel && z >= 4) {
+      ctx.strokeStyle = c.pixel;
+      lines(pw, ph, cell, (i) => st.grid.show && i % st.grid.size === 0);
+    }
+    if (st.grid.show && st.grid.size > 0) {
+      ctx.strokeStyle = c.grid;
+      lines(pw, ph, cell, (i) => i % st.grid.size !== 0);
+    }
+    ctx.strokeStyle = c.border;
+    ctx.strokeRect(x0 - 0.5, y0 - 0.5, W + 1, H + 1);
+
+    /* Selección: hormigas, rectángulo en curso, caja de transformación. */
+    const F = cell / sub; // px de dispositivo por píxel fino
+    const dx = (x: number) => Math.round(x0 + x * F) + 0.5;
+    const dy = (y: number) => Math.round(y0 + y * F) + 0.5;
+    readSelection(d);
+    const dashed = (path: () => void) => {
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      path();
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      ctx.strokeStyle = "#000";
+      ctx.setLineDash([4 * dpr, 4 * dpr]);
+      ctx.lineDashOffset = -antsPhase.current * dpr;
+      ctx.stroke();
+      ctx.restore();
+    };
+    const segs = ants.current.segs;
+    if (segs.length) {
+      dashed(() => {
+        for (let i = 0; i < segs.length; i += 4) {
+          ctx.moveTo(dx(segs[i]), dy(segs[i + 1]));
+          ctx.lineTo(dx(segs[i + 2]), dy(segs[i + 3]));
+        }
+      });
+    }
+    const dg = drag.current;
+    if (dg?.kind === "select" && dg.moved) {
+      const n = dg.n;
+      const rx0 = Math.min(dg.start.x, dg.cur.x);
+      const ry0 = Math.min(dg.start.y, dg.cur.y);
+      const rx1 = Math.max(dg.start.x, dg.cur.x) + n;
+      const ry1 = Math.max(dg.start.y, dg.cur.y) + n;
+      dashed(() => ctx.rect(dx(rx0), dy(ry0), Math.round((rx1 - rx0) * F), Math.round((ry1 - ry0) * F)));
+    }
+    if (dg?.kind === "lasso" && dg.moved) {
+      const h = step(d) / 2;
+      dashed(() => {
+        for (let i = 0; i < dg.pts.length; i += 2) ctx.lineTo(dx(dg.pts[i] + h), dy(dg.pts[i + 1] + h));
+        ctx.closePath();
+      });
+    }
+    // Degradado: la línea del primer color al último.
+    const gs = stroke.current;
+    if (gs?.tool === "gradient") {
+      const n = step(d);
+      const at = (q: P) => [dx((Math.floor(q.x / n) + 0.5) * n), dy((Math.floor(q.y / n) + 0.5) * n)] as const;
+      const a = at(gs.start);
+      const b = at(gs.end);
+      ctx.save();
+      for (const [color, w] of [["#000", 3], ["#fff", 1]] as const) {
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = w * dpr;
+        ctx.beginPath();
+        ctx.moveTo(...a);
+        ctx.lineTo(...b);
+        ctx.stroke();
+        for (const [x, y] of [a, b]) {
+          ctx.beginPath();
+          ctx.arc(x, y, (w === 3 ? 4 : 3) * dpr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    // Polígono: por dónde se cierra.
+    const pl = poly.current;
+    if (pl && pl.pts.length > 1) {
+      const n = step(d);
+      const s = Math.max(Math.round(7 * dpr), Math.round(n * F) + 2 * Math.round(dpr));
+      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n * F;
+      const [x, y] = [Math.round(x0 + mid(pl.pts[0].x) - s / 2) + 0.5, Math.round(y0 + mid(pl.pts[0].y) - s / 2) + 0.5];
+      ctx.save();
+      for (const [color, w] of [["#000", 3], ["#fff", 1]] as const) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w * dpr;
+        ctx.strokeRect(x, y, s, s);
+      }
+      ctx.restore();
+    }
+    // El lazo y la varita no enseñan manijas hasta mover: taparían lo que se va a elegir.
+    const moving = !!(m.floating || liveT.current);
+    const selTool = st.tool === "marquee" || st.tool === "move" || (isSelectTool(st.tool) && moving);
+    const box = liveT.current ?? m.floating ?? (m.selection ? boxOf(m.selection) : null);
+    if (selTool && box && dg?.kind !== "select" && dg?.kind !== "lasso") {
+      const cs = corners(box);
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = c.accent;
+      if (m.floating || liveT.current) {
+        ctx.beginPath();
+        cs.forEach((p, i) => (i ? ctx.lineTo(x0 + p.x * F, y0 + p.y * F) : ctx.moveTo(x0 + p.x * F, y0 + p.y * F)));
+        ctx.closePath();
+        ctx.stroke();
+      }
+      const hs = Math.round(7 * dpr);
+      ctx.fillStyle = "#fff";
+      for (const p of handlePoints(box)) {
+        const hx = Math.round(x0 + p.x * F - hs / 2) + 0.5;
+        const hy = Math.round(y0 + p.y * F - hs / 2) + 0.5;
+        ctx.fillRect(hx, hy, hs, hs);
+        ctx.strokeRect(hx, hy, hs, hs);
+      }
+      if (m.floating || liveT.current) {
+        // Pivote del giro.
+        const px = x0 + box.px * F;
+        const py = y0 + box.py * F;
+        ctx.beginPath();
+        ctx.arc(px, py, 4 * dpr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(px - 2 * dpr, py);
+        ctx.lineTo(px + 2 * dpr, py);
+        ctx.moveTo(px, py - 2 * dpr);
+        ctx.lineTo(px, py + 2 * dpr);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Ejes de simetría: línea discontinua sobre el sprite y una marca fuera de
+    // cada borde, que se arrastra para mover el eje.
+    if (DRAW.includes(st.tool) && (st.symmetry.h || st.symmetry.v)) {
+      const a = axes();
+      ctx.save();
+      ctx.lineWidth = Math.max(1, Math.round(dpr));
+      const mark = (x: number, y: number, dir: "down" | "up" | "right" | "left") => {
+        const s = 6 * dpr;
+        ctx.beginPath();
+        if (dir === "down") { ctx.moveTo(x - s, y - s * 1.6); ctx.lineTo(x + s, y - s * 1.6); ctx.lineTo(x, y); }
+        if (dir === "up") { ctx.moveTo(x - s, y + s * 1.6); ctx.lineTo(x + s, y + s * 1.6); ctx.lineTo(x, y); }
+        if (dir === "right") { ctx.moveTo(x - s * 1.6, y - s); ctx.lineTo(x - s * 1.6, y + s); ctx.lineTo(x, y); }
+        if (dir === "left") { ctx.moveTo(x + s * 1.6, y - s); ctx.lineTo(x + s * 1.6, y + s); ctx.lineTo(x, y); }
+        ctx.closePath();
+        ctx.fill();
+      };
+      ctx.fillStyle = c.accent;
+      ctx.strokeStyle = c.accent;
+      ctx.setLineDash([6 * dpr, 4 * dpr]);
+      if (a.x !== null) {
+        const x = Math.round(x0 + (a.x / 2) * cell) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y0);
+        ctx.lineTo(x, y0 + H);
+        ctx.stroke();
+        mark(x, y0 - 2 * dpr, "down");
+        mark(x, y0 + H + 2 * dpr, "up");
+      }
+      if (a.y !== null) {
+        const y = Math.round(y0 + (a.y / 2) * cell) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x0, y);
+        ctx.lineTo(x0 + W, y);
+        ctx.stroke();
+        mark(x0 - 2 * dpr, y, "right");
+        mark(x0 + W + 2 * dpr, y, "left");
+      }
+      ctx.restore();
+    }
+
+    // Vista previa del pincel: contorno negro + blanco, visible sobre cualquier color.
+    const hv = hover.current;
+    const t2 = st.tool;
+    if (hv && !panning.current && !spaceDown.current && t2 !== "hand" && t2 !== "zoom" && t2 !== "move" && t2 !== "marquee" && t2 !== "lasso") {
+      const u = sub === 1 ? "pixel" : st.unit;
+      const n = DRAW.includes(t2) && u === "pixel" ? sub : (t2 === "bucket" || t2 === "wand" || t2 === "gradient") && u === "pixel" ? sub : 1;
+      const bs = DRAW.includes(t2) && !SHAPES.includes(t2) ? st.brushSize : 1;
+      // Pincel con dibujo: mide lo que el dibujo (en píxeles finos), y se ve donde caería.
+      const drawn = t2 === "pencil" || t2 === "eraser" ? st.brushImage : null;
+      const side = (v: number) => (drawn ? Math.max(1, Math.floor((v * sub) / drawn.sub)) : bs * n);
+      const [bw, bh] = [side(drawn?.w ?? 0), side(drawn?.h ?? 0)];
+      const at = (v: number, len: number) => (Math.floor(v / n) - Math.floor((Math.ceil(len / n) - 1) / 2)) * n;
+      const f = cell / sub; // px de dispositivo por sub-píxel
+      const rx = Math.round(x0 + at(hv.x, bw) * f);
+      const ry = Math.round(y0 + at(hv.y, bh) * f);
+      const rw = Math.round(bw * f);
+      const rh = Math.round(bh * f);
+      if (drawn && t2 === "pencil" && !st.brushPattern && !stroke.current) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(brushCanvas(drawn), rx, ry, rw, rh);
+      }
+      ctx.strokeStyle = "#000";
+      ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+      if (rw > 3 && rh > 3) {
+        ctx.strokeStyle = "#fff";
+        ctx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
+      }
+    }
+  }, [pan]);
+
+  const schedule = useCallback(() => {
+    if (raf.current) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = 0;
+      const s = stroke.current;
+      if (s && s.pending.length) {
+        docRef.current.engine.stroke_move(new Int32Array(s.pending));
+        s.pending = [];
+        updateSprite(false);
+      }
+      if (poly.current) paintPoly(false);
+      const t = pendingT.current;
+      if (t) {
+        pendingT.current = null;
+        setFloating(docRef.current, t);
+        liveT.current = t;
+        updateSprite(false);
+      }
+      draw();
+    });
+  }, [draw, updateSprite]);
+
+  /* Tamaño del viewport */
+  useLayoutEffect(() => {
+    const el = wrap.current!;
+    const ro = new ResizeObserver(() => {
+      const r = el.getBoundingClientRect();
+      size.current = { w: r.width, h: r.height };
+      schedule();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [schedule]);
+
+  /* El documento cambió (comando, frame, capa visible…): se recompone. */
+  useEffect(() => {
+    if (!drag.current) liveT.current = null;
+    if (stroke.current) return;
+    updateSprite(onion);
+    schedule();
+  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, updateSprite, schedule]);
+
+  /* El polígono a medias se deja si cambia lo que había debajo. */
+  useEffect(() => {
+    const p = poly.current;
+    if (p && (tool !== "polygon" || p.doc !== doc.id || p.frame !== doc.frame || p.layer !== doc.layer || p.rev !== doc.meta.revision)) cancelPoly();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool, doc.id, doc.frame, doc.layer, doc.meta.revision]);
+
+  /* Polígono a medias: ↩ lo cierra, Esc lo deja y ⌫ o ⌘Z quitan la última esquina. Antes que los atajos de la app. */
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const p = poly.current;
+      if (!p || (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[role=dialog],[role=menu]"))) return;
+      if (e.key === "Enter") finishPoly();
+      else if (e.key === "Escape") cancelPoly();
+      else if (e.key === "Backspace" || ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z")) {
+        p.pts.pop();
+        if (p.pts.length) schedule();
+        else cancelPoly();
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* Hormigas: el contorno de la selección avanza (quieto con «reducir movimiento»). */
+  const hasSel = !!(doc.meta.selection || doc.meta.floating);
+  useEffect(() => {
+    if (!hasSel || reducedMotion()) return;
+    const id = setInterval(() => {
+      antsPhase.current = (antsPhase.current + 1) % 8;
+      schedule();
+    }, 110);
+    return () => clearInterval(id);
+  }, [hasSel, schedule]);
+
+  useEffect(() => {
+    schedule();
+  }, [grid, tool, theme, checker, symmetry, tiled, doc.zoom, unit, brushSize, brushImage, schedule]);
+
+  /* Al cambiar de documento, el zoom de referencia es el suyo, y el foco va al lienzo si no estaba en otro sitio. */
+  useLayoutEffect(() => {
+    lastZoom.current = doc.zoom;
+    if (document.activeElement === document.body) view.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id]);
+
+  /* Vista en espejo: se da la vuelta sobre el propio sprite, que no cambia de sitio. */
+  const flippedFor = useRef({ id: doc.id, flipped: !!doc.flipped });
+  useLayoutEffect(() => {
+    const was = flippedFor.current;
+    flippedFor.current = { id: doc.id, flipped: !!doc.flipped };
+    if (was.id !== doc.id || was.flipped === !!doc.flipped) return;
+    const p = pan();
+    pans.set(doc.id, { x: size.current.w - p.x - (doc.meta.width / doc.meta.subdivision) * doc.zoom, y: p.y });
+    draw(); // ya, para que no se vea un instante fuera de su sitio
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id, doc.flipped]);
+
+  /* Espacio: mano temporal. ⌘: mover temporal (el cursor lo anuncia). */
+  useEffect(() => {
+    const meta = (e: KeyboardEvent) => {
+      if (e.key !== "Meta" || !view.current || !hover.current || spaceDown.current || stroke.current || drag.current) return;
+      const t = useApp.getState().tool;
+      if (TEMP_MOVE.includes(t)) view.current.style.cursor = e.type === "keydown" ? "move" : baseCursor(t);
+    };
+    window.addEventListener("keydown", meta);
+    window.addEventListener("keyup", meta);
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || (e.target as HTMLElement).closest("input,textarea,button,[role=tab],[role=gridcell]")) return;
+      if (e.ctrlKey || e.metaKey) return;
+      spaceDown.current = true;
+      if (view.current) view.current.style.cursor = "grab";
+      e.preventDefault();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      spaceDown.current = false;
+      if (view.current) view.current.style.cursor = "";
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", meta);
+      window.removeEventListener("keyup", meta);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
+  /* Rueda y trackpad: desplazar; pellizco, ⌘ o ⌃ (o la preferencia) hacen zoom. */
+  useEffect(() => {
+    const el = view.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const zooming = e.ctrlKey || e.metaKey || (useApp.getState().wheelZooms && !e.shiftKey);
+      if (zooming) {
+        wheelAcc.current += e.deltaY * (e.ctrlKey && !e.metaKey ? 4 : 1);
+        if (Math.abs(wheelAcc.current) >= 60) {
+          zoomAnchor.current = { x: localX(e.clientX, r), y: e.clientY - r.top };
+          zoomStep(wheelAcc.current < 0 ? 1 : -1);
+          wheelAcc.current = 0;
+        }
+        return;
+      }
+      const p = pan();
+      pans.set(docRef.current.id, { x: p.x - (docRef.current.flipped ? -e.deltaX : e.deltaX), y: p.y - e.deltaY });
+      schedule();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [pan, schedule]);
+
+  /* ───────────── Puntero ───────────── */
+
+  const toFine = (e: React.PointerEvent): P & { sx: number; sy: number } => {
+    const r = view.current!.getBoundingClientRect();
+    const sx = localX(e.clientX, r);
+    const sy = e.clientY - r.top;
+    const d = docRef.current;
+    const p = pan();
+    const f = d.zoom / d.meta.subdivision;
+    return { x: Math.floor((sx - p.x) / f), y: Math.floor((sy - p.y) / f), sx, sy };
+  };
+
+  /** Punto en píxeles finos con decimales, y píxeles de pantalla por píxel fino. */
+  const toFineF = (e: { clientX: number; clientY: number }) => {
+    const r = view.current!.getBoundingClientRect();
+    const d = docRef.current;
+    const p = pan();
+    const f = d.zoom / d.meta.subdivision;
+    return { x: (localX(e.clientX, r) - p.x) / f, y: (e.clientY - r.top - p.y) / f, f };
+  };
+
+  const selectionBox = (d: Doc) => liveT.current ?? d.meta.floating ?? (d.meta.selection ? boxOf(d.meta.selection) : null);
+
+  /** Qué parte de la selección hay bajo el puntero, según la herramienta. */
+  const hitAt = (d: Doc, box: Transform, q: P, f: number, t: ToolId): Hit => {
+    const hit = hitTest(box, q, f, !!d.meta.floating);
+    if (d.meta.floating) return hit;
+    if (t === "lasso" || t === "wand") return useApp.getState().selectMode === "replace" && isSelected(d, q) ? { kind: "inside" } : { kind: "outside" };
+    return hit.kind === "inside" && t !== "move" && !isSelected(d, q) ? { kind: "outside" } : hit;
+  };
+
+  /** Varita: elige por el color que hay en `q`. Fuera del lienzo, deselecciona. */
+  const pickColor = (q: P, mode: SelectMode) => {
+    const d = docRef.current;
+    const w = useApp.getState().wand;
+    const p = { x: Math.floor(q.x), y: Math.floor(q.y) };
+    if (within(p)) {
+      d.engine.select_color(d.layer, d.frame, p.x, p.y, JSON.stringify({
+        contiguous: w.contiguous,
+        tolerance: w.tolerance,
+        diagonal: w.diagonal,
+        all_layers: w.allLayers,
+        stop_at_grid: w.stopAtGrid,
+        cell: useApp.getState().grid.size,
+        ...tileOpts(),
+      }), mode);
+    } else if (mode === "replace") {
+      d.engine.deselect();
+    }
+    refresh(d.id);
+    schedule();
+  };
+
+  /** Elegir un área (rectángulo, lazo o varita), o mover / escalar / girar lo seleccionado. */
+  const beginSelection = (e: React.PointerEvent<HTMLCanvasElement>, t: ToolId, copy: boolean) => {
+    const d = docRef.current;
+    const st = useApp.getState();
+    const ff = toFineF(e);
+    const modeKeys = e.shiftKey || e.altKey;
+    const mode: SelectMode = e.shiftKey && e.altKey ? "intersect" : e.shiftKey ? "add" : e.altKey ? "subtract" : st.selectMode;
+    const box = selectionBox(d);
+    const hit = box ? hitAt(d, box, ff, ff.f, t) : null;
+    // Manijas, giro y pivote mandan aunque haya ⇧ o ⌥ (que luego restringen el gesto);
+    // dentro o fuera, ⇧ / ⌥ con el marco son modos de selección.
+    const onFrame = hit?.kind === "handle" || hit?.kind === "rotate" || hit?.kind === "pivot";
+    if (box && hit && (onFrame || !(isSelectTool(t) && modeKeys))) {
+      if (t === "wand" && hit.kind === "inside" && !d.meta.floating) {
+        drag.current = { kind: "tap", start: ff, sx: e.clientX, sy: e.clientY, copy };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (hit.kind !== "outside" || t === "move") {
+        if (!d.meta.floating && !liftSelection(d, copy)) {
+          refresh(d.id);
+          return;
+        }
+        const t0 = readMeta(d.engine).floating;
+        if (!t0) return;
+        liveT.current = t0;
+        drag.current =
+          hit.kind === "handle" ? { kind: "scale", index: hit.index, t0 }
+          : hit.kind === "rotate" ? { kind: "rotate", a0: angleOf(t0, ff), t0 }
+          : hit.kind === "pivot" ? { kind: "pivot", t0 }
+          : { kind: "move", start: ff, t0 };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        updateSprite(false);
+        schedule();
+        return;
+      }
+      if (d.meta.floating) commitFloating(d);
+    }
+    if (!isSelectTool(t)) return;
+    if (t === "wand") {
+      pickColor(ff, mode);
+      return;
+    }
+    const n = t === "marquee" ? cellOf(d) || step(d) : step(d);
+    const start = snapped(ff, n);
+    drag.current = t === "lasso"
+      ? { kind: "lasso", pts: [start.x, start.y], mode, sx: e.clientX, sy: e.clientY, moved: false }
+      : { kind: "select", start, cur: start, n, mode, sx: e.clientX, sy: e.clientY, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    schedule();
+  };
+
+  /** Lado de la celda en píxeles finos, si hay que ajustarse a ella; si no, 0. */
+  const cellOf = (d: Doc) => {
+    const g = useApp.getState().grid;
+    return g.snap ? g.size * d.meta.subdivision : 0;
+  };
+
+  /** Un punto, a la esquina de celda más cercana, sin salir del lienzo (salvo a una copia del mosaico). */
+  const toCorner = (q: P, cell: number): P => {
+    const { width, height } = docRef.current.meta;
+    const t = tiles();
+    const near = (v: number, max: number, free: boolean) => {
+      const to = Math.round(v / cell) * cell;
+      return free ? to : Math.max(0, Math.min(max - 1, to));
+    };
+    return { x: near(q.x, width, t.x), y: near(q.y, height, t.y) };
+  };
+
+  /**
+   * Hasta dónde llega el gesto con el ajuste puesto. Los rectángulos y elipses
+   * cubren celdas enteras (por eso también se mueve su principio), las líneas
+   * van de esquina a esquina y lo que se mueve se apoya en la rejilla.
+   */
+  const snapTo = (s: NonNullable<typeof stroke.current>, q: P, square: boolean): P => {
+    const { cell, box } = s.snap!;
+    if (s.tool === "move") {
+      const lean = (at: number, d: number) => (d === 0 ? 0 : Math.round((at + d) / cell) * cell - at);
+      return box ? { x: s.start.x + lean(box.x, q.x - s.start.x), y: s.start.y + lean(box.y, q.y - s.start.y) } : q;
+    }
+    if (s.tool === "line" || s.tool === "gradient") return toCorner(q, cell);
+    const a = s.start;
+    const c = square
+      ? { x: a.x + Math.round((q.x - a.x) / cell) * cell, y: a.y + Math.round((q.y - a.y) / cell) * cell }
+      : snapped(q, cell);
+    const back = { x: c.x < a.x, y: c.y < a.y };
+    const far = cell - 1;
+    docRef.current.engine.stroke_anchor(a.x + (back.x ? far : 0), a.y + (back.y ? far : 0));
+    return { x: c.x + (back.x ? 0 : far), y: c.y + (back.y ? 0 : far) };
+  };
+
+  /** Al píxel (o sub-píxel) en el que cae. */
+  const snapped = (q: P, n: number = step(docRef.current)): P => {
+    return { x: Math.floor(q.x / n) * n, y: Math.floor(q.y / n) * n };
+  };
+
+  const moveSelection = (e: React.PointerEvent<HTMLCanvasElement>, dg: Drag) => {
+    const d = docRef.current;
+    const ff = toFineF(e);
+    const n = step(d);
+    if (dg.kind === "select") {
+      dg.cur = snapped(ff, dg.n);
+      if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 3) dg.moved = true;
+      return;
+    }
+    if (dg.kind === "lasso") {
+      const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      for (const ce of evs.length ? evs : [e]) {
+        const q = snapped(toFineF(ce));
+        if (q.x !== dg.pts[dg.pts.length - 2] || q.y !== dg.pts[dg.pts.length - 1]) dg.pts.push(q.x, q.y);
+      }
+      if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) > 3) dg.moved = true;
+      return;
+    }
+    if (dg.kind === "tap") {
+      if (Math.hypot(e.clientX - dg.sx, e.clientY - dg.sy) <= 3) return;
+      const lifted = liftSelection(d, dg.copy);
+      const t0 = lifted ? readMeta(d.engine).floating : null;
+      drag.current = t0 ? { kind: "move", start: dg.start, t0 } : null;
+      if (t0) {
+        liveT.current = t0;
+        moveSelection(e, drag.current!);
+      } else {
+        refresh(d.id);
+      }
+      return;
+    }
+    const t0 = dg.t0;
+    if (dg.kind === "move") {
+      const cell = cellOf(d);
+      // Con el ajuste, el borde cae en la rejilla; si no, se mueve a pasos enteros.
+      const by = (at: number, v: number) => (cell && Math.abs(v) >= 1 ? Math.round((at + v) / cell) * cell - at : Math.round(v / n) * n);
+      let mx = by(t0.x, ff.x - dg.start.x);
+      let my = by(t0.y, ff.y - dg.start.y);
+      if (e.shiftKey) {
+        if (Math.abs(mx) >= Math.abs(my)) my = 0;
+        else mx = 0;
+      }
+      pendingT.current = { ...t0, x: t0.x + mx, y: t0.y + my, px: t0.px + mx, py: t0.py + my };
+    } else if (dg.kind === "scale") {
+      pendingT.current = scaleTo(t0, dg.index, ff, (t0.angle === 0 && cellOf(d)) || n, e.shiftKey);
+    } else if (dg.kind === "rotate") {
+      let a = t0.angle + angleOf(t0, ff) - dg.a0;
+      if (e.shiftKey) a = Math.round(a / 15) * 15;
+      pendingT.current = { ...t0, angle: normAngle(a) };
+    } else {
+      const h = n / 2;
+      pendingT.current = { ...t0, px: Math.round(ff.x / h) * h, py: Math.round(ff.y / h) * h };
+    }
+  };
+
+  const endSelection = (dg: Drag) => {
+    const d = docRef.current;
+    if (dg.kind === "select") {
+      const n = dg.n;
+      if (dg.moved) {
+        const x = Math.min(dg.start.x, dg.cur.x);
+        const y = Math.min(dg.start.y, dg.cur.y);
+        d.engine.select_rect(x, y, Math.max(dg.start.x, dg.cur.x) + n - x, Math.max(dg.start.y, dg.cur.y) + n - y, dg.mode);
+      } else if (dg.mode === "replace") {
+        d.engine.select_rect(0, 0, 0, 0, "replace"); // un clic deselecciona
+      }
+    } else if (dg.kind === "lasso") {
+      if (dg.moved) d.engine.select_lasso(new Int32Array(dg.pts), step(d) === 1, dg.mode);
+      else if (dg.mode === "replace") d.engine.deselect(); // un clic deselecciona
+    } else if (dg.kind === "tap") {
+      pickColor(dg.start, "replace");
+    } else if (pendingT.current) {
+      setFloating(d, pendingT.current);
+      liveT.current = pendingT.current;
+      pendingT.current = null;
+    }
+    refresh(d.id);
+    schedule();
+  };
+
+  const inside = (q: P) => q.x >= 0 && q.y >= 0 && q.x < docRef.current.meta.width && q.y < docRef.current.meta.height;
+
+  /** Dentro del sprite o de una de sus copias del modo mosaico. */
+  const within = (q: P) => inside(toSprite(q)) && !beyond(q);
+  /** Más allá de la última copia, en una dirección en la que se repite. */
+  const beyond = (q: P) => {
+    const { width: w, height: h } = docRef.current.meta;
+    const t = tiles();
+    return (t.x && (q.x < -w || q.x >= 2 * w)) || (t.y && (q.y < -h || q.y >= 2 * h));
+  };
+  /** Un punto de una copia, en el sprite. */
+  const toSprite = (q: P): P => {
+    const { width: w, height: h } = docRef.current.meta;
+    const t = tiles();
+    return { x: t.x ? ((q.x % w) + w) % w : q.x, y: t.y ? ((q.y % h) + h) % h : q.y };
+  };
+
+  const constrain = (start: P, q: P, t: ToolId): P => {
+    const dx = q.x - start.x;
+    const dy = q.y - start.y;
+    if (t === "line" || t === "gradient") {
+      const a = Math.atan2(dy, dx);
+      const snap = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+      const len = Math.max(Math.abs(dx), Math.abs(dy));
+      return { x: start.x + Math.round(Math.cos(snap)) * len, y: start.y + Math.round(Math.sin(snap)) * len };
+    }
+    const s = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: start.x + Math.sign(dx || 1) * s, y: start.y + Math.sign(dy || 1) * s };
+  };
+
+  const settings = (t: ToolId, color: string, color2 = color) => {
+    const st = useApp.getState();
+    return JSON.stringify({
+      tool: t,
+      color: withAlpha(color),
+      size: SHAPES.includes(t) ? 1 : st.brushSize,
+      shape: st.brushShape,
+      angle: st.brushAngle,
+      unit: docRef.current.meta.subdivision === 1 ? "pixel" : st.unit,
+      pixel_perfect: st.pixelPerfect && !st.brushImage,
+      filled: t === "contour" || t === "polygon" ? st.closedFilled : st.filled,
+      opacity: st.toolOpacity,
+      ink: st.ink,
+      ...(t === "gradient"
+        ? { color2: st.gradient.toTransparent ? "#00000000" : withAlpha(color2), radial: st.gradient.radial, dither: st.gradient.dither }
+        : { ...mirrors(), ...tileOpts() }),
+    });
+  };
+
+  /** Ejes de simetría en medios píxeles (x2), o null si están apagados. */
+  const axes = () => {
+    const st = useApp.getState();
+    const m = docRef.current.meta;
+    const pw = m.width / m.subdivision;
+    const ph = m.height / m.subdivision;
+    const clamp = (v: number | null, max: number) => (v === null || v < 0 || v > max * 2 ? max : v);
+    return {
+      x: st.symmetry.h ? clamp(st.symmetry.x, pw) : null,
+      y: st.symmetry.v ? clamp(st.symmetry.y, ph) : null,
+    };
+  };
+  const mirrors = () => {
+    const a = axes();
+    const sub = docRef.current.meta.subdivision;
+    return { mirror_x: a.x === null ? null : a.x * sub, mirror_y: a.y === null ? null : a.y * sub };
+  };
+  /* ───────────── Polígono ───────────── */
+
+  /** Pinta el polígono; sin `keep`, solo para verlo: en el motor no queda nada. */
+  const paintPoly = (keep: boolean): boolean => {
+    const p = poly.current!;
+    const d = docRef.current;
+    const st = useApp.getState();
+    const pts = !keep && p.at ? [...p.pts, p.at] : p.pts;
+    try {
+      d.engine.stroke_begin(d.layer, d.frame, settings("polygon", p.which === "bg" ? st.bg : st.fg), pts[0].x, pts[0].y);
+      d.engine.stroke_path(new Int32Array(pts.flatMap((q) => [q.x, q.y])));
+      if (keep) d.engine.stroke_end();
+      else {
+        updateSprite(false);
+        d.engine.stroke_cancel();
+      }
+      return true;
+    } catch (err) {
+      poly.current = null;
+      say(String((err as Error).message ?? err));
+      return false;
+    }
+  };
+
+  const cancelPoly = () => {
+    poly.current = null;
+    updateSprite(false);
+    schedule();
+  };
+
+  const finishPoly = () => {
+    const p = poly.current;
+    if (!p) return;
+    if (p.pts.length < 2) return cancelPoly();
+    paintPoly(true);
+    poly.current = null;
+    refresh(docRef.current.id);
+    schedule();
+  };
+
+  /** El punto al que va la siguiente esquina. */
+  const polyPoint = (q: P, shift: boolean): P => {
+    const last = poly.current?.pts.at(-1);
+    const to = last && shift ? constrain(last, q, "line") : q;
+    const cell = cellOf(docRef.current);
+    return cell ? toCorner(to, cell) : { x: to.x, y: to.y };
+  };
+
+  const sameUnit = (a: P, b: P) => {
+    const n = step(docRef.current);
+    return Math.floor(a.x / n) === Math.floor(b.x / n) && Math.floor(a.y / n) === Math.floor(b.y / n);
+  };
+
+  const polyDown = (e: React.PointerEvent<HTMLCanvasElement>, q: P & { sx: number; sy: number }, which: "fg" | "bg") => {
+    let d = docRef.current;
+    const p = poly.current;
+    if (!p) {
+      if (d.meta.floating) commitFloating(d);
+      d = activeDoc() ?? d;
+      const at = polyPoint(q, false);
+      poly.current = { pts: [at], at: null, which, doc: d.id, frame: d.frame, layer: d.layer, rev: d.engine.revision(), down: null };
+      // Si en la capa no se puede pintar, se dice ya.
+      if (!paintPoly(false)) return;
+      say("Clic en cada esquina. Doble clic o ↩ lo cierra; Esc lo cancela");
+    } else {
+      // El clic derecho lo cierra, si no es con el que se empezó.
+      if (which === "bg" && p.which === "fg") return finishPoly();
+      const at = polyPoint(q, e.shiftKey);
+      // Sobre la primera esquina, o dos veces en la última: se cierra.
+      const n = step(d);
+      const f = d.zoom / d.meta.subdivision;
+      const o = pan();
+      const mid = (v: number) => (Math.floor(v / n) + 0.5) * n * f;
+      const near = (c: P) => sameUnit(c, at) || Math.hypot(o.x + mid(c.x) - q.sx, o.y + mid(c.y) - q.sy) <= 6;
+      if (near(p.pts[0]) || near(p.pts[p.pts.length - 1])) return finishPoly();
+      p.pts.push(at);
+    }
+    poly.current!.down = { x: e.clientX, y: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    schedule();
+  };
+
+  /** Soltar lejos de donde se pulsó: esa línea se arrastró, y acaba aquí. */
+  const polyUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const p = poly.current;
+    const from = p?.down;
+    if (!p || !from) return;
+    p.down = null;
+    if (Math.hypot(e.clientX - from.x, e.clientY - from.y) < 6) return;
+    const at = polyPoint(toFine(e), e.shiftKey);
+    if (sameUnit(at, p.pts[p.pts.length - 1])) return;
+    p.pts.push(at);
+    schedule();
+  };
+
+  /** Arrastrar un eje: las marcas están fuera del sprite, junto a su borde. */
+  const axisDrag = useRef<null | "x" | "y">(null);
+  const axisAt = (sx: number, sy: number): null | "x" | "y" => {
+    const st = useApp.getState();
+    if (!DRAW.includes(st.tool)) return null;
+    const a = axes();
+    const p = pan();
+    const z = docRef.current.zoom;
+    const m = docRef.current.meta;
+    const W = (m.width / m.subdivision) * z;
+    const H = (m.height / m.subdivision) * z;
+    if (a.x !== null && Math.abs(sx - (p.x + (a.x / 2) * z)) <= 7 && (sy < p.y && sy > p.y - 16 || sy > p.y + H && sy < p.y + H + 16)) return "x";
+    if (a.y !== null && Math.abs(sy - (p.y + (a.y / 2) * z)) <= 7 && (sx < p.x && sx > p.x - 16 || sx > p.x + W && sx < p.x + W + 16)) return "y";
+    return null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const q = toFine(e);
+    const st = useApp.getState();
+    const d = docRef.current;
+    e.currentTarget.focus({ preventScroll: true });
+    if (e.button === 1 || st.tool === "hand" || spaceDown.current) {
+      const p = pan();
+      panning.current = { sx: e.clientX, sy: e.clientY, px: p.x, py: p.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      e.currentTarget.style.cursor = "grabbing";
+      return;
+    }
+    if (e.button !== 0 && e.button !== 2) return;
+    const ax = e.button === 0 ? axisAt(q.sx, q.sy) : null;
+    if (ax) {
+      axisDrag.current = ax;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    const which = e.button === 2 ? "bg" : "fg";
+    let t = st.tool;
+    holdUsed();
+    if (e.altKey && (DRAW.includes(t) || t === "gradient")) t = "pipette"; // ⌥ = cuentagotas temporal
+    // ⌘ = mover temporal (sin copiar: la copia es ⌘ con Mover o Selección).
+    const tempMove = e.metaKey && e.button === 0 && TEMP_MOVE.includes(t);
+    if (tempMove) t = "move";
+    if (t === "zoom") {
+      zoomAnchor.current = { x: q.sx, y: q.sy };
+      zoomStep(e.altKey || e.button === 2 ? -1 : 1);
+      return;
+    }
+    if (t === "pipette") {
+      if (!within(q)) return;
+      const at = toSprite(q);
+      const hex = d.engine.pick(d.frame, at.x, at.y);
+      if (hex.endsWith("00")) {
+        say("Ahí no hay color: es transparente");
+        return;
+      }
+      setColor(which, hex);
+      return;
+    }
+    if (st.playing) useApp.setState({ playing: false });
+    if (isSelectTool(t) && e.button !== 0) return;
+    if (e.button === 0 && (isSelectTool(t) || (t === "move" && (d.meta.selection || d.meta.floating)))) {
+      beginSelection(e, t, !tempMove && (e.metaKey || e.ctrlKey));
+      return;
+    }
+    const color = which === "bg" ? st.bg : st.fg;
+    if (t === "bucket") {
+      if (!within(q)) return;
+      try {
+        d.engine.fill_with(d.layer, d.frame, q.x, q.y, withAlpha(color), JSON.stringify({
+          contiguous: st.contiguous,
+          tolerance: st.tolerance,
+          diagonal: st.fillDiagonal,
+          all_layers: st.fillAllLayers,
+          stop_at_grid: st.fillStopAtGrid,
+          cell: st.grid.size,
+          opacity: st.toolOpacity,
+          ...tileOpts(),
+        }));
+      } catch (err) {
+        say(String((err as Error).message ?? err));
+      }
+      refresh(d.id);
+      return;
+    }
+    // Lápiz, borrador y formas.
+    if (DRAW.includes(t) && !poly.current && beyond(q)) return;
+    if (t === "polygon") {
+      polyDown(e, q, which);
+      return;
+    }
+    const shape = t === "line" || t === "rectangle" || t === "ellipse" || t === "gradient" || t === "move";
+    const cell = shape ? cellOf(d) : 0;
+    let start: P = q;
+    let snap: Snap | undefined;
+    if (cell) {
+      snap = { cell };
+      if (t === "move") {
+        const r = d.engine.content_rect(targets(d), d.frame);
+        if (r.length) snap.box = { x: r[0], y: r[1] };
+      } else {
+        start = t === "line" || t === "gradient" ? toCorner(q, cell) : snapped(q, cell);
+      }
+    }
+    try {
+      if (e.shiftKey && (t === "pencil" || t === "eraser") && lastPoint.current) {
+        // ⇧ + clic: línea recta desde el último punto.
+        loadBrush(d);
+        d.engine.stroke_begin(d.layer, d.frame, settings(t, color), lastPoint.current.x, lastPoint.current.y);
+        d.engine.stroke_move(new Int32Array([q.x, q.y]));
+        d.engine.stroke_end();
+        lastPoint.current = q;
+        refresh(d.id);
+        return;
+      }
+      if (t === "move") {
+        d.engine.move_begin(targets(d), d.frame, d.meta.subdivision > 1 && (st.unit === "subpixel" || cell > 0), q.x, q.y);
+        tellSkipped(d);
+      } else {
+        if (t === "pencil" || t === "eraser") loadBrush(d);
+        d.engine.stroke_begin(d.layer, d.frame, settings(t, color, which === "bg" ? st.fg : st.bg), start.x, start.y);
+      }
+    } catch (err) {
+      say(String((err as Error).message ?? err));
+      return;
+    }
+    stroke.current = { pending: [], start, end: start, tool: t, shape, snap };
+    if (snap && (t === "rectangle" || t === "ellipse")) {
+      // Un clic ya llena la celda.
+      const p = snapTo(stroke.current, start, false);
+      stroke.current.pending.push(p.x, p.y);
+    }
+    lastPoint.current = q;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateSprite(false);
+    schedule();
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const q = toFine(e);
+    if (panning.current) {
+      const pn = panning.current;
+      pans.set(docRef.current.id, { x: pn.px + (docRef.current.flipped ? pn.sx - e.clientX : e.clientX - pn.sx), y: pn.py + e.clientY - pn.sy });
+      schedule();
+      return;
+    }
+    if (axisDrag.current) {
+      const m = docRef.current.meta;
+      const p = pan();
+      const z = docRef.current.zoom;
+      const k = axisDrag.current;
+      const max = k === "x" ? m.width / m.subdivision : m.height / m.subdivision;
+      const v = Math.min(max * 2, Math.max(0, Math.round((2 * ((k === "x" ? q.sx - p.x : q.sy - p.y))) / z)));
+      useApp.setState((s) => ({ symmetry: { ...s.symmetry, [k]: v } }));
+      schedule();
+      return;
+    }
+    if (poly.current) poly.current.at = polyPoint(q, e.shiftKey);
+    const dg = drag.current;
+    if (dg) {
+      moveSelection(e, dg);
+    } else {
+      // Cursor según lo que hay debajo (manija, girar, mover…).
+      const t = useApp.getState().tool;
+      const box = isSelectTool(t) || t === "move" ? selectionBox(docRef.current) : null;
+      if (box && !spaceDown.current) {
+        const ff = toFineF(e);
+        const hit = hitAt(docRef.current, box, ff, ff.f, t);
+        e.currentTarget.style.cursor = t === "move" && hit.kind === "outside" ? "move" : mirrored(cursorFor(hit, box.angle), docRef.current.flipped);
+      } else if (isSelectTool(t) || t === "move") {
+        e.currentTarget.style.cursor = t === "move" ? "move" : "crosshair";
+      } else if (!spaceDown.current) {
+        const ax = axisAt(q.sx, q.sy);
+        e.currentTarget.style.cursor = ax === "x" ? "ew-resize" : ax === "y" ? "ns-resize" : e.metaKey && TEMP_MOVE.includes(t) ? "move" : baseCursor(t);
+      }
+    }
+    const s = stroke.current;
+    if (s) {
+      const raw = s.shape && e.shiftKey ? constrain(s.start, q, useApp.getState().tool) : q;
+      const p = s.snap ? snapTo(s, raw, e.shiftKey) : raw;
+      // Eventos agrupados: el motor recibe todos los puntos intermedios.
+      const evs = !s.shape && e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [];
+      if (evs.length > 1) {
+        const r = view.current!.getBoundingClientRect();
+        const pp = pan();
+        const f = docRef.current.zoom / docRef.current.meta.subdivision;
+        for (const ce of evs) s.pending.push(Math.floor((localX(ce.clientX, r) - pp.x) / f), Math.floor((ce.clientY - r.top - pp.y) / f));
+      } else {
+        s.pending.push(p.x, p.y);
+      }
+      s.end = p;
+      lastPoint.current = q;
+    }
+    hover.current = within(q) ? { x: q.x, y: q.y } : null;
+    const h = hover.current && toSprite(hover.current);
+    const prevH = useApp.getState().hover;
+    if (h?.x !== prevH?.x || h?.y !== prevH?.y) useApp.setState({ hover: h });
+    schedule();
+  };
+
+  const endStroke = () => {
+    if (axisDrag.current) {
+      axisDrag.current = null;
+      return;
+    }
+    if (panning.current) {
+      panning.current = null;
+      if (view.current) view.current.style.cursor = spaceDown.current ? "grab" : "";
+      return;
+    }
+    const dg = drag.current;
+    if (dg) {
+      drag.current = null;
+      endSelection(dg);
+      return;
+    }
+    const s = stroke.current;
+    if (!s) return;
+    const d = docRef.current;
+    if (s.pending.length) d.engine.stroke_move(new Int32Array(s.pending));
+    d.engine.stroke_end();
+    stroke.current = null;
+    if (s.tool === "gradient" && s.end.x === s.start.x && s.end.y === s.start.y) say("Arrastra para pintar el degradado");
+    refresh(d.id);
+  };
+
+  const cursor = baseCursor(tool);
+  const pwx = doc.meta.width / sub;
+  const phx = doc.meta.height / sub;
+
+  return (
+    <div ref={wrap} className="relative min-h-0 min-w-0 flex-1 overflow-hidden border-l border-border bg-canvas-backdrop">
+      <canvas
+        ref={view}
+        tabIndex={0}
+        role="img"
+        aria-label={`Lienzo de ${doc.name}: ${pwx}×${phx} píxeles${sub > 1 ? `, cada uno de ${sub}×${sub} sub-píxeles` : ""}, frame ${doc.frame + 1} de ${doc.meta.frames.length}${doc.flipped ? ", vista en espejo" : ""}`}
+        className="absolute inset-0 size-full touch-none outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+        style={{ cursor, transform: doc.flipped ? "scaleX(-1)" : undefined }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(e) => {
+          polyUp(e);
+          endStroke();
+        }}
+        onPointerCancel={endStroke}
+        onPointerLeave={() => {
+          hover.current = null;
+          if (poly.current) poly.current.at = null;
+          useApp.setState({ hover: null });
+          schedule();
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      />
+    </div>
+  );
+}

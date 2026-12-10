@@ -1,0 +1,140 @@
+/**
+ * Carga del motor (spritefox-core compilado a wasm) y tipos de sus metadatos.
+ * Los píxeles no se copian a JS: se leen de la memoria del wasm tras render().
+ */
+import init, { Clip, Engine, brush_offsets, palette_colors, palette_file } from "./pkg/spritefox_wasm";
+
+export { Clip, Engine, brush_offsets, palette_colors, palette_file };
+
+let memory: WebAssembly.Memory | null = null;
+
+export async function loadEngine() {
+  if (!memory) memory = (await init()).memory;
+}
+
+/** Compone el frame y devuelve una vista (sin copia) de sus píxeles RGBA. Úsala enseguida. */
+export function framePixels(e: Engine, frame: number, onion = false): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = onion ? e.render_onion(frame) : e.render(frame);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+export const newSeed = () => Math.floor(Math.random() * 2 ** 52);
+
+export interface LayerMeta {
+  id: number;
+  parent: number | null;
+  kind: "image" | "group";
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  is_background: boolean;
+  continuous: boolean;
+  collapsed: boolean;
+  opacity: number;
+  /** Recortada a la capa de abajo. */
+  clip: boolean;
+  /** No aparece en el papel cebolla. */
+  onion_ignore: boolean;
+  blend: BlendMode;
+  depth: number;
+}
+
+/** Modos de fusión, en el orden del menú (los mismos nombres que en el motor). */
+export const BLEND_MODES = [
+  ["normal", "Normal"],
+  ["darken", "Oscurecer"],
+  ["multiply", "Multiplicar"],
+  ["color_burn", "Quemar color"],
+  ["lighten", "Aclarar"],
+  ["screen", "Trama"],
+  ["color_dodge", "Encender color"],
+  ["addition", "Sumar"],
+  ["overlay", "Superponer"],
+  ["soft_light", "Luz suave"],
+  ["hard_light", "Luz fuerte"],
+  ["difference", "Diferencia"],
+  ["exclusion", "Exclusión"],
+  ["subtract", "Restar"],
+  ["divide", "Dividir"],
+  ["hue", "Tono"],
+  ["saturation", "Saturación"],
+  ["color", "Color"],
+  ["luminosity", "Luminosidad"],
+] as const;
+export type BlendMode = (typeof BLEND_MODES)[number][0];
+export const blendName = (b: BlendMode) => BLEND_MODES.find(([v]) => v === b)![1];
+
+export interface CelMeta { layer: number; frame: number; linked: boolean; empty: boolean; /** 0–255 */ opacity: number }
+export type Direction = "forward" | "reverse" | "ping_pong" | "ping_pong_reverse";
+export interface TagMeta { name: string; from: number; to: number; direction: Direction; repeat: number; color: string }
+
+export interface Meta {
+  /** Resolución fina (sub-píxeles). */
+  width: number;
+  height: number;
+  subdivision: 1 | 2 | 3 | 4;
+  color_mode: "rgba" | "grayscale" | "indexed";
+  grid: [number, number];
+  /** Índice 0 = abajo. */
+  layers: LayerMeta[];
+  frames: { duration_ms: number }[];
+  cels: CelMeta[];
+  tags: TagMeta[];
+  /** #rrggbbaa */
+  palette: string[];
+  /** Grupos de la paleta, por orden: cada uno llega hasta donde empieza el siguiente. */
+  palette_groups: { id: number; name: string; start: number }[];
+  revision: number;
+  dirty: boolean;
+  undo_label: string | null;
+  redo_label: string | null;
+  /** Rectángulo de la selección, en píxeles finos. */
+  selection: { x: number; y: number; w: number; h: number } | null;
+  /** Contenido flotante (moviéndose, escalándose o girándose). */
+  floating: Transform | null;
+}
+
+/** Caja de destino en píxeles finos antes de girar; giro en grados (horario) alrededor de (px, py). */
+export interface Transform {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+  px: number;
+  py: number;
+  flip_x: boolean;
+  flip_y: boolean;
+  /** Giro suavizado (RotSprite). Lo pone `setFloating`. */
+  rotsprite?: boolean;
+}
+
+export const readMeta = (e: Engine): Meta => JSON.parse(e.meta());
+
+/** #rrggbb(aa) → #rrggbb, para los controles de color (sin alfa por ahora). */
+export const opaque = (hex: string) => hex.slice(0, 7).toLowerCase();
+/** Forma corta de un color: #rrggbb si es opaco, #rrggbbaa si tiene alfa. */
+export const normColor = (hex: string) => {
+  const h = hex.toLowerCase();
+  return h.length === 9 && h.endsWith("ff") ? h.slice(0, 7) : h;
+};
+
+/**
+ * Colores para etiquetas. Son datos del documento (se guardan en el archivo),
+ * no estilos de la interfaz. Los cuatro primeros son los que el motor asigna solo.
+ */
+export const TAG_COLORS = ["#6fcf6aff", "#c4693aff", "#71a1d0ff", "#d8b64aff", "#d0605eff", "#9a7bd0ff", "#4fb3a5ff", "#9a9a9aff"] as const;
+export const TAG_COLOR_NAMES: Record<string, string> = {
+  "#6fcf6aff": "Verde", "#c4693aff": "Teja", "#71a1d0ff": "Azul", "#d8b64aff": "Mostaza",
+  "#d0605eff": "Rojo", "#9a7bd0ff": "Violeta", "#4fb3a5ff": "Turquesa", "#9a9a9aff": "Gris",
+};
+export const withAlpha = (hex: string) => (hex.length === 7 ? `${hex}ff` : hex);
+
+/** Un tramo de la paleta: los colores sin grupo (`id` null) o los de un grupo. */
+export interface PaletteSection { id: number | null; name: string; start: number; colors: string[] }
+
+/** La paleta por tramos; el primero es siempre el de sin grupo (puede estar vacío). */
+export function paletteSections(m: Meta): PaletteSection[] {
+  const heads = [{ id: null as number | null, name: "", start: 0 }, ...m.palette_groups];
+  return heads.map((h, i) => ({ ...h, colors: m.palette.slice(h.start, heads[i + 1]?.start ?? m.palette.length).map(normColor) }));
+}

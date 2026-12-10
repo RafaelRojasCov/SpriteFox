@@ -1,0 +1,10 @@
+node_modules/
+dist/
+target/
+src/engine/pkg/
+src-tauri/gen/
+*.log
+.DS_Store
+test-results/
+playwright-report/
+.impeccable/

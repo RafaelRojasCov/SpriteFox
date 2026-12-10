@@ -1,0 +1,87 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { baseName, isSprite, OPEN_KINDS, type FileKind, type Platform, type SaveTarget } from "./index";
+
+const filters: Record<FileKind, { name: string; extensions: string[] }> = {
+  spritefox: { name: "Proyecto SpriteFox", extensions: ["spritefox"] },
+  png: { name: "Imagen PNG", extensions: ["png"] },
+  gif: { name: "GIF animado", extensions: ["gif"] },
+  ase: { name: "Sprite .ase", extensions: ["ase"] },
+  json: { name: "JSON", extensions: ["json"] },
+  palette: { name: "Paleta", extensions: ["gpl", "pal", "hex"] },
+};
+
+export const tauriPlatform: Platform = {
+  native: true,
+  async openFiles(kind = "sprite", multiple = true) {
+    // Los sprites, sin filtro: lo que se abre lo decide el contenido.
+    const picked = await open({ multiple, directory: false, ...(kind !== "sprite" && { filters: [OPEN_KINDS[kind]] }) });
+    const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+    return Promise.all(paths.map((p) => this.readPath(p)));
+  },
+  async readPath(path) {
+    const buf = await invoke<ArrayBuffer>("file_read", { path });
+    return { name: baseName(path), path, bytes: new Uint8Array(buf) };
+  },
+  async sequence(path) {
+    return invoke<string[]>("file_sequence", { path });
+  },
+  async copiedImage() {
+    const b = new Uint8Array(await invoke<ArrayBuffer>("clipboard_image"));
+    return b.length ? b : null;
+  },
+  async copied(png) {
+    await invoke("clipboard_copied", png ?? new Uint8Array());
+  },
+  async pickSave(suggested, kind) {
+    const path = await save({ defaultPath: suggested, filters: [filters[kind]] });
+    return path ? { name: baseName(path), path } : null;
+  },
+  async write(target, bytes) {
+    await invoke("file_write_atomic", bytes, { headers: { path: encodeURIComponent(target.path!) } });
+  },
+  sibling(target, name): SaveTarget {
+    const dir = target.path!.slice(0, target.path!.length - target.name.length);
+    return { name, path: dir + name };
+  },
+  async reveal(path) {
+    await invoke("reveal_in_finder", { path });
+  },
+  onMenu(cb) {
+    const p = listen<string>("menu:command", (e) => cb(e.payload));
+    return () => void p.then((un) => un());
+  },
+  onCloseRequested(cb) {
+    void getCurrentWindow().onCloseRequested((e) => {
+      if (!cb()) e.preventDefault();
+    });
+  },
+  onFileDrop(cb) {
+    const p = getCurrentWebview().onDragDropEvent(async (e) => {
+      if (e.payload.type !== "drop") return;
+      const paths = e.payload.paths.filter(isSprite);
+      cb(await Promise.all(paths.map((p) => this.readPath(p))));
+    });
+    return () => void p.then((un) => un());
+  },
+  async quit() {
+    await getCurrentWindow().destroy();
+  },
+  setTitle(title) {
+    void getCurrentWindow().setTitle(title);
+  },
+  setMenuState(state) {
+    void invoke("menu_set_state", { state });
+  },
+  setMenuKeys(keys) {
+    void invoke("menu_set_keys", { keys });
+  },
+  setScale(scale) {
+    // El zoom del webview escala todo y mantiene la nitidez: el lienzo lo ve
+    // como un devicePixelRatio mayor.
+    void getCurrentWebview().setZoom(scale);
+  },
+};
