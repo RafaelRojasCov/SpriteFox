@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
+/** Con varias copias del proyecto a la vez, cada una prueba la suya: SPRITEFOX_PORT=5181 npx playwright test. */
+const PORT = process.env.SPRITEFOX_PORT ?? "5174";
+const URL_ = `http://localhost:${PORT}`;
+
 /** Tests de flujo contra el servidor de desarrollo (build web con el gancho window.__spritefox). */
 export default defineConfig({
   testDir: "e2e",
@@ -8,7 +12,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["json", { outputFile: "test-results/results.json" }]],
   use: {
-    baseURL: "http://localhost:5174",
+    baseURL: URL_,
     viewport: { width: 1440, height: 900 },
     deviceScaleFactor: 1,
     acceptDownloads: true,
@@ -20,8 +24,8 @@ export default defineConfig({
     { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 } },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:5174",
+    command: `npm run dev -- --port ${PORT}`,
+    url: URL_,
     reuseExistingServer: true,
     timeout: 60_000,
   },
