@@ -36,6 +36,8 @@ test.describe("F15 Recuperar el trabajo tras un cierre (S30)", () => {
     expect(await app.state("s => !!s.docs[0].meta.floating")).toBe(true);
     await reopen(app);
     await page.getByRole("dialog").getByRole("button", { name: "Recuperar", exact: true }).click();
+    // Se abre un momento después del clic: antes no hay sprite que leer.
+    await expect(page.getByRole("img", { name: /lienzo/i })).toBeVisible();
     await expect.poll(() => app.pick(2, 1)).toBe(FG);
   });
 
