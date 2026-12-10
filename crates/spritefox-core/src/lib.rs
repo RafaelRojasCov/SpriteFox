@@ -790,6 +790,59 @@ mod tests {
     }
 
     #[test]
+    fn rounded_rectangle() {
+        // Lo pintado, una fila por línea.
+        let draw = |w: u32, h: u32, sub: u8, s: StrokeSettings, to: (i32, i32)| {
+            let mut d = doc(w, h, sub);
+            stroke(&mut d, s, &[(0, 0), to]);
+            let (fw, fh) = ((w * sub as u32) as i32, (h * sub as u32) as i32);
+            (0..fh).map(|y| (0..fw).map(|x| if px(&d, x, y) == RED { '#' } else { '.' }).collect::<String>()).collect::<Vec<_>>()
+        };
+        let rect = |radius, filled| StrokeSettings { tool: Tool::Rectangle, radius, filled, ..pencil(RED, BrushUnit::Pixel) };
+        let at = |radius, filled| draw(10, 10, 1, rect(radius, filled), (9, 9));
+        // Cuánto se recorta por la izquierda en cada fila, desde arriba.
+        let cuts = |radius| at(radius, true).iter().map(|r| r.find('#').unwrap()).take(5).collect::<Vec<_>>();
+        assert_eq!(cuts(0), [0, 0, 0, 0, 0]);
+        assert_eq!(cuts(1), [1, 0, 0, 0, 0]);
+        assert_eq!(cuts(2), [2, 1, 0, 0, 0]);
+        assert_eq!(cuts(3), [3, 1, 1, 0, 0]);
+        assert_eq!(cuts(4), [3, 2, 1, 0, 0]);
+        // Más allá de medio lado ya no cambia.
+        assert_eq!(at(64, true), at(4, true));
+        // Solo el borde: de un píxel y sin huecos.
+        assert_eq!(draw(7, 6, 1, rect(2, false), (6, 5)), ["..###..", ".#...#.", "#.....#", "#.....#", ".#...#.", "..###.."]);
+        for (w, h) in (1..=12).flat_map(|w| (1..=12).map(move |h| (w, h))) {
+            for r in 0..8 {
+                let to = (w as i32 - 1, h as i32 - 1);
+                let (full, edge) = (draw(w, h, 1, rect(r, true), to), draw(w, h, 1, rect(r, false), to));
+                // Llega a los cuatro lados y es simétrico.
+                for g in [&full, &edge] {
+                    let turn = |g: &Vec<String>| g.iter().rev().map(|r| r.chars().rev().collect::<String>()).collect::<Vec<_>>();
+                    assert!(g[0].contains('#') && g.iter().any(|r| r.starts_with('#')), "{w}×{h} r{r}");
+                    assert_eq!(*g, turn(g), "{w}×{h} r{r}");
+                }
+                // El borde son los de dentro que tocan fuera.
+                let on = |g: &Vec<String>, x: i32, y: i32| y >= 0 && g.get(y as usize).is_some_and(|r| x >= 0 && r.as_bytes().get(x as usize) == Some(&b'#'));
+                for (x, y) in (0..h as i32).flat_map(|y| (0..w as i32).map(move |x| (x, y))) {
+                    let rim = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|d| !on(&full, x + d.0, y + d.1));
+                    assert_eq!(on(&edge, x, y), on(&full, x, y) && rim, "{w}×{h} r{r} ({x}, {y})");
+                }
+            }
+        }
+        // Da igual desde qué esquina se arrastre.
+        let mut d = doc(10, 10, 1);
+        stroke(&mut d, rect(3, true), &[(9, 0), (0, 9)]);
+        assert_eq!((px(&d, 2, 0), px(&d, 3, 0)), ([0; 4], RED));
+        // En píxeles, bloques enteros; en sub-píxeles, más fino.
+        assert_eq!(draw(4, 4, 2, rect(1, true), (7, 7))[..3], ["..####..", "..####..", "########"]);
+        let fine = StrokeSettings { unit: BrushUnit::Subpixel, ..rect(1, true) };
+        assert_eq!(draw(4, 4, 2, fine, (7, 7))[..2], [".######.", "########"]);
+        // La elipse no hace caso.
+        let oval = |radius| draw(9, 9, 1, StrokeSettings { tool: Tool::Ellipse, ..rect(radius, true) }, (8, 8));
+        assert_eq!(oval(3), oval(0));
+    }
+
+    #[test]
     fn diagonal_symmetry() {
         use crate::document::Diagonal;
         // Los píxeles (no los sub-píxeles) que pinta un clic en `at`.

@@ -75,6 +75,24 @@ pub fn brush_offsets(shape: BrushShape, size: u32, angle: i32) -> Vec<(i32, i32)
     }
 }
 
+/// Qué unidades caen dentro del rectángulo de `a` a `b` (incluidos) con las
+/// esquinas redondeadas. El radio no pasa de la mitad del lado corto; con 1 se
+/// va solo la unidad de cada esquina.
+fn rounded(a: (i32, i32), b: (i32, i32), radius: u32) -> impl Fn(i32, i32) -> bool {
+    let (w, h) = ((b.0 - a.0 + 1) as f32, (b.1 - a.1 + 1) as f32);
+    let r = if radius == 0 { 0.0 } else { (radius as f32 + 1.0).min(w / 2.0).min(h / 2.0) };
+    move |x, y| {
+        if x < a.0 || x > b.0 || y < a.1 || y > b.1 {
+            return false;
+        }
+        // Cuánto se mete en la esquina el centro de la unidad; negativo, fuera de ella.
+        let dx = r - (x - a.0).min(b.0 - x) as f32 - 0.5;
+        let dy = r - (y - a.1).min(b.1 - y) as f32 - 0.5;
+        // Un pelo menos que el radio: así cada radio da una curva distinta.
+        dx <= 0.0 || dy <= 0.0 || dx * dx + dy * dy <= (r - 0.25).powi(2)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BrushUnit {
@@ -199,6 +217,9 @@ pub struct StrokeSettings {
     /// Rectángulo y elipse rellenos.
     #[serde(default)]
     pub filled: bool,
+    /// Rectángulo: radio de las esquinas, en unidades del pincel.
+    #[serde(default)]
+    pub radius: u32,
     /// Opacidad de la herramienta (0–255): multiplica el alfa del color, o
     /// cuánto quita el borrador.
     #[serde(default = "opaque")]
@@ -239,6 +260,7 @@ impl Default for StrokeSettings {
             unit: BrushUnit::Pixel,
             pixel_perfect: false,
             filled: false,
+            radius: 0,
             opacity: 255,
             ink: Ink::Compose,
             mirror_x: None,
@@ -1024,10 +1046,13 @@ impl Document {
         let (y0, y1) = (from.1.min(to.1), from.1.max(to.1));
         let units: Vec<(i32, i32)> = match tool {
             Tool::Line => line(from, to),
-            Tool::Rectangle => (y0..=y1)
-                .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
-                .filter(|&(x, y)| filled || x == x0 || x == x1 || y == y0 || y == y1)
-                .collect(),
+            Tool::Rectangle => {
+                let inside = rounded((x0, y0), (x1, y1), settings.radius);
+                (y0..=y1)
+                    .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| inside(x, y) && (filled || !inside(x + 1, y) || !inside(x - 1, y) || !inside(x, y + 1) || !inside(x, y - 1)))
+                    .collect()
+            }
             _ => {
                 let (cx, cy) = ((x0 + x1) as f32 / 2.0, (y0 + y1) as f32 / 2.0);
                 let (rx, ry) = ((x1 - x0) as f32 / 2.0 + 0.5, (y1 - y0) as f32 / 2.0 + 0.5);

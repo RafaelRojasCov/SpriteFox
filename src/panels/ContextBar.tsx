@@ -371,6 +371,11 @@ export function ContextBar({ doc }: { doc: Doc }) {
         <>
           <Sep />
           <Checkbox label="Relleno" checked={s.filled} onChange={(v) => set({ filled: v === true })} />
+          {t === "rectangle" && (
+            <div className="shrink-0" title="Redondea las esquinas. 0 las deja rectas.">
+              <NumberField label="Esquinas" value={s.cornerRadius} min={0} max={64} unit={unit === "pixel" ? "px" : "sub"} size="sm" width="w-16" onChange={(v) => set({ cornerRadius: v })} />
+            </div>
+          )}
         </>
       )}
       {closed && (

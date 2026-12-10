@@ -7,7 +7,7 @@ Editor de pixel art y animación para macOS.
 ## Qué hace
 
 - **Sub-píxeles**: cada píxel se puede dividir en 2×2, 3×3 o 4×4 para el detalle fino, con su propia rejilla y su propio pincel.
-- **Dibujo**: lápiz, borrador, bote, degradado con tramado, línea, rectángulo, elipse, contorno y polígono; simetría, trazo limpio y modo mosaico.
+- **Dibujo**: lápiz, borrador, bote, degradado con tramado, línea, rectángulo (con esquinas rectas o redondeadas), elipse, contorno y polígono; simetría, trazo limpio y modo mosaico.
 - **Selección**: marco, lazo y varita; mover, escalar y girar.
 - **Capas y animación**: grupos, modos de fusión, máscaras de recorte, frames, etiquetas y papel cebolla.
 - **Color**: selector HSL y RGB, paletas con grupos y un gestor de paletas.

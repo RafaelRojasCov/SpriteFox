@@ -79,6 +79,7 @@ pub fn tools(files: bool) -> Value {
                 "color": color_prop(),
                 "size": { "type": "integer", "minimum": 1, "maximum": 64, "description": "Grosor en píxeles (1 por defecto)." },
                 "filled": { "type": "boolean", "description": "Rectángulo, elipse o polígono rellenos." },
+                "radius": { "type": "integer", "minimum": 0, "maximum": 64, "description": "Rectángulo: radio de las esquinas en píxeles (0, rectas, por defecto)." },
                 "color2": { "type": "string", "description": "Degradado: color final (por defecto, transparente). Llena el lienzo o lo seleccionado, del primer punto al segundo." },
                 "radial": { "type": "boolean", "description": "Degradado en círculo alrededor del primer punto." },
                 "dither": { "type": "integer", "enum": [0, 2, 4, 8], "description": "Degradado: tramado de Bayer con solo los dos colores; 0 los mezcla." },
@@ -299,6 +300,7 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
                 shape: BrushShape::Square,
                 unit: BrushUnit::Pixel,
                 filled: a.get("filled").and_then(Value::as_bool).unwrap_or(false),
+                radius: int(a, "radius").unwrap_or(0).clamp(0, 64) as u32,
                 ink: Ink::Compose,
                 color2: a.get("color2").map_or(Ok([0; 4]), |c| color(Some(c)))?,
                 radial: a.get("radial").and_then(Value::as_bool).unwrap_or(false),
@@ -545,6 +547,10 @@ mod tests {
         call(&mut d, "draw", &json!({ "shape": "rectangle", "points": [[0, 0], [3, 3]], "color": "#123456", "filled": true }), cx).unwrap();
         let r = call(&mut d, "read_pixels", &json!({ "width": 5, "height": 1 }), cx).unwrap();
         assert!(r["text"].as_str().unwrap().contains("aaaa."), "{r}");
+        d.undo();
+        call(&mut d, "draw", &json!({ "shape": "rectangle", "points": [[0, 0], [3, 3]], "color": "#123456", "filled": true, "radius": 1 }), cx).unwrap();
+        let r = call(&mut d, "read_pixels", &json!({ "width": 5, "height": 1 }), cx).unwrap();
+        assert!(r["text"].as_str().unwrap().contains(".aa.."), "{r}");
         let id = call(&mut d, "add_layer", &json!({ "name": "Sombra" }), cx).unwrap()["layer"].as_u64().unwrap();
         call(&mut d, "set_layer", &json!({ "layer": "sombra", "opacity": 50 }), cx).unwrap();
         assert_eq!(d.sprite.s.layers.iter().find(|l| l.id as u64 == id).unwrap().opacity, 128);

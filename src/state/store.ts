@@ -119,6 +119,8 @@ export interface AppState {
   unit: Unit;
   pixelPerfect: boolean;
   filled: boolean;
+  /** Rectángulo: radio de las esquinas, en unidades del pincel. */
+  cornerRadius: number;
   /** Relleno del contorno y del polígono. */
   closedFilled: boolean;
   contiguous: boolean;
@@ -218,6 +220,7 @@ export const useApp = create<AppState>(() => ({
   // Apagado por defecto: encendido, las esquinas desaparecen mientras se dibuja.
   pixelPerfect: prefs.pixelPerfect ?? false,
   filled: false,
+  cornerRadius: 0,
   closedFilled: true,
   contiguous: true,
   fillDiagonal: false,

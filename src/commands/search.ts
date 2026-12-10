@@ -42,7 +42,7 @@ export const KEYWORDS: Record<string, string> = {
   "tool.pipette": "eyedropper pipette color picker gotero tomar color",
   "tool.bucket": "bucket fill flood paint rellenar cubo",
   "tool.line": "line straight recta",
-  "tool.rectangle": "rectangle square shape cuadrado forma",
+  "tool.rectangle": "rectangle square shape cuadrado forma rounded corner radius esquinas redondeadas radio",
   "tool.ellipse": "ellipse circle oval shape círculo forma",
   "tool.contour": "contour freehand shape fill closed mano alzada forma cerrada relleno",
   "tool.polygon": "polygon shape vertices points triangle triángulo forma puntos esquinas",

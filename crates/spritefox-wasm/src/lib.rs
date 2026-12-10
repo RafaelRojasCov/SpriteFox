@@ -230,6 +230,8 @@ impl Engine {
             pixel_perfect: bool,
             #[serde(default)]
             filled: bool,
+            #[serde(default)]
+            radius: u32,
             #[serde(default = "opaque")]
             opacity: u8,
             #[serde(default)]
@@ -265,6 +267,7 @@ impl Engine {
             unit: s.unit,
             pixel_perfect: s.pixel_perfect,
             filled: s.filled,
+            radius: s.radius,
             opacity: s.opacity,
             ink: s.ink,
             mirror_x: s.mirror_x,

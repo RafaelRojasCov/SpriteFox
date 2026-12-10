@@ -992,6 +992,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       unit: docRef.current.meta.subdivision === 1 ? "pixel" : st.unit,
       pixel_perfect: st.pixelPerfect && !st.brushImage,
       filled: t === "contour" || t === "polygon" ? st.closedFilled : st.filled,
+      radius: t === "rectangle" ? st.cornerRadius : 0,
       opacity: st.toolOpacity,
       ink: st.ink,
       ...(t === "gradient"
