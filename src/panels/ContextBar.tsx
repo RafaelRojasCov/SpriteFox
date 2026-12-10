@@ -13,7 +13,7 @@ import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
 
 const toolName: Record<string, string> = {
-  pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea",
+  pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea", curve: "curva",
   rectangle: "rectángulo", ellipse: "elipse", contour: "contorno", polygon: "polígono", marquee: "selección rectangular", lasso: "lazo", wand: "varita mágica", gradient: "degradado", move: "mover", hand: "mano", zoom: "zoom",
 };
 
@@ -304,7 +304,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const drawing = t === "pencil" || t === "eraser";
   const frames = inFrames(doc).trim().replace(/^e/, "E");
   const closed = t === "contour" || t === "polygon";
-  const shape = t === "line" || t === "rectangle" || t === "ellipse" || closed;
+  const shape = t === "line" || t === "curve" || t === "rectangle" || t === "ellipse" || closed;
   const set = useApp.setState;
   const selecting = isSelectTool(t);
   const setWand = (p: Partial<AppState["wand"]>) => set({ wand: { ...s.wand, ...p } });

@@ -56,6 +56,7 @@ fn bent(a: (i32, i32), b: (i32, i32), to: (i32, i32), clip: (i32, i32, i32, i32)
     ts.push(1.0);
 
     let mut out = vec![a];
+    let mut cuts = vec![];
     let mut t0 = 0.0;
     for t1 in ts {
         let t = (t0 + t1) / 2.0;
@@ -84,8 +85,19 @@ fn bent(a: (i32, i32), b: (i32, i32), to: (i32, i32), clip: (i32, i32, i32, i32)
         if m0 > m1 {
             part.reverse();
         }
+        if t1 == 1.0 {
+            part.push(b);
+        }
+        // Entre dos tramos, la unidad del corte solo si hace falta para no dejar un hueco.
+        let near = |p: (i32, i32), q: (i32, i32)| (p.0 - q.0).abs().max((p.1 - q.1).abs()) <= 1;
+        if let (Some(&last), Some(&next)) = (out.last(), part.first()) {
+            if !near(last, next) {
+                out.append(&mut cuts);
+            }
+            cuts.clear();
+        }
         out.append(&mut part);
-        out.push(if t1 == 1.0 { b } else { unit(at(t1)) });
+        cuts.push(unit(at(t1)));
         t0 = t1;
     }
     clean(out)
@@ -150,6 +162,18 @@ mod tests {
         assert_eq!(r[..2].concat(), ".".repeat(18));
         assert_eq!(d.undo().as_deref(), Some("curva"));
         assert!(d.sprite.s.cels.is_empty());
+    }
+
+    /// Por cada columna o fila pasa la unidad más cercana a la curva, también
+    /// donde la pendiente cambia de unas a otras.
+    #[test]
+    fn a_small_arc_stays_round() {
+        let (mut d, l) = doc(1);
+        d.stroke_begin(l, 0, curve(), 0, 8).unwrap();
+        d.stroke_path(&[(0, 8), (8, 8), (4, 2)]);
+        d.stroke_end();
+        let arc = ["...###...", "..#...#..", "..#...#..", ".#.....#.", ".#.....#.", "#.......#", "#.......#"];
+        assert_eq!(rows(&d)[2..], arc);
     }
 
     #[test]
