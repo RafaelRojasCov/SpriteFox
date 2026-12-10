@@ -15,7 +15,7 @@ import {
   dropFiles, flipView, chosenCels, chosenLayers, importSheet, loadPalette, openAsLayers, openRequested, openSequence, savePalette, toast, zoomFit, zoomStep, zoomTo, type DialogState, type Keymap, type ToolId,
 } from "../state/store";
 import {
-  cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, newFromSelection, nudge, paste, reselect, selectAll, transform,
+  cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertColors, invertSelection, newFromClipboard, newFromSelection, nudge, paste, reselect, selectAll, toggleMagicSelect, transform,
 } from "../state/selection";
 import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
@@ -98,6 +98,7 @@ export const commands: Command[] = [
   { id: "edit.clear", label: "Borrar", keys: "backspace", group: "Edición", run: clearSelection, enabled: hasDoc },
   { id: "edit.clearDel", label: "Borrar", keys: "delete", group: "Edición", run: clearSelection, enabled: hasDoc },
   { id: "edit.transform", label: "Transformar lo seleccionado o los cels elegidos", keys: "mod+t", group: "Edición", run: transform, enabled: hasDoc, native: true },
+  { id: "edit.invertColors", label: "Invertir los colores", keys: "mod+i", group: "Edición", run: invertColors, enabled: hasDoc, native: true },
   { id: "edit.cancel", label: "Cancelar la transformación", keys: "escape", group: "Edición", run: () => void cancelFloating() },
   { id: "edit.apply", label: "Aplicar la transformación", group: "Edición", run: () => commitFloating(), enabled: hasDoc },
   ...([["Left", -1, 0, "a la izquierda"], ["Right", 1, 0, "a la derecha"], ["Up", 0, -1, "hacia arriba"], ["Down", 0, 1, "hacia abajo"]] as const).map(([k, dx, dy, where]): Command => ({
@@ -109,6 +110,7 @@ export const commands: Command[] = [
   { id: "select.none", label: "Deseleccionar", keys: "mod+d", group: "Seleccionar", run: deselect, enabled: hasDoc, native: true },
   { id: "select.reselect", label: "Volver a seleccionar", keys: "shift+mod+d", group: "Seleccionar", run: reselect, enabled: hasDoc, native: true },
   { id: "select.invert", label: "Invertir la selección", keys: "shift+mod+i", group: "Seleccionar", run: invertSelection, enabled: hasDoc, native: true },
+  { id: "select.magic", label: "Selección mágica (o no)", group: "Seleccionar", run: toggleMagicSelect, enabled: hasDoc },
   { id: "edit.swapColors", label: "Intercambiar colores", keys: "x", group: "Edición", run: () => set((s) => ({ fg: s.bg, bg: s.fg })) },
 
   { id: "tool.pencil", label: "Lápiz", keys: "b", group: "Herramientas", run: tool("pencil") },

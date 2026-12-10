@@ -1,6 +1,6 @@
 /** Barra de contexto (S06): opciones de la herramienta activa, rejillas y papel cebolla. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, CircleHelp, Droplet, FlipHorizontal2, Grid3x3, PictureInPicture2, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
+import { Check, CircleHelp, Contrast, Droplet, FlipHorizontal2, Focus, Grid3x3, PictureInPicture2, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
 import { useShortcuts } from "../commands/registry";
 import { Button, IconButton } from "../ui/button";
 import { Checkbox, NumberField, Segmented, Slider, Switch } from "../ui/controls";
@@ -9,7 +9,7 @@ import { CircleFilled, Dither, LineBrush, OnionSkin, PixelPerfect, Silhouette, S
 import { brush_offsets } from "../engine/engine";
 import { isSelectTool, useApp, type AppState, type Doc } from "../state/store";
 import { brushCanvas, brushFromSelection, brushName, brushSizeText, currentBrush, pickBrush, sameBrush, toggleSaved, type BrushImage, type SavedBrush } from "../state/brushes";
-import { cancelFloating, commitFloating, editFrames, inFrames, setFloating } from "../state/selection";
+import { cancelFloating, commitFloating, editFrames, inFrames, invertColors, setFloating, toggleMagicSelect } from "../state/selection";
 import { setPreview } from "../state/preview";
 import { activeReference } from "../state/reference";
 import { refresh } from "../state/store";
@@ -342,6 +342,17 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const setWand = (p: Partial<AppState["wand"]>) => set({ wand: { ...s.wand, ...p } });
   const setGradient = (p: Partial<AppState["gradient"]>) => set({ gradient: { ...s.gradient, ...p } });
 
+  // Con algo flotando la barra va llena: solo el icono, para no empujar Aplicar.
+  const invert = doc.meta.floating ? (
+    <IconButton label="Invertir colores" shortcut={k("edit.invertColors")} description="Cambia cada color por su contrario" tooltipSide="bottom" onClick={invertColors}>
+      <Contrast size={15} />
+    </IconButton>
+  ) : doc.meta.selection && (
+    <Button size="sm" variant="ghost" className="shrink-0" onClick={invertColors} title="Cambia cada color de lo seleccionado por su contrario">
+      <Contrast size={14} aria-hidden />Invertir colores <kbd className="text-text-muted">{k("edit.invertColors")}</kbd>
+    </Button>
+  );
+
   return (
     <div role="toolbar" aria-label={`Opciones de ${toolName[t]}`} className="flex h-9 shrink-0 items-center border-b border-l border-border bg-surface">
       <Options>
@@ -359,9 +370,15 @@ export function ContextBar({ doc }: { doc: Doc }) {
               { value: "intersect", label: "Intersecar (⇧⌥)", icon: <SquaresIntersect size={14} /> },
             ]}
           />
+          {t === "marquee" && (
+            <IconButton label="Selección mágica" shortcut={k("select.magic")} description="Ciñe el marco a los objetos de dentro. Sin dejarla puesta: ⌘⇧ y arrastrar" tooltipSide="bottom" toggle active={s.magicSelect} onClick={toggleMagicSelect}>
+              <Focus size={16} />
+            </IconButton>
+          )}
           <Sep />
         </>
       )}
+      {(selecting || t === "move") && invert}
       {(drawing || shape || t === "bucket" || ((t === "gradient" || t === "move" || (selecting && t !== "wand")) && sub > 1)) && (
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-sm text-text-muted">{t === "move" || t === "gradient" || selecting ? "Paso" : "Pincel"}</span>
@@ -517,7 +534,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
           />
         </>
       ) : t === "marquee" ? (
-        <span className="truncate text-sm text-text-muted">Arrastra para seleccionar; dentro, mueve (con ⌘, una copia). Las manijas escalan; junto a una esquina, gira.</span>
+        <span className="truncate text-sm text-text-muted">{s.magicSelect ? "Arrastra un marco alrededor de algo: al soltar, se ciñe a lo dibujado. Dentro, mueve (con ⌘, una copia)." : "Arrastra para seleccionar (con ⌘⇧, solo los objetos); dentro, mueve (con ⌘, copia). Las manijas escalan; junto a una esquina, gira."}</span>
       ) : t === "lasso" ? (
         <span className="truncate text-sm text-text-muted">Rodea lo que quieras: al soltar, se cierra solo. Arrastra dentro para moverlo (con ⌘, una copia).</span>
       ) : t === "wand" ? (
@@ -527,6 +544,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
       ) : null}
       {t === "hand" && <span className="text-sm text-text-muted">Arrastra para desplazar. La rueda y el trackpad también desplazan.</span>}
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}
+      {!selecting && t !== "move" && invert}
       </Options>
       <div className="flex shrink-0 items-center gap-3 px-2.5">
       <GridPopover doc={doc} />

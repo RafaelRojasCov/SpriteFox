@@ -3,7 +3,7 @@
  * nativo, los eventos de copiar y pegar del sistema y el lienzo.
  */
 import { copyFrames, cutFrames, pasteTimeline, tellSystem } from "./clip";
-import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type ToolId } from "./store";
+import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type SelectMode, type ToolId } from "./store";
 import { activeReference, nudgeReference, placeReference } from "./reference";
 import { Engine, framePixels, newSeed, readMeta, type Meta, type Transform } from "../engine/engine";
 import { platform } from "../platform";
@@ -89,6 +89,29 @@ export function selectAll() {
 
 export const deselect = () => run((d) => d.engine.deselect());
 export const invertSelection = () => run((d) => d.engine.invert_selection());
+
+/** Deja puesta (o quita) la selección mágica, con su herramienta. */
+export function toggleMagicSelect() {
+  const on = !(get().magicSelect && get().tool === "marquee");
+  useApp.setState(on ? { magicSelect: true, tool: "marquee" } : { magicSelect: false });
+  say(on ? "Selección mágica: arrastra un marco alrededor de lo que quieras" : "Selección mágica quitada");
+}
+
+/** Elige los objetos de un rectángulo (en píxeles finos); si no hay ninguno, lo dice. */
+export function selectObjects(d: Doc, x: number, y: number, w: number, h: number, mode: SelectMode) {
+  if (!d.engine.select_objects(d.frame, x, y, w, h, mode)) say("Ahí no hay ningún objeto");
+}
+
+/** Invierte los colores de lo seleccionado o, sin selección, de los cels elegidos. */
+export function invertColors() {
+  let where = "";
+  const r = run((d) => {
+    where = inFrames(d);
+    return d.engine.invert_colors(targets(d), ...editFrames(d));
+  });
+  if (r === false) say(activeDoc()?.meta.color_mode === "indexed" ? "Nada cambia: no hay nada ahí, o la paleta no tiene otro color más parecido" : "No hay nada que invertir ahí");
+  else if (r && where) say(`Colores invertidos${where}`);
+}
 export function reselect() {
   if (run((d) => d.engine.reselect()) === false) say("No hay una selección anterior");
 }

@@ -321,7 +321,7 @@ impl Document {
         self.select_mask(m, mode, "varita mágica")
     }
 
-    fn select_mask(&mut self, m: Mask, mode: SelectMode, label: &str) -> bool {
+    pub(crate) fn select_mask(&mut self, m: Mask, mode: SelectMode, label: &str) -> bool {
         let (cw, ch) = (self.sprite.width, self.sprite.height);
         let new = m.normalized(cw, ch).map_or_else(
             // Fuera del lienzo no hay nada que elegir.

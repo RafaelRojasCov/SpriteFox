@@ -709,6 +709,11 @@ impl Engine {
         Ok(self.doc.select_color(layer, frame, x, y, o, mode(mode_)))
     }
 
+    /// Selección mágica: los objetos que se ven dentro del rectángulo. False si no hay ninguno.
+    pub fn select_objects(&mut self, frame: u32, x: i32, y: i32, w: i32, h: i32, mode_: &str) -> bool {
+        self.doc.select_objects(frame, x, y, w, h, mode(mode_))
+    }
+
     pub fn select_all(&mut self) -> bool {
         self.doc.select_all()
     }
@@ -776,6 +781,11 @@ impl Engine {
 
     pub fn clear_selection(&mut self, layers: &[u32], from: u32, to: u32, label: &str) -> Result<bool, JsError> {
         self.doc.clear_selection_in(layers, (from, to), label).map_err(js)
+    }
+
+    /// Invierte los colores de lo seleccionado (o del cel entero). False si no había nada.
+    pub fn invert_colors(&mut self, layers: &[u32], from: u32, to: u32) -> Result<bool, JsError> {
+        self.doc.invert_colors(layers, (from, to)).map_err(js)
     }
 
     /// Pega una imagen en cada capa de `layers`: `data` son sus píxeles, seguidos.
