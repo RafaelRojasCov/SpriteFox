@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { Checkbox as RCheckbox, Select as RSelect, Slider as RSlider, Switch as RSwitch, ToggleGroup } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
@@ -161,10 +161,18 @@ export function TextField({
   placeholder?: string;
 }) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  // Los diálogos ya enfocan el suyo; esto es para las ventanitas, también si el campo aparece con ella abierta.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const t = setTimeout(() => input.current !== document.activeElement && input.current?.focus());
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm text-text-muted">{label}</label>
       <input
+        ref={input}
         id={id}
         data-autofocus={autoFocus || undefined}
         value={value}

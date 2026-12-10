@@ -1,5 +1,5 @@
 /** La ventana (S03): barra de título con pestañas, Inicio o el editor, diálogos y avisos. */
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { Tooltip } from "radix-ui";
 import { House } from "lucide-react";
 import { clsx } from "clsx";
@@ -108,7 +108,8 @@ export function App() {
   const theme = useApp((s) => s.theme);
   const uiScale = useApp((s) => s.uiScale);
 
-  useEffect(() => installKeyboard(), []);
+  // Antes de que se vea nada: si no, un atajo muy rápido se pierde.
+  useLayoutEffect(() => installKeyboard(), []);
   useEffect(() => void installClaudeBridge(), []);
   useEffect(() => installRecovery(), []);
   useEffect(() => installPen(), []);

@@ -67,6 +67,16 @@ export const tauriPlatform: Platform = {
     });
     return () => void p.then((un) => un());
   },
+  onOpenRequest(cb) {
+    // Las rutas esperan en el lado nativo: al arrancar llegan antes de que se escuche.
+    const take = async () => {
+      const paths = await invoke<string[]>("opened_take");
+      if (paths.length) cb(paths);
+    };
+    const p = listen("files:opened", () => void take());
+    void p.then(take);
+    return () => void p.then((un) => un());
+  },
   async quit() {
     await getCurrentWindow().destroy();
   },

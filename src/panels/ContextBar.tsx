@@ -1,4 +1,5 @@
 /** Barra de contexto (S06): opciones de la herramienta activa, rejillas y papel cebolla. */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleHelp, Droplet, FlipHorizontal2, Grid3x3, PictureInPicture2, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
 import { useShortcuts } from "../commands/registry";
 import { Button, IconButton } from "../ui/button";
@@ -301,6 +302,30 @@ function DitherPopover() {
   );
 }
 
+/** Las opciones de la herramienta. Si no caben se desplazan de lado, y se desvanecen por donde siguen. */
+function Options({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  const look = useCallback(() => {
+    const el = box.current!;
+    const now = { before: el.scrollLeft > 1, after: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
+    setMore((m) => (m.before === now.before && m.after === now.after ? m : now));
+  }, []);
+  // Sin lista de dependencias: con otra herramienta, o al cambiar una opción, miden otra cosa.
+  useLayoutEffect(look);
+  useEffect(() => {
+    const ro = new ResizeObserver(look);
+    ro.observe(box.current!);
+    return () => ro.disconnect();
+  }, [look]);
+  const mask = `linear-gradient(to right, transparent, black ${more.before ? "2rem" : "0"}, black calc(100% - ${more.after ? "2rem" : "0rem"}), transparent)`;
+  return (
+    <div ref={box} onScroll={look} className="flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto px-2.5" style={more.before || more.after ? { maskImage: mask } : undefined}>
+      {children}
+    </div>
+  );
+}
+
 export function ContextBar({ doc }: { doc: Doc }) {
   const k = useShortcuts();
   const s = useApp();
@@ -318,7 +343,8 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const setGradient = (p: Partial<AppState["gradient"]>) => set({ gradient: { ...s.gradient, ...p } });
 
   return (
-    <div role="toolbar" aria-label={`Opciones de ${toolName[t]}`} className="flex h-9 shrink-0 items-center gap-3 overflow-x-auto border-b border-l border-border bg-surface px-2.5">
+    <div role="toolbar" aria-label={`Opciones de ${toolName[t]}`} className="flex h-9 shrink-0 items-center border-b border-l border-border bg-surface">
+      <Options>
       {selecting && (
         <>
           <Segmented
@@ -501,7 +527,8 @@ export function ContextBar({ doc }: { doc: Doc }) {
       ) : null}
       {t === "hand" && <span className="text-sm text-text-muted">Arrastra para desplazar. La rueda y el trackpad también desplazan.</span>}
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}
-      <div className="flex-1" />
+      </Options>
+      <div className="flex shrink-0 items-center gap-3 px-2.5">
       <GridPopover doc={doc} />
       <IconButton label="Papel cebolla" shortcut={k("view.onion")} description="Muestra en transparencia los frames vecinos" tooltipSide="bottom" toggle active={s.onion} onClick={() => set({ onion: !s.onion })}>
         <OnionSkin size={16} />
@@ -512,6 +539,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
       <IconButton label="Vista previa" shortcut={k("view.preview")} description="El sprite en pequeño, como se vería de lejos" tooltipSide="bottom" toggle active={s.preview.open} onClick={() => setPreview({ open: !s.preview.open })}>
         <PictureInPicture2 size={16} />
       </IconButton>
+      </div>
     </div>
   );
 }

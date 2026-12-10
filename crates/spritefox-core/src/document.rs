@@ -549,7 +549,8 @@ pub struct Document {
     pub ids: Ids,
     pub revision: u64,
     saved_revision: u64,
-    saved_undo_len: usize,
+    /// Por dónde iba el historial al guardar (ver `History::mark`).
+    saved_mark: u64,
     stroke: Option<Stroke>,
     /// Contenido de la selección levantado para moverlo, escalarlo o girarlo.
     pub(crate) floating: Option<crate::selection::Floating>,
@@ -654,7 +655,7 @@ impl Document {
 
     pub fn from_sprite(mut sprite: Sprite, ids: Ids) -> Self {
         crate::cels::normalize(&mut sprite);
-        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_undo_len: 0, stroke: None, floating: None, last_selection: None, brush: None, shade: Default::default(), windows: Vec::new(), lost: Vec::new() }
+        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_mark: 0, stroke: None, floating: None, last_selection: None, brush: None, shade: Default::default(), windows: Vec::new(), lost: Vec::new() }
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -663,7 +664,12 @@ impl Document {
 
     pub fn mark_saved(&mut self) {
         self.saved_revision = self.revision;
-        self.saved_undo_len = self.history.undo.len();
+        self.saved_mark = self.history.mark();
+    }
+
+    /// Ha cambiado algo que no va en el archivo.
+    pub(crate) fn still_saved(&mut self) {
+        self.saved_revision = self.revision;
     }
 
     /// Lo abierto viene de una copia de recuperación: aún no está guardado.
@@ -2073,9 +2079,7 @@ impl Document {
         let r = self.history.undo(&mut self.sprite);
         if r.is_some() {
             self.changed();
-            if self.history.undo.len() == self.saved_undo_len && self.saved_revision != 0 {
-                self.saved_revision = self.revision;
-            }
+            self.saved_again();
         }
         r
     }
@@ -2088,11 +2092,16 @@ impl Document {
         let r = self.history.redo(&mut self.sprite);
         if r.is_some() {
             self.changed();
-            if self.history.undo.len() == self.saved_undo_len {
-                self.saved_revision = self.revision;
-            }
+            self.saved_again();
         }
         r
+    }
+
+    /// Si al deshacer o rehacer se ha vuelto a lo guardado, no hay nada por guardar.
+    fn saved_again(&mut self) {
+        if self.saved_revision != 0 && self.history.mark() == self.saved_mark {
+            self.saved_revision = self.revision;
+        }
     }
 }
 
@@ -2108,16 +2117,14 @@ fn remove_frame(sp: &mut Sprite, idx: FrameIdx) {
     sp.s.cels.retain(|(_, f), _| *f != idx);
     sp.s.frames.remove(idx as usize);
     shift_frames(sp, idx + 1, -1);
-    let n = sp.s.frames.len() as u32;
     sp.s.tags.retain_mut(|t| {
-        if t.from > idx {
-            t.from -= 1;
+        // La que solo tenía ese frame se va con él.
+        if (t.from, t.to) == (idx, idx) {
+            return false;
         }
-        if t.to >= idx && t.to > 0 && (t.to > idx || t.to >= n) {
-            t.to -= 1;
-        }
-        t.to = t.to.min(n - 1);
-        t.from <= t.to
+        t.from -= (t.from > idx) as u32;
+        t.to -= (t.to >= idx) as u32;
+        true
     });
 }
 

@@ -69,7 +69,7 @@ export type DialogState =
   | { kind: "importSheet"; name: string; sheet: Engine }
   /** `apart`: también se pueden abrir por separado. */
   | { kind: "sequence"; name: string; files: OpenedFile[]; sprite: Engine; mixed: boolean; apart: boolean }
-  | { kind: "unsaved"; docId: string; then: "close" | "quit" }
+  | { kind: "unsaved"; docId: string; then: "close" | "quit"; discard?: string[] }
   | { kind: "saveError"; docId: string; message: string }
   | { kind: "layer"; layerId: number }
   | { kind: "frame" }
@@ -575,6 +575,20 @@ export async function importSheet() {
 }
 
 /** Soltados en la ventana: los proyectos se abren; las imágenes, con un sprite abierto, entran como capas. */
+/** El sistema pide abrir estos archivos: cada uno en su pestaña. */
+export async function openRequested(paths: string[]) {
+  const files: OpenedFile[] = [];
+  for (const p of paths) {
+    try {
+      files.push(await platform.readPath(p));
+    } catch (err) {
+      toast({ kind: "error", title: `No se pudo abrir ${baseName(p)}. ${String((err as Error).message ?? err)}` });
+    }
+  }
+  openAll(files);
+  if (files.length === 1 && isImage(files[0])) void offerSequence(files[0]);
+}
+
 export function dropFiles(files: OpenedFile[]) {
   const layers = activeDoc() ? files.filter(isImage) : [];
   if (layers.length) addAsLayers(layers);
@@ -636,11 +650,15 @@ export function closeDoc(id: string, force = false) {
   d.engine.free();
 }
 
-/** Cierra la app si no hay cambios sin guardar; si los hay, pregunta por el primero. */
-export function requestQuit(): boolean {
-  const dirty = get().docs.find((d) => d.meta.dirty);
+/**
+ * ¿Se puede cerrar la app? Si hay cambios sin guardar, pregunta por el primero.
+ * `discard`: los que ya se ha dicho que no se guardan. Siguen abiertos hasta el
+ * final, por si se cancela.
+ */
+export function requestQuit(discard: string[] = []): boolean {
+  const dirty = get().docs.find((d) => d.meta.dirty && !discard.includes(d.id));
   if (!dirty) return true;
-  set({ activeId: dirty.id, dialog: { kind: "unsaved", docId: dirty.id, then: "quit" } });
+  set({ activeId: dirty.id, dialog: { kind: "unsaved", docId: dirty.id, then: "quit", discard } });
   return false;
 }
 

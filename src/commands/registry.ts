@@ -12,7 +12,7 @@ import { accelerator, matches, prettyKeys } from "./keys";
 import { holdBegin, holdCancel, holdEnd } from "../state/tempTool";
 import {
   activeDoc, addFrame, addLayer, closeDoc, frameSpan, mergeLayers, openDialog, redo, requestQuit, run, saveDoc, say, setFrame, undo, useApp,
-  dropFiles, flipView, chosenCels, chosenLayers, importSheet, loadPalette, openAsLayers, openSequence, savePalette, toast, zoomFit, zoomStep, zoomTo, type DialogState, type Keymap, type ToolId,
+  dropFiles, flipView, chosenCels, chosenLayers, importSheet, loadPalette, openAsLayers, openRequested, openSequence, savePalette, toast, zoomFit, zoomStep, zoomTo, type DialogState, type Keymap, type ToolId,
 } from "../state/store";
 import {
   cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertSelection, newFromClipboard, newFromSelection, nudge, paste, reselect, selectAll, transform,
@@ -43,11 +43,13 @@ const dialog = (d: DialogState) => () => set({ dialog: d });
 const tool = (t: ToolId) => () => set({ tool: t });
 
 /** Va a un control de la ventana y lo pulsa; si hace falta, con la herramienta que lo enseña. */
+/** Cuando el buscador de comandos ya ha devuelto el foco: si no, al volver cierra la ventanita recién abierta. */
+const afterSearch = (fn: () => void) => () => void setTimeout(fn, 60);
+
 const go = (label: string, t?: ToolId) => () => {
   const find = () => document.querySelector<HTMLElement>(`button[aria-label^="${label}"]`);
   if (t && !find()) set({ tool: t });
-  // Cuando la paleta de comandos ya ha devuelto el foco.
-  setTimeout(() => find()?.click(), 60);
+  afterSearch(() => find()?.click())();
 };
 
 const resizeBrush = (by: number) => {
@@ -253,8 +255,8 @@ export const commands: Command[] = [
   })),
   { id: "view.palette", label: "Paleta de comandos", keys: "mod+k", group: "Ver", run: () => set({ palette: true }) },
   { id: "view.paletteCtrl", label: "Paleta de comandos", keys: "ctrl+space", group: "Ver", run: () => set({ palette: true }) },
-  { id: "palette.manage", label: "Paletas…", group: "Ver", run: () => set({ paletteManager: "list" }), enabled: hasDoc },
-  { id: "palette.ramp", label: "Rampa entre el color frontal y el de fondo…", group: "Ver", run: () => set({ paletteManager: "ramp" }), enabled: hasDoc },
+  { id: "palette.manage", label: "Paletas…", group: "Ver", run: afterSearch(() => set({ paletteManager: "list" })), enabled: hasDoc },
+  { id: "palette.ramp", label: "Rampa entre el color frontal y el de fondo…", group: "Ver", run: afterSearch(() => set({ paletteManager: "ramp" })), enabled: hasDoc },
   { id: "palette.next", label: "Color siguiente de la paleta", keys: "]", group: "Ver", run: () => stepColor(1), enabled: hasDoc },
   { id: "palette.prev", label: "Color anterior de la paleta", keys: "[", group: "Ver", run: () => stepColor(-1), enabled: hasDoc },
   { id: "palette.update", label: "Actualizar el color de la paleta", group: "Ver", run: go("Actualizar el color"), enabled: hasDoc },
@@ -386,8 +388,10 @@ export function installKeyboard() {
   });
   platform.onCloseRequested(() => requestQuit());
   const offDrop = platform.onFileDrop(dropFiles);
+  const offOpen = platform.onOpenRequest((paths) => void openRequested(paths));
   return () => {
     offDrop();
+    offOpen();
     window.removeEventListener("keydown", onKey);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", holdCancel);

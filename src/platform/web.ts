@@ -117,6 +117,9 @@ export const webPlatform: Platform = {
       window.removeEventListener("drop", drop);
     };
   },
+  onOpenRequest() {
+    return () => {};
+  },
   async quit() {},
   setTitle(title) {
     document.title = title;

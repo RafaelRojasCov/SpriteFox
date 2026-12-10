@@ -198,12 +198,17 @@ impl Document {
         if new == self.sprite.selection {
             return false;
         }
+        let clean = !self.is_dirty();
         let before = std::mem::replace(&mut self.sprite.selection, new.clone());
         if before.is_some() {
             self.last_selection = before.clone();
         }
         self.history.push(Entry { label: label.into(), ops: vec![Op::Selection { before, after: new }] });
         self.changed();
+        // Lo seleccionado no va en el archivo: no hay nada nuevo que guardar.
+        if clean {
+            self.still_saved();
+        }
         true
     }
 

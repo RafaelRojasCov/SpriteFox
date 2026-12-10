@@ -36,6 +36,13 @@ pub struct Entry {
     pub ops: Vec<Op>,
 }
 
+impl Entry {
+    /// ¿Cambia el dibujo, o solo lo seleccionado?
+    fn draws(&self) -> bool {
+        self.ops.iter().any(|op| !matches!(op, Op::Selection { .. }))
+    }
+}
+
 #[derive(Default, Debug)]
 pub struct History {
     pub undo: Vec<Entry>,
@@ -44,6 +51,11 @@ pub struct History {
     pub budget: usize,
     /// Entradas añadidas desde el principio (no baja al descartar ni al deshacer).
     pub pushed: u64,
+    /// El número de cada entrada de `undo` y de `redo`.
+    undo_ids: Vec<u64>,
+    redo_ids: Vec<u64>,
+    /// El último cambio del dibujo entre las entradas descartadas.
+    dropped: u64,
 }
 
 fn copy_rect(img: &Image, x: u32, y: u32, w: u32, h: u32) -> Vec<u8> {
@@ -131,7 +143,7 @@ impl Op {
 
 impl History {
     pub fn new() -> Self {
-        History { undo: Vec::new(), redo: Vec::new(), budget: 256 * 1024 * 1024, pushed: 0 }
+        History { budget: 256 * 1024 * 1024, ..Default::default() }
     }
 
     pub fn push(&mut self, entry: Entry) {
@@ -139,11 +151,17 @@ impl History {
             return;
         }
         self.redo.clear();
+        self.redo_ids.clear();
         self.undo.push(entry);
         self.pushed += 1;
+        self.undo_ids.push(self.pushed);
         let mut total: usize = self.undo.iter().flat_map(|e| e.ops.iter()).map(Op::size).sum();
         while total > self.budget && self.undo.len() > 1 {
             let old = self.undo.remove(0);
+            let id = self.undo_ids.remove(0);
+            if old.draws() {
+                self.dropped = id;
+            }
             total -= old.ops.iter().map(Op::size).sum::<usize>();
         }
     }
@@ -155,6 +173,7 @@ impl History {
         }
         let label = e.label.clone();
         self.redo.push(e);
+        self.redo_ids.extend(self.undo_ids.pop());
         Some(label)
     }
 
@@ -165,6 +184,13 @@ impl History {
         }
         let label = e.label.clone();
         self.undo.push(e);
+        self.undo_ids.extend(self.redo_ids.pop());
         Some(label)
+    }
+
+    /// El último cambio del dibujo que está hecho (0 si ninguno). Dos veces el
+    /// mismo número es el mismo dibujo; lo seleccionado no cuenta.
+    pub fn mark(&self) -> u64 {
+        self.undo.iter().zip(&self.undo_ids).rev().find(|(e, _)| e.draws()).map_or(self.dropped, |(_, &id)| id)
     }
 }

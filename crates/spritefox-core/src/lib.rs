@@ -189,6 +189,47 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_loses_the_frames_that_are_removed() {
+        let (mut d, _) = four_frames();
+        for (from, to, name) in [(1, 1, "sola"), (0, 1, "acaba"), (1, 2, "empieza"), (2, 3, "después")] {
+            d.tag_add(from, to, name).unwrap();
+        }
+        d.frame_remove(1).unwrap();
+        let tags: Vec<_> = d.sprite.s.tags.iter().map(|t| (t.name.as_str(), t.from, t.to)).collect();
+        assert_eq!(tags, [("acaba", 0, 0), ("empieza", 1, 1), ("después", 1, 2)]);
+        d.undo();
+        assert_eq!(d.sprite.s.tags.len(), 4);
+    }
+
+    #[test]
+    fn only_what_goes_in_the_file_is_unsaved() {
+        let mut d = doc(4, 4, 1);
+        let l = layer(&d);
+        let dot = |d: &mut Document, x: i32| {
+            d.stroke_begin(l, 0, StrokeSettings { color: [255, 0, 0, 255], ..Default::default() }, x, 0).unwrap();
+            d.stroke_end();
+        };
+        dot(&mut d, 0);
+        d.mark_saved();
+        // Lo seleccionado no se guarda.
+        d.select_all();
+        assert!(!d.is_dirty());
+        dot(&mut d, 1);
+        assert!(d.is_dirty());
+        d.undo();
+        assert!(!d.is_dirty());
+        d.undo();
+        assert!(!d.is_dirty());
+        d.undo();
+        assert!(d.is_dirty(), "sin lo que se guardó");
+        // Tantos pasos como al guardar, pero no los mismos.
+        dot(&mut d, 2);
+        dot(&mut d, 3);
+        d.undo();
+        assert!(d.is_dirty());
+    }
+
+    #[test]
     fn layers_move_several_places_in_one_step() {
         let mut d = doc(4, 4, 1);
         let a = layer(&d);

@@ -760,16 +760,18 @@ function SequenceDialog({ name, files, sprite, mixed, apart }: Extract<DialogSta
 
 /* ───────────── S29 Cambios sin guardar ───────────── */
 
-function UnsavedDialog({ docId, then }: { docId: string; then: "close" | "quit" }) {
+function UnsavedDialog({ docId, then, discard = [] }: { docId: string; then: "close" | "quit"; discard?: string[] }) {
   const doc = useApp((s) => s.docs.find((d) => d.id === docId));
   if (!doc) return null;
-  const proceed = async () => {
+  /** `saved`: ya está guardado. */
+  const proceed = async (saved = false) => {
     close();
-    closeDoc(docId, true);
-    if (then === "quit" && requestQuit()) {
-      await recoveryIdle();
-      await platform.quit();
-    }
+    if (then === "close") return closeDoc(docId, true);
+    const lost = saved ? discard : [...discard, docId];
+    if (!requestQuit(lost)) return;
+    for (const id of lost) closeDoc(id, true);
+    await recoveryIdle();
+    await platform.quit();
   };
   return (
     <Dialog
@@ -783,7 +785,7 @@ function UnsavedDialog({ docId, then }: { docId: string; then: "close" | "quit" 
       actions={<>
         <Button variant="ghost" className="mr-auto" aria-keyshortcuts="Meta+Backspace" title="No guardar (⌘⌫)" onClick={() => void proceed()}>No guardar</Button>
         <DialogClose asChild><Button>Cancelar</Button></DialogClose>
-        <Button variant="primary" data-autofocus onClick={async () => { if (await saveDoc(docId)) await proceed(); }}>Guardar</Button>
+        <Button variant="primary" data-autofocus onClick={async () => { if (await saveDoc(docId)) await proceed(true); }}>Guardar</Button>
       </>}
     />
   );
@@ -1467,7 +1469,7 @@ export function DialogHost() {
     case "sheet": return <SheetDialog doc={doc!} />;
     case "sequence": return <SequenceDialog {...dialog} />;
     case "importSheet": return <ImportSheetDialog name={dialog.name} sheet={dialog.sheet} />;
-    case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} />;
+    case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} discard={dialog.discard} />;
     case "saveError": return <SaveErrorDialog docId={dialog.docId} message={dialog.message} />;
     case "layer": return <LayerDialog key={dialog.layerId} doc={doc!} layerId={dialog.layerId} />;
     case "frame": return <FrameDialog doc={doc!} />;

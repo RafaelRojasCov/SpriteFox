@@ -13,7 +13,7 @@ import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
 import { commitFloating, editFrames, liftSelection, setFloating, step, targets, tellSkipped } from "../state/selection";
-import { pans, zoomAnchor } from "../state/view";
+import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
@@ -248,6 +248,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const z = d.zoom;
 
     // Zoom alrededor del cursor (o del centro): el punto bajo él no se mueve.
+    // Si aún no tiene sitio (al abrirlo o al ajustarlo a la ventana), se centra sin más.
+    if (lastZoom.current !== z && !pans.has(d.id)) lastZoom.current = z;
     if (lastZoom.current !== z) {
       const p = pan();
       const a = zoomAnchor.current ?? { x: w / 2, y: h / 2 };
@@ -627,8 +629,13 @@ export function CanvasView({ doc }: { doc: Doc }) {
   useLayoutEffect(() => {
     const el = wrap.current!;
     const ro = new ResizeObserver(() => {
-      const r = el.getBoundingClientRect();
-      size.current = { w: r.width, h: r.height };
+      const { width: w, height: h } = el.getBoundingClientRect();
+      const { id } = docRef.current;
+      const was = viewSizes.get(id);
+      const p = pans.get(id);
+      if (was && p) pans.set(id, { x: p.x + (w - was.w) / 2, y: p.y + (h - was.h) / 2 });
+      viewSizes.set(id, { w, h });
+      size.current = { w, h };
       schedule();
     });
     ro.observe(el);

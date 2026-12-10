@@ -57,6 +57,8 @@ export interface Platform {
   quit(): Promise<void>;
   /** Archivos soltados sobre la ventana. */
   onFileDrop(cb: (files: OpenedFile[]) => void): () => void;
+  /** El sistema pide abrir estas rutas (doble clic en el Finder, «Abrir con»…). */
+  onOpenRequest(cb: (paths: string[]) => void): () => void;
   setTitle(title: string): void;
   setMenuState(state: Record<string, boolean>): void;
   /** Atajos del menú de macOS: { id: atajo, o null si ya no tiene }. */

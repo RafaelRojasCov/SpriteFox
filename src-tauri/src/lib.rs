@@ -328,6 +328,16 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &window, &help])
 }
 
+/// Lo que macOS ha pedido abrir (doble clic en el Finder, «Abrir con»…) y el
+/// webview aún no ha recogido: al arrancar, llega antes de que escuche.
+#[derive(Default)]
+struct Opened(std::sync::Mutex<Vec<String>>);
+
+#[tauri::command]
+fn opened_take(opened: tauri::State<'_, Opened>) -> Vec<String> {
+    std::mem::take(&mut *opened.0.lock().unwrap())
+}
+
 /// El webview contesta una llamada de Claude.
 #[tauri::command]
 fn mcp_reply(id: u64, reply: String) {
@@ -346,6 +356,7 @@ pub fn run() {
     rename::adopt();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(Opened::default())
         .menu(build_menu)
         .on_menu_event(|app, event| {
             let id = event.id().as_ref().to_string();
@@ -376,13 +387,21 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, file_sequence, file_write_atomic, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
+        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, opened_take, file_sequence, file_write_atomic, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
         .build(tauri::generate_context!())
         .expect("no se pudo arrancar SpriteFox")
-        .run(|_, e| {
-            if let RunEvent::Exit = e {
-                mcp::stop_bridge();
+        .run(|app, e| match e {
+            RunEvent::Exit => mcp::stop_bridge(),
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                let paths = urls.iter().filter_map(|u| u.to_file_path().ok()).map(|p| p.to_string_lossy().into_owned());
+                app.state::<Opened>().0.lock().unwrap().extend(paths);
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.unminimize();
+                    let _ = w.emit("files:opened", ());
+                }
             }
+            _ => {}
         });
 }
 
