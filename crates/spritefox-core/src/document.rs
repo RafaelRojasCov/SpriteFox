@@ -464,6 +464,8 @@ pub struct Meta {
     pub tags: Vec<TagMeta>,
     pub palette: Vec<String>,
     pub palette_groups: Vec<PaletteGroup>,
+    pub palettes: Vec<PaletteMeta>,
+    pub palette_at: usize,
     pub revision: u64,
     pub dirty: bool,
     pub undo_label: Option<String>,
@@ -472,6 +474,13 @@ pub struct Meta {
     pub selection: Option<Rect>,
     /// Transformación en curso del contenido flotante.
     pub floating: Option<crate::selection::Transform>,
+}
+
+#[derive(Serialize)]
+pub struct PaletteMeta {
+    pub id: u32,
+    pub name: String,
+    pub colors: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -646,6 +655,8 @@ impl Document {
                 tags: vec![],
                 palette,
                 palette_groups: vec![],
+                palettes: vec![],
+                palette_at: 0,
             },
             images,
             selection: None,
@@ -735,6 +746,8 @@ impl Document {
                 .collect(),
             palette: sp.s.palette.iter().map(|&c| rgba_to_hex(c)).collect(),
             palette_groups: sp.s.palette_groups.clone(),
+            palettes: sp.s.palettes.iter().map(|p| PaletteMeta { id: p.id, name: p.name.clone(), colors: p.colors.iter().map(|&c| rgba_to_hex(c)).collect() }).collect(),
+            palette_at: sp.s.palette_at,
             revision: self.revision,
             dirty: self.is_dirty(),
             undo_label: self.history.undo.last().map(|e| e.label.clone()),

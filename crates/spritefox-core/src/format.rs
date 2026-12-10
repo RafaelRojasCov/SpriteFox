@@ -19,6 +19,10 @@ struct Manifest {
     palette: Vec<PaletteJson>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     palette_groups: Vec<PaletteGroupJson>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    palettes: Vec<ExtraPaletteJson>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    palette_at: usize,
     layers: Vec<LayerJson>,
     frames: Vec<FrameJson>,
     cels: Vec<CelJson>,
@@ -30,6 +34,17 @@ struct Manifest {
 struct PaletteGroupJson {
     name: String,
     start: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExtraPaletteJson {
+    name: String,
+    #[serde(default)]
+    colors: Vec<String>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 #[derive(Serialize, Deserialize)]
@@ -274,6 +289,8 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
         },
         palette: sp.s.palette.iter().map(|&c| PaletteJson { rgba: rgba_to_hex(c) }).collect(),
         palette_groups: sp.s.palette_groups.iter().map(|g| PaletteGroupJson { name: g.name.clone(), start: g.start }).collect(),
+        palettes: sp.s.palettes.iter().map(|p| ExtraPaletteJson { name: p.name.clone(), colors: p.colors.iter().map(|&c| rgba_to_hex(c)).collect() }).collect(),
+        palette_at: sp.s.palette_at,
         layers: sp
             .s
             .layers
@@ -468,6 +485,17 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 g.sort_by_key(|g| g.start);
                 g
             },
+            palettes: m
+                .palettes
+                .iter()
+                .take(crate::palettes::MAX_PALETTES)
+                .map(|p| ExtraPalette {
+                    id: ids.next_id(),
+                    name: crate::palettes::clean_name(&p.name).unwrap_or_else(|_| "Paleta".into()),
+                    colors: p.colors.iter().filter_map(|c| hex_to_rgba(c)).take(256).collect(),
+                })
+                .collect(),
+            palette_at: m.palette_at.min(m.palettes.len().min(crate::palettes::MAX_PALETTES)),
         },
         images,
         selection: None,
@@ -517,6 +545,8 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             tags: vec![],
             palette: default_palette(),
             palette_groups: vec![],
+            palettes: vec![],
+            palette_at: 0,
         },
         images,
         selection: None,

@@ -26,6 +26,7 @@ mod palette_groups;
 mod polygon;
 pub mod ratio;
 pub mod palette_io;
+pub mod palettes;
 pub mod pen;
 pub mod reference;
 pub mod render;

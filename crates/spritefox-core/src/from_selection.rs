@@ -82,7 +82,7 @@ impl Document {
         }
 
         let mut ids = Ids::new(seed);
-        for id in cut.keys().chain(s.layers.iter().map(|l| &l.id)).chain(s.palette_groups.iter().map(|g| &g.id)) {
+        for id in cut.keys().chain(s.layers.iter().map(|l| &l.id)).chain(s.palette_groups.iter().map(|g| &g.id)).chain(s.palettes.iter().map(|p| &p.id)) {
             ids.bump_past(*id);
         }
         s.layers.iter_mut().for_each(|l| l.uuid = ids.uuid());

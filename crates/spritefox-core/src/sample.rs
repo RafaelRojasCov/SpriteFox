@@ -110,6 +110,8 @@ pub fn sample(seed: u64) -> Document {
             tags: vec![Tag { uuid: ids.uuid(), name: "Mecer".into(), from: 0, to: 3, direction: Direction::PingPong, repeat: 0, color: [111, 207, 106, 255] }],
             palette: default_palette(),
             palette_groups: vec![],
+            palettes: vec![],
+            palette_at: 0,
         },
         images,
         selection: None,

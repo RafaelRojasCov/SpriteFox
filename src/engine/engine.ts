@@ -100,6 +100,9 @@ export interface Meta {
   palette: string[];
   /** Grupos de la paleta, por orden: cada uno llega hasta donde empieza el siguiente. */
   palette_groups: { id: number; name: string; start: number }[];
+  /** Las demás paletas, por orden, y cuántas van antes que la del sprite. */
+  palettes: { id: number; name: string; /** #rrggbbaa */ colors: string[] }[];
+  palette_at: number;
   revision: number;
   dirty: boolean;
   undo_label: string | null;
@@ -148,6 +151,9 @@ export const TAG_COLOR_NAMES: Record<string, string> = {
   "#d0605eff": "Rojo", "#9a7bd0ff": "Violeta", "#4fb3a5ff": "Turquesa", "#9a9a9aff": "Gris",
 };
 export const withAlpha = (hex: string) => (hex.length === 7 ? `${hex}ff` : hex);
+
+/** El id de la paleta del sprite entre todas: los de las demás empiezan en 1. */
+export const SPRITE_PALETTE = 0;
 
 /** Un tramo de la paleta: los colores sin grupo (`id` null) o los de un grupo. */
 export interface PaletteSection { id: number | null; name: string; start: number; colors: string[] }

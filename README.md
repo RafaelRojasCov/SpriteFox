@@ -11,7 +11,7 @@ Editor de pixel art y animación para macOS.
 - **Selección**: marco, lazo y varita; mover, escalar, girar y sacar lo elegido a un sprite nuevo.
 - **Capas y animación**: grupos, modos de fusión, máscaras de recorte, imágenes de referencia, frames, etiquetas y papel cebolla.
 - **Vista**: silueta en negro para juzgar la forma, y una vista previa que flota o se ancla, con su propio zoom.
-- **Color**: selector HSL y RGB, paletas con grupos y un gestor de paletas.
+- **Color**: selector HSL y RGB, paletas con grupos y un gestor de paletas. Varias paletas a la vez, y los colores se arrastran de una a otra o fuera para quitarlos.
 - **Archivos**: guarda en `.spritefox`; abre y exporta PNG, GIF y `.ase`, y exporta sprite sheets, con los frames vacíos o sin ellos. Píxeles cuadrados, 2:1 o 1:2.
 - **Conexión con Claude**: un servidor MCP integrado para que Claude lea y dibuje tus sprites.
 

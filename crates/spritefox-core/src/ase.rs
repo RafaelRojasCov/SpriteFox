@@ -636,6 +636,8 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             tags,
             palette,
             palette_groups: vec![],
+            palettes: vec![],
+            palette_at: 0,
         },
         images,
         selection: None,

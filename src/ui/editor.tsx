@@ -150,6 +150,7 @@ export function ColorPair({
  */
 export function PaletteGrid({
   colors, fg, bg, linked = -1, marked, onPick, columns = colors.length > 64 ? 12 : 8, offset = 0, label = `Paleta, ${colors.length} colores`, empty = "Esta paleta está vacía. Añade un color con el botón +.",
+  description = "Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Mayúsculas o Comando y clic: los colores para sombrear.",
 }: {
   colors: string[];
   fg: number;
@@ -164,6 +165,8 @@ export function PaletteGrid({
   offset?: number;
   label?: string;
   empty?: string;
+  /** Qué se puede hacer, para los lectores de pantalla. */
+  description?: string;
 }) {
   if (colors.length === 0) {
     return (
@@ -176,7 +179,7 @@ export function PaletteGrid({
     <div
       role="group"
       aria-label={label}
-      aria-description="Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Mayúsculas o Comando y clic: los colores para sombrear."
+      aria-description={description}
       onKeyDown={(e) => roving(e, "grid", columns)}
       className="relative grid overflow-hidden rounded-sm bg-bg after:pointer-events-none after:absolute after:inset-0 after:rounded-sm after:ring-1 after:ring-text-muted/30 after:ring-inset"
       style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
