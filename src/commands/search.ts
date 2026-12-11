@@ -161,6 +161,7 @@ export const KEYWORDS: Record<string, string> = {
   "palette.save": "save export palette colors swatches hex gpl pal exportar colores muestras",
   "app.preferences": "preferences settings options theme dark light claude mcp scale tema oscuro claro escala opciones configuración preferencias",
   "help.shortcuts": "keyboard shortcuts hotkeys keys teclas",
+  "help.claude": "help claude mcp ai ia inteligencia artificial server tools commands servidor herramientas comandos conectar connect conexión ayuda guía",
   "help.guide": "help guide tutorial tour start onboarding ayuda empezar guía",
 };
 
@@ -175,7 +176,7 @@ export const MENU: Record<string, string> = Object.fromEntries(
     Capa: "layer.new layer.addReference layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip",
     Frame: "frame.new frame.newEmpty frame.copy frame.delete frame.properties tag.loop tag.new frame.play",
     Ver: "view.grids view.snap view.onion view.thumbnails view.silhouette view.preview view.tiled view.flip view.zoomIn view.zoomOut view.zoomFit",
-    Ayuda: "help.shortcuts help.guide view.palette",
+    Ayuda: "help.shortcuts help.guide help.claude view.palette",
   }).flatMap(([menu, ids]) => ids.split(" ").map((id) => [id, menu])),
 );
 
@@ -275,6 +276,7 @@ const PLACE: Record<string, string> = {
   "frame.first": PLAYER,
   "frame.last": PLAYER,
   "frame.play": PLAYER,
+  "help.claude": "Ajustes, en Conexión con Claude",
 };
 
 /** Dónde está un comando, para encontrarlo la próxima vez sin buscar. */

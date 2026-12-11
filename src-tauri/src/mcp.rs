@@ -428,6 +428,8 @@ mod tests {
         assert_eq!(call("export_png", json!({ "path": seen.to_string_lossy(), "skip_empty": true }))["isError"], false);
         assert!(seen.exists());
         assert_eq!(call("save_file", json!({}))["isError"], true);
+        // Cada llamada vuelve a abrir el archivo: no hay pasos que deshacer (lo dice la ayuda).
+        assert_eq!(call("undo", json!({}))["content"][0]["text"], "No hay nada que deshacer.");
         let _ = fs::remove_dir_all(dir);
     }
 

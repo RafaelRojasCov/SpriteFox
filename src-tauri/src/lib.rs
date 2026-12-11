@@ -325,6 +325,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let help = Submenu::with_items(app, "Ayuda", true, &[
             &item(app, "view.palette", "Buscar un comando…", None)?,
             &item(app, "help.guide", "Primeros pasos", None)?,
+            &item(app, "help.claude", "Usar SpriteFox con Claude (MCP)", None)?,
             &item(app, "help.shortcuts", "Atajos de teclado", Some("CmdOrCtrl+Alt+Shift+K"))?,
         ])?;
     Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &window, &help])
