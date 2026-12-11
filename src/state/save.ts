@@ -80,7 +80,7 @@ async function writeProject(id: string, target: SaveTarget) {
     throw err;
   }
   patchDoc(id, { target, path: target.path, name: target.name });
-  if (target.path) remember(target.path);
+  if (target.path) remember(target.path, d.engine);
   refresh(id);
   say(`Guardado: ${target.name}`);
 }

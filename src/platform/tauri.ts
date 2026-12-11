@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { askFiles } from "../state/openRequest";
 import { askWhere } from "../state/saveRequest";
+import { staleThumb } from "../state/recentThumbs";
 import { tauriFolders } from "./folders";
 import { baseName, isSprite, stripExt, type FileKind, type Platform, type SaveTarget } from "./index";
 
@@ -24,8 +25,8 @@ export const tauriPlatform: Platform = {
     const paths = await askFiles(kind, multiple);
     return Promise.all(paths.map((p) => this.readPath(p)));
   },
-  async readPath(path) {
-    const buf = await invoke<ArrayBuffer>("file_read", { path });
+  async readPath(path, max) {
+    const buf = await invoke<ArrayBuffer>("file_read", { path, max });
     return { name: baseName(path), path, bytes: new Uint8Array(buf) };
   },
   async sequence(path) {
@@ -46,6 +47,7 @@ export const tauriPlatform: Platform = {
   folders: tauriFolders,
   async write(target, bytes) {
     await invoke("file_write_atomic", bytes, { headers: { path: encodeURIComponent(target.path!) } });
+    staleThumb(target.path!);
   },
   sibling(target, name): SaveTarget {
     const dir = target.path!.slice(0, target.path!.length - target.name.length);

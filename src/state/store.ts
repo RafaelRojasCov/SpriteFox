@@ -7,6 +7,7 @@ import type { SavedPalette } from "./palettes";
 import { create } from "zustand";
 import { Engine, framePixels, newSeed, normColor, readMeta, shownSize, withAlpha, type Meta } from "../engine/engine";
 import { resetPan } from "./view";
+import { keepThumb, keepThumbsOf, overThumbs } from "./recentThumbs";
 import type { TimelineClip } from "./clip";
 import { baseName, platform, stripExt, type Backup, type OpenedFile, type SaveTarget } from "../platform";
 
@@ -294,8 +295,9 @@ export const useApp = create<AppState>(() => ({
 useApp.subscribe((s, p) => {
   const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "linkSize", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure", "panelWidth"] as const;
   if (keys.some((k) => s[k] !== p[k])) {
-    localStorage.setItem("spritefox.prefs", JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]]))));
+    overThumbs(() => localStorage.setItem("spritefox.prefs", JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]])))));
   }
+  if (s.recent !== p.recent) keepThumbsOf(s.recent);
 });
 
 const set = useApp.setState;
@@ -404,7 +406,7 @@ export function openFromFile(f: OpenedFile) {
     const e = Engine.open(f.bytes, newSeed());
     const isProject = !/\.(png|gif|ase\w*)$/i.test(f.name);
     addDoc(e, f.name, { path: isProject ? f.path : null, target: isProject && (f.path || f.handle) ? { name: f.name, path: f.path, handle: f.handle } : null });
-    if (f.path) remember(f.path);
+    if (f.path) remember(f.path, e);
     const lost = e.lost();
     if (lost.length) toast({ kind: "info", title: `${f.name} se ha abierto sin ${new Intl.ListFormat("es", { type: "disjunction" }).format(lost)}.` });
   } catch (err) {
@@ -612,8 +614,10 @@ export async function openRecent(r: Recent) {
   }
 }
 
-export function remember(path: string) {
+/** Pasa a ser el más reciente; `engine`, lo que hay en el archivo. */
+export function remember(path: string, engine: Engine) {
   set((s) => ({ recent: [{ name: baseName(path), path }, ...s.recent.filter((r) => r.path !== path)].slice(0, 8) }));
+  keepThumb(path, engine);
 }
 
 export function forgetRecent(path: string) {

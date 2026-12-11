@@ -40,7 +40,8 @@ export interface Platform {
   native: boolean;
   /** Pide archivos de una clase («sprite» si no se dice); uno o varios. */
   openFiles(kind?: OpenKind, multiple?: boolean): Promise<OpenedFile[]>;
-  readPath(path: string): Promise<OpenedFile>;
+  /** Con `max`, solo si no ocupa más (en bytes). */
+  readPath(path: string, max?: number): Promise<OpenedFile>;
   /** Las imágenes numeradas seguidas de esta, en su carpeta, con ella; vacío si está sola (o en el navegador). */
   sequence(path: string): Promise<string[]>;
   /** La imagen (PNG) copiada en otra app después de lo último que se copió en SpriteFox. */
