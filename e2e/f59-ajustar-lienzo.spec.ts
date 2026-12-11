@@ -281,6 +281,23 @@ test.describe("F59 Ajustar al lienzo", () => {
     expect(await app.axe("F59 a 960 px")).toEqual([]);
   });
 
+  test("F59-E10 Cancelar y Aplicar se ven siempre, también con el panel derecho ancho", async ({ app, page }) => {
+    const button = (name: string) => bar(app).getByRole("button", { name: new RegExp(`^${name}`) });
+    for (const [w, panelWidth] of [[960, 240], [960, 560], [1280, 240], [1280, 560], [1800, 240]]) {
+      await page.setViewportSize({ width: w, height: 700 });
+      await page.evaluate((panelWidth) => (window as any).__spritefox.useApp.setState({ panelWidth }), panelWidth);
+      await app.newSprite(8, 8, { sub: "2×2" });
+      await paste(app, 4, 4);
+      for (const b of [fit(app), button("Cancelar"), button("Aplicar"), button("Rejillas"), button("Vista previa")]) await expect(b, `${w}, ${panelWidth}`).toBeInViewport({ ratio: 1 });
+      // No se tapan con las opciones, que se siguen alcanzando desplazándolas.
+      await bar(app).getByRole("radio", { name: "RotSprite" }).scrollIntoViewIfNeeded();
+      await expect(button("Aplicar")).toBeInViewport({ ratio: 1 });
+      await (panelWidth === 560 ? button("Cancelar") : button("Aplicar")).click();
+      await expect.poll(() => floating(app)).toBeNull();
+      expect(await pixels(app).then((r) => r.flat().some((c) => c !== HEX.no))).toBe(panelWidth !== 560);
+    }
+  });
+
   test("F59-N1 sin nada flotando no hay botón, y la búsqueda dice qué falta", async ({ app }) => {
     await app.newSprite(8, 8);
     await app.drag([1, 1], [3, 3]);
