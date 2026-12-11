@@ -1,4 +1,5 @@
 import "./state/rename"; // lo primero: los demás leen lo guardado al cargar
+import "./ui/nativeMenu";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
