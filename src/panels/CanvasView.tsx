@@ -655,11 +655,13 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (was && p) pans.set(id, { x: p.x + (w - was.w) / 2, y: p.y + (h - was.h) / 2 });
       viewSizes.set(id, { w, h });
       size.current = { w, h };
-      schedule();
+      // Ya mismo: hasta el frame siguiente se vería estirado.
+      if (was) draw();
+      else schedule();
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [schedule]);
+  }, [draw, schedule]);
 
   /* El documento cambió (comando, frame, capa visible…): se recompone. */
   useEffect(() => {

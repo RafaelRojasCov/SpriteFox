@@ -149,7 +149,7 @@ export function ColorPair({
  * Clic = color frontal; ⌥clic o clic derecho = de fondo.
  */
 export function PaletteGrid({
-  colors, fg, bg, linked = -1, marked, onPick, columns = colors.length > 64 ? 12 : 8, offset = 0, label = `Paleta, ${colors.length} colores`, empty = "Esta paleta está vacía. Añade un color con el botón +.",
+  colors, fg, bg, linked = -1, marked, onPick, columns = colors.length > 64 ? 12 : 8, small = columns > 8, offset = 0, label = `Paleta, ${colors.length} colores`, empty = "Esta paleta está vacía. Añade un color con el botón +.",
   description = "Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Mayúsculas o Comando y clic: los colores para sombrear.",
 }: {
   colors: string[];
@@ -161,6 +161,8 @@ export function PaletteGrid({
   marked?: number[];
   onPick: (i: number, as: "fg" | "bg", e: MouseEvent) => void;
   columns?: number;
+  /** Colores más bajos, para que quepan muchos. */
+  small?: boolean;
   /** Posición en la paleta del primer color (si es un grupo). */
   offset?: number;
   label?: string;
@@ -189,7 +191,7 @@ export function PaletteGrid({
           key={i}
           color={c}
           index={offset + i}
-          small={columns > 8}
+          small={small}
           linked={i === linked}
           marked={marked?.includes(offset + i)}
           current={i === (fg >= 0 && fg < colors.length ? fg : 0)}

@@ -14,11 +14,12 @@ import { startDrag } from "../ui/drag";
 import { PaletteGrid } from "../ui/editor";
 import { Popover } from "../ui/overlays";
 import { normColor, paletteSections, SPRITE_PALETTE, withAlpha, type PaletteSection } from "../engine/engine";
-import { AddPalette, columnsFor, ExtraPalette } from "./ExtraPalette";
+import { AddPalette, ExtraPalette } from "./ExtraPalette";
 import { PaletteHandle, type Place } from "./PaletteHandle";
 import { PaletteManager } from "./PaletteManager";
 import { RampRow } from "./Shading";
 import { chooseColors, chosenAt, rampOf, startShading } from "../state/shading";
+import { usePaletteShape } from "../state/sidePanel";
 import { colorsOf, MAX_COLORS, moveColor, movePalette, removeColor } from "../state/spritePalettes";
 import { activeDoc, addToPalette, patchDoc, run, setColor, useApp, type Doc } from "../state/store";
 
@@ -259,6 +260,7 @@ function SpritePalette({ doc, place, over, origin, setOrigin }: {
     chooseColors(doc, now.some((k) => colors[k] === colors[i]) ? now.filter((k) => colors[k] !== colors[i]) : [...now, i]);
   };
   const grouped = sections.length > 1;
+  const shape = usePaletteShape(colors.length);
   const folded = doc.folded ?? [];
   const toggle = (id: number) => patchDoc(doc.id, { folded: folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id] });
 
@@ -316,7 +318,7 @@ function SpritePalette({ doc, place, over, origin, setOrigin }: {
                   label={s.id === null ? undefined : `${s.name}, ${s.colors.length} colores`}
                   empty={s.id === null ? undefined : "Vacío. Arrastra aquí un color."}
                   description="Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Mayúsculas o Comando y clic: los colores para sombrear. Suprimir: quitarlo."
-                  columns={columnsFor(colors.length)}
+                  {...shape}
                   fg={fgIndex - s.start}
                   bg={bgIndex - s.start}
                   linked={linked - s.start}

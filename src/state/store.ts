@@ -190,6 +190,8 @@ export interface AppState {
    * son lo que mide flotando y `dockH`, su alto anclada a la derecha. */
   preview: { open: boolean; x: number; y: number; w: number; h: number; scale: number; docked: boolean; dockH: number; silhouette: boolean };
   previewPlaying: boolean;
+  /** Ancho elegido para el panel derecho (px); si la ventana no da para tanto, cede. */
+  panelWidth: number;
   theme: Theme;
   wheelZooms: boolean;
   keymap: Keymap;
@@ -270,6 +272,7 @@ export const useApp = create<AppState>(() => ({
   silhouetteLayer: false,
   preview: { open: false, x: 16, y: 16, w: 200, h: 136, scale: 1, docked: false, dockH: 160, silhouette: false, ...prefs.preview },
   previewPlaying: true,
+  panelWidth: prefs.panelWidth ?? 240,
   theme: prefs.theme ?? "dark",
   wheelZooms: prefs.wheelZooms ?? false,
   keymap: prefs.keymap ?? {},
@@ -286,7 +289,7 @@ export const useApp = create<AppState>(() => ({
 }));
 
 useApp.subscribe((s, p) => {
-  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure"] as const;
+  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure", "panelWidth"] as const;
   if (keys.some((k) => s[k] !== p[k])) {
     localStorage.setItem("spritefox.prefs", JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]]))));
   }
@@ -351,7 +354,7 @@ let untitled = 0;
 function fitZoom(m: Meta) {
   const [pw, ph] = shownSize(m);
   // Hueco del lienzo: la ventana menos barras laterales, timeline y márgenes.
-  const vw = Math.max(320, window.innerWidth - 44 - 208 - 64);
+  const vw = Math.max(320, window.innerWidth - 44 - (get().panelWidth - 32) - 64);
   const vh = Math.max(240, window.innerHeight - 38 - 36 - 176 - 24 - 64);
   const steps = ZOOM_STEPS.filter((z) => pw * z <= vw && ph * z <= vh);
   return steps.length ? steps[steps.length - 1] : ZOOM_STEPS[0];
