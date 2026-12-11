@@ -187,7 +187,7 @@ const LAYERS = "Cabecera de las capas, abajo a la izquierda";
 const LAYER_MENU = "Clic derecho en la capa";
 const CEL_MENU = "Clic derecho en una celda de la timeline";
 const FRAME_MENU = "Clic derecho en el número del frame";
-const PLAYER = "Controles de animación, abajo a la derecha";
+const PLAYER = "Barra de reproducción, debajo del lienzo";
 const STATUS = "Barra de estado, abajo del todo";
 
 /** En qué parte de la ventana está. */

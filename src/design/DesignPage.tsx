@@ -318,6 +318,15 @@ export function DesignPage() {
                           />
                         </div>
                       </div>
+
+                      {/* reproducción: al pie del lienzo, encima de la timeline */}
+                      <div role="group" aria-label="Reproducción" className="flex h-9 shrink-0 items-center gap-0.5 border-t border-l border-border bg-surface px-2">
+                        <IconButton label="Primer frame" tooltipSide="top" onClick={() => setFrame(0)}><ChevronFirst size={14} /></IconButton>
+                        <IconButton label="Frame anterior" shortcut="," tooltipSide="top" onClick={() => setFrame(Math.max(0, frame - 1))}><ChevronLeft size={14} /></IconButton>
+                        <IconButton label="Reproducir" shortcut="↩" tooltipSide="top"><Play size={14} /></IconButton>
+                        <IconButton label="Frame siguiente" shortcut="." tooltipSide="top" onClick={() => setFrame(Math.min(frames - 1, frame + 1))}><ChevronRight size={14} /></IconButton>
+                        <IconButton label="Último frame" tooltipSide="top" onClick={() => setFrame(frames - 1)}><ChevronLast size={14} /></IconButton>
+                      </div>
                     </div>
 
                     {/* barra de color */}
@@ -364,13 +373,6 @@ export function DesignPage() {
                       <TimelineGrid layers={layers} frames={frames} currentFrame={frame} activeLayer={activeLayer} onPick={(l, f) => { setActiveLayer(l); setFrame(f); }}
                         onAddFrame={addFrame}
                         tags={[{ name: "Crecer", from: 0, to: 3, color: "#6fcf6a" }, { name: "Mecer", from: 4, to: 5, color: "#c4693a" }]} />
-                    </div>
-                    <div className="flex flex-col items-center gap-0.5 border-l border-border px-1 py-1">
-                      <IconButton label="Primer frame" tooltipSide="left" onClick={() => setFrame(0)}><ChevronFirst size={14} /></IconButton>
-                      <IconButton label="Frame anterior" shortcut="," tooltipSide="left" onClick={() => setFrame(Math.max(0, frame - 1))}><ChevronLeft size={14} /></IconButton>
-                      <IconButton label="Reproducir" shortcut="↩" tooltipSide="left"><Play size={14} /></IconButton>
-                      <IconButton label="Frame siguiente" shortcut="." tooltipSide="left" onClick={() => setFrame(Math.min(frames - 1, frame + 1))}><ChevronRight size={14} /></IconButton>
-                      <IconButton label="Último frame" tooltipSide="left" onClick={() => setFrame(frames - 1)}><ChevronLast size={14} /></IconButton>
                     </div>
                   </div>
                 </div>

@@ -2,7 +2,7 @@
  * Primeros pasos: tres tarjetas la primera vez que se abre un sprite. No tapan
  * ni bloquean nada: se puede dibujar con la guía a la vista.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, IconButton } from "../ui/button";
 import { useShortcuts } from "../commands/registry";
@@ -17,9 +17,11 @@ const stepsWith = (k: (id: string) => string) => [
   },
   {
     title: "Anima",
-    text: `Abajo, cada fila es una capa y cada columna, un frame. ${k("frame.new") || "El botón +"} añade un frame y ${k("frame.play") || "el botón ▷"} reproduce la animación.`,
+    text: `Abajo, cada fila es una capa y cada columna, un frame. ${k("frame.new") || "El botón +"} añade un frame y ${k("frame.play") || "el botón ▷, justo encima,"} reproduce la animación.`,
     target: "[data-guide=timeline]",
-    at: "bottom-56 left-16",
+    at: "left-16",
+    // Encima de la barra de reproducción, que no la tape.
+    above: "[data-guide=playback]",
   },
   {
     title: "Encuentra lo demás",
@@ -36,21 +38,27 @@ export function Guide() {
   const step = useApp((s) => s.guide);
   const seen = useApp((s) => s.guideSeen);
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [bottom, setBottom] = useState<number>();
   const target = step === null ? null : steps[step].target;
+  const above = step === null ? undefined : steps[step].above;
+  // Con miniaturas grandes la timeline es más alta: se vuelve a medir.
+  const cells = useApp((s) => s.cells);
 
   useEffect(() => {
     if (!seen && useApp.getState().guide === null) useApp.setState({ guide: 0 });
   }, [seen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const measure = () => {
       const r = target && document.querySelector(target)?.getBoundingClientRect();
       setBox(r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null);
+      const over = above && document.querySelector(above)?.getBoundingClientRect();
+      setBottom(over ? window.innerHeight - over.top + 20 : undefined);
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [target]);
+  }, [target, above, cells]);
 
   if (step === null) return null;
   const s = steps[step];
@@ -58,7 +66,7 @@ export function Guide() {
   return (
     <>
       {box && <div aria-hidden className="pointer-events-none fixed z-30 rounded-sm ring-2 ring-focus ring-inset" style={box} />}
-      <section aria-label="Primeros pasos" className={`fixed z-30 w-72 rounded-md bg-surface-raised p-3 shadow-pop ${s.at}`}>
+      <section aria-label="Primeros pasos" className={`fixed z-30 w-72 rounded-md bg-surface-raised p-3 shadow-pop ${s.at}`} style={{ bottom }}>
         <div aria-live="polite">
           <div className="flex items-start justify-between gap-2">
             <h2 className="text-lg">{s.title}</h2>

@@ -16,6 +16,7 @@ import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
 import { SilhouetteBar } from "../panels/Silhouette";
 import { ColorBar } from "../panels/ColorBar";
+import { Playback } from "../panels/Playback";
 import { SidePanel } from "../panels/SidePanel";
 import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
@@ -84,6 +85,7 @@ function Editor({ doc }: { doc: Doc }) {
             <SilhouetteBar />
             {preview === "floating" && <Preview doc={doc} />}
           </div>
+          <Playback doc={doc} />
         </div>
         <SidePanel>
           <ColorBar doc={doc} />

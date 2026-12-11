@@ -311,7 +311,7 @@ test.describe("F05 Seleccionar y transformar", () => {
     await app.click(0, 0);
     await app.click(6, 8, "left", ["Shift"]);
     expect(await sel(app)).toEqual({ x: 0, y: 0, w: 16, h: 16 });
-    await app.click(-2, -2);
+    await app.click(-2, 2);
     expect(await sel(app)).toBeNull();
     // El botón derecho no hace nada (ni se queja).
     await app.click(6, 8, "right");
