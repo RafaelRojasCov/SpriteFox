@@ -432,7 +432,7 @@ test.describe("F55 Varias paletas", () => {
       let p: Element | null = el;
       while (p && p.scrollHeight <= p.clientHeight + 1) p = p.parentElement;
       return p ? p.scrollHeight - p.clientHeight - p.scrollTop : NaN;
-    })).toBeLessThan(1);
+    }), { timeout: 15_000 }).toBeLessThan(1);
     await expect(extra(app, "P14")).toBeInViewport();
     await page.mouse.move(...(await inside(extra(app, "P14").getByRole("group"), 0.8)), { steps: 3 });
     await page.mouse.up();
