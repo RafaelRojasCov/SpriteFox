@@ -1,4 +1,4 @@
-//! Las carpetas, para el diálogo de guardar: sitios, qué hay en una, crear otra
+//! Las carpetas, para abrir y guardar: sitios, qué hay en una, crear otra
 //! y qué se va a reemplazar. Los archivos los escribe `file_write_atomic`.
 //!
 //! Las órdenes son asíncronas: un disco de red puede tardar, y la primera vez
@@ -53,7 +53,7 @@ fn hidden(entry: &fs::DirEntry) -> bool {
     false
 }
 
-/// Dónde se suele guardar: lo del usuario y los discos.
+/// Dónde se suelen tener las cosas: lo del usuario y los discos.
 #[tauri::command(async)]
 pub fn folder_places() -> Vec<Place> {
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute());
@@ -65,7 +65,7 @@ fn places(home: Option<&Path>, volumes: &Path) -> Vec<Place> {
     let mut out = Vec::new();
     if let Some(home) = home {
         out.extend(place("Inicio".into(), home, "home"));
-        for (name, dir, kind) in [("Escritorio", "Desktop", "desktop"), ("Documentos", "Documents", "documents"), ("Descargas", "Downloads", "downloads")] {
+        for (name, dir, kind) in [("Escritorio", "Desktop", "desktop"), ("Documentos", "Documents", "documents"), ("Descargas", "Downloads", "downloads"), ("iCloud Drive", "Library/Mobile Documents/com~apple~CloudDocs", "cloud")] {
             let p = home.join(dir);
             if p.is_dir() {
                 out.extend(place(name.into(), &p, kind));
@@ -214,11 +214,11 @@ mod tests {
     #[test]
     fn the_usual_places() {
         let t = Temp::new("sitios");
-        for d in ["casa/Desktop", "casa/Downloads", "discos/Pendrive"] {
+        for d in ["casa/Desktop", "casa/Downloads", "casa/Library/Mobile Documents/com~apple~CloudDocs", "discos/Pendrive"] {
             fs::create_dir_all(t.at(d)).unwrap();
         }
         let got = places(Some(Path::new(&t.at("casa"))), Path::new(&t.at("discos")));
-        assert_eq!(got.iter().map(|p| (p.name.as_str(), p.kind)).collect::<Vec<_>>(), [("Inicio", "home"), ("Escritorio", "desktop"), ("Descargas", "downloads"), ("Pendrive", "disk")]);
+        assert_eq!(got.iter().map(|p| (p.name.as_str(), p.kind)).collect::<Vec<_>>(), [("Inicio", "home"), ("Escritorio", "desktop"), ("Descargas", "downloads"), ("iCloud Drive", "cloud"), ("Pendrive", "disk")]);
         assert!(got.iter().all(|p| p.path.starts_with('/')));
         assert!(places(None, Path::new(&t.at("no"))).is_empty());
     }

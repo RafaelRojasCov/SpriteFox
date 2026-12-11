@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { ContextMenu as RContext, Dialog as RDialog, Popover as RPopover, Toast as RToast } from "radix-ui";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Check, CircleAlert, CircleCheck, Info, X } from "lucide-react";
+import { choosing } from "../state/openRequest";
 import { overlayOpened } from "./afterOverlay";
 
 const ease = [0.2, 0.8, 0.2, 1] as const;
@@ -34,7 +35,16 @@ export function Popover({
     <RPopover.Root open={open} onOpenChange={onOpenChange}>
       <RPopover.Trigger asChild>{trigger}</RPopover.Trigger>
       <RPopover.Portal>
-        <RPopover.Content side={side} align={align} sideOffset={offset} collisionPadding={8} aria-label={title} asChild>
+        <RPopover.Content
+          side={side}
+          align={align}
+          sideOffset={offset}
+          collisionPadding={8}
+          aria-label={title}
+          // Elegir un archivo desde aquí no la cierra.
+          onInteractOutside={(e) => choosing() && e.preventDefault()}
+          asChild
+        >
           <motion.div
             initial={{ opacity: 0, scale: reduce ? 1 : 0.98 }}
             animate={{ opacity: 1, scale: 1 }}

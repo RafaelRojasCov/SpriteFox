@@ -12,14 +12,14 @@
   </array>
   <!-- Lo que dice macOS al pedir permiso la primera vez que se mira en cada sitio para guardar. -->
   <key>NSDesktopFolderUsageDescription</key>
-  <string>Para guardar tus sprites en el Escritorio.</string>
+  <string>Para abrir y guardar tus sprites en el Escritorio.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>Para guardar tus sprites en Documentos.</string>
+  <string>Para abrir y guardar tus sprites en Documentos.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>Para guardar tus sprites en Descargas.</string>
+  <string>Para abrir y guardar tus sprites en Descargas.</string>
   <key>NSRemovableVolumesUsageDescription</key>
-  <string>Para guardar tus sprites en discos externos.</string>
+  <string>Para abrir y guardar tus sprites en discos externos.</string>
   <key>NSNetworkVolumesUsageDescription</key>
-  <string>Para guardar tus sprites en discos de red.</string>
+  <string>Para abrir y guardar tus sprites en discos de red.</string>
 </dict>
 </plist>

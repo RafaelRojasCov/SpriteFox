@@ -2,10 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
+import { askFiles } from "../state/openRequest";
 import { askWhere } from "../state/saveRequest";
 import { tauriFolders } from "./folders";
-import { baseName, isSprite, OPEN_KINDS, stripExt, type FileKind, type Platform, type SaveTarget } from "./index";
+import { baseName, isSprite, stripExt, type FileKind, type Platform, type SaveTarget } from "./index";
 
 /** Qué se guarda, y con qué extensiones. */
 const saves: Record<FileKind, { title: string; types: Record<string, string> }> = {
@@ -21,9 +21,7 @@ const saves: Record<FileKind, { title: string; types: Record<string, string> }> 
 export const tauriPlatform: Platform = {
   native: true,
   async openFiles(kind = "sprite", multiple = true) {
-    // Los sprites, sin filtro: lo que se abre lo decide el contenido.
-    const picked = await open({ multiple, directory: false, ...(kind !== "sprite" && { filters: [OPEN_KINDS[kind]] }) });
-    const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+    const paths = await askFiles(kind, multiple);
     return Promise.all(paths.map((p) => this.readPath(p)));
   },
   async readPath(path) {

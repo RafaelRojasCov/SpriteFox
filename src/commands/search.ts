@@ -285,7 +285,8 @@ export function whereIs(c: Cmd, native: boolean): string {
   return menu ?? place ?? (c.keys ? "Con su atajo o desde aquí" : "Solo desde aquí");
 }
 
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Sin acentos ni mayúsculas, para comparar. */
+export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const words = (s: string) => plain(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const FILLER = new Set(words("a al con de del el en la las lo los o para que un una y the to of an and"));
 
