@@ -23,12 +23,22 @@ export const setTilePixelMode = (tilePixelMode: "auto" | "manual" | "stack") => 
 /** Elige el tile del lápiz (con sus volteos). */
 export const chooseTile = (tile: TileRef) => useApp.setState({ tile: tile >>> 0 });
 
-/** Capa de tiles nueva encima de la activa, con un tileset nuevo de tiles de w×h píxeles o con `tileset`. */
+/**
+ * Capa de tiles nueva encima de la activa, con un tileset nuevo de tiles de
+ * w×h píxeles o con `tileset`. Con un tileset nuevo se le añade un tile vacío
+ * y se elige: así el lápiz ya tiene un tile que poner y que pintar (en modo
+ * manual, lo pintado sobre el tile 0 se descarta).
+ */
 export function addTilemapLayer(w: number, h: number, tileset?: number) {
   const d = activeDoc();
   if (!d) return;
   const id = run((x) => x.engine.layer_add_tilemap(x.layer, tileset, w, h));
-  if (id !== undefined) patchDoc(d.id, { layer: id });
+  if (id === undefined) return;
+  patchDoc(d.id, { layer: id });
+  if (tileset !== undefined) return;
+  const ts = activeTileset();
+  const i = ts && run((x) => x.engine.tile_add(ts.id, 0));
+  if (i) chooseTile(i);
 }
 
 /** La capa activa pasa a ser de tiles de w×h píxeles. */
@@ -46,6 +56,9 @@ function onTileset<T>(fn: (d: Doc, ts: number) => T): T | undefined {
   return ts ? run((d) => fn(d, ts.id)) : undefined;
 }
 
+/** Con qué número se enseña el tile `i`: el vacío no tiene; el 1 lleva el `base_index` del tileset. */
+export const tileNumber = (ts: TilesetMeta, i: number) => (i === 0 ? null : ts.base_index + i - 1);
+
 /** El número del tile elegido (sin volteos). */
 const chosen = () => tileIndex(useApp.getState().tile);
 
@@ -62,15 +75,62 @@ export function duplicateTile() {
 
 export function removeTile() {
   const i = chosen();
-  if (onTileset((d, ts) => d.engine.tile_remove(ts, i)) !== undefined) chooseTile(Math.max(1, i - 1));
+  // El motor no devuelve nada: `true` dice que ha ido bien.
+  if (onTileset((d, ts) => (d.engine.tile_remove(ts, i), true))) chooseTile(Math.max(1, i - 1));
 }
 
+/** Lleva el tile `from` al puesto `to` (contado sin él); el elegido sigue siendo el mismo tile, con sus volteos. */
 export function moveTile(from: number, to: number) {
-  if (onTileset((d, ts) => d.engine.tile_move(ts, from, to)) !== undefined && chosen() === from) chooseTile(to);
+  if (from === to || !onTileset((d, ts) => (d.engine.tile_move(ts, from, to), true))) return;
+  const r = useApp.getState().tile;
+  const i = tileIndex(r);
+  const rest = i > from ? i - 1 : i;
+  const now = i === from ? to : rest >= to ? rest + 1 : rest;
+  if (now !== i) chooseTile(((r & ~TILE_INDEX) | now) >>> 0);
 }
 
-/** Borra los tiles sin usar; devuelve cuántos. */
-export const removeUnusedTiles = () => onTileset((d, ts) => d.engine.tiles_remove_unused(ts));
+/**
+ * Que el tile elegido exista siempre en el tileset de la capa activa. Al pasar
+ * a otro tileset (otra capa, otro documento) se elige el 1, o el 0 si no hay
+ * más; si el elegido deja de existir (borrarlo, deshacer…), lo mismo. Pasar
+ * por una capa normal y volver no lo cambia.
+ */
+let shownTileset = "";
+useApp.subscribe((s) => {
+  const d = activeDoc(s);
+  const ts = activeTileset(d);
+  if (!d || !ts) return;
+  const key = `${d.id}:${ts.id}`;
+  const fresh = key !== shownTileset;
+  shownTileset = key;
+  if (fresh || tileIndex(s.tile) >= ts.count) {
+    const want = ts.count > 1 ? 1 : 0;
+    if (s.tile !== want) chooseTile(want);
+  }
+});
+
+/**
+ * Borra los tiles sin usar; devuelve cuántos. Los de detrás se renumeran: el
+ * elegido, si sigue, se busca por su dibujo para que siga siendo el mismo.
+ */
+export function removeUnusedTiles() {
+  const d = activeDoc();
+  const r = useApp.getState().tile;
+  const ts = activeTileset(d);
+  const was = d && ts && tileIndex(r) > 0 ? tileImage(d, ts.id, tileIndex(r)) : null;
+  const n = onTileset((x, id) => x.engine.tiles_remove_unused(id));
+  const now = activeDoc();
+  const after = activeTileset(now);
+  if (!n || !was || !now || !after) return n;
+  const same = (img: ImageData | null) => !!img && img.data.every((v, k) => v === was.data[k]);
+  for (let j = 1; j < after.count; j++) {
+    if (same(tileImage(now, after.id, j))) {
+      chooseTile(((r & ~TILE_INDEX) | j) >>> 0);
+      break;
+    }
+  }
+  return n;
+}
 
 /**
  * Cuentagotas en modo tiles: elige el tile (con volteos) de la celda bajo
@@ -106,7 +166,7 @@ export function tilesetImage(d: Doc, tileset: number): ImageData | null {
 /* ───────────── Volteos del tile elegido ───────────── */
 
 /** Dónde se lee en el tile el píxel (x, y) de la celda: como el motor. */
-function source(f: number, x: number, y: number, w: number, h: number): [number, number] {
+export function tileSource(f: number, x: number, y: number, w: number, h: number): [number, number] {
   if (f & TILE_FLIP_Y) y = h - 1 - y;
   if (f & TILE_FLIP_X) x = w - 1 - x;
   return f & TILE_FLIP_D ? [y, x] : [x, y];
@@ -126,8 +186,8 @@ export function transformTile(r: TileRef, op: "x" | "y" | "d" | "cw" | "ccw", sq
   const outer = (x: number, y: number): [number, number] =>
     op === "x" ? [n - 1 - x, y] : op === "y" ? [x, n - 1 - y] : op === "d" ? [y, x] : op === "cw" ? [y, n - 1 - x] : [n - 1 - y, x];
   const flags = (r & ~TILE_INDEX) >>> 0;
-  const want = (x: number, y: number) => source(flags, ...outer(x, y), n, n).join();
-  const f = FLIPS.find((f) => [...Array(n * n).keys()].every((i) => source(f, i % n, Math.floor(i / n), n, n).join() === want(i % n, Math.floor(i / n))));
+  const want = (x: number, y: number) => tileSource(flags, ...outer(x, y), n, n).join();
+  const f = FLIPS.find((f) => [...Array(n * n).keys()].every((i) => tileSource(f, i % n, Math.floor(i / n), n, n).join() === want(i % n, Math.floor(i / n))));
   return ((r & TILE_INDEX) | (f ?? flags)) >>> 0;
 }
 

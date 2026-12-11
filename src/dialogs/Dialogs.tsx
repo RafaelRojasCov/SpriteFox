@@ -22,6 +22,7 @@ import { readText } from "../state/save";
 import { platform, stripExt } from "../platform";
 import { ShortcutsDialog } from "./Shortcuts";
 import { LinkSizeButton, useLinkedSize } from "./LinkedSize";
+import { NewTilemapDialog, TilesetDialog, ToTilemapDialog } from "./TileDialogs";
 import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
 import { ExportProgress, ResolutionField, useExport } from "./exporting";
@@ -1370,6 +1371,8 @@ export function DialogHost() {
     case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} discard={dialog.discard} />;
     case "saveError": return <SaveErrorDialog docId={dialog.docId} message={dialog.message} />;
     case "layer": return <LayerDialog key={dialog.layerId} doc={doc!} layerId={dialog.layerId} />;
+    case "tilemap": return doc && (dialog.convert ? <ToTilemapDialog doc={doc} /> : <NewTilemapDialog doc={doc} />);
+    case "tileset": return doc && <TilesetDialog doc={doc} />;
     case "frame": return <FrameDialog doc={doc!} />;
     case "tag": return <TagDialog key={dialog.index ?? "new"} doc={doc!} index={dialog.index} />;
     case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;

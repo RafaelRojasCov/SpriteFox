@@ -1,6 +1,6 @@
 /** Timeline (S08): capas × frames, etiquetas, reproducción y papel cebolla (S18). */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, FolderPlus, Image, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderPlus, Grid2x2Plus, Image, Plus, Settings2, Trash2 } from "lucide-react";
 import { IconButton } from "../ui/button";
 import { NumberField, Segmented, Switch } from "../ui/controls";
 import { ContextMenu, Popover } from "../ui/overlays";
@@ -11,6 +11,7 @@ import { execute, useShortcuts } from "../commands/registry";
 import { activeDoc, addFrame, addLayer, chosenCels, chosenLayers, frameSpan, mergeLayers, run, setFrame, setLayer, toggleLayerChoice, useApp, type Doc } from "../state/store";
 import { copyCels, copyFrames, copyLayers, duplicateLayers, pasteTimeline } from "../state/clip";
 import { selectLayerPixels } from "../state/selection";
+import { toImageLayer } from "../state/tiles";
 import { useThumbs } from "./thumbs";
 import { clickFrame, deleteFrames, dropLayer, foldGroup, groupLayers, inside, layerDrop, loopTag, moveFrames, nudgeFrames, playedTag, playOrder, toggleLoop, ungroupLayers, visibleRows, type LayerDrop } from "../state/timeline";
 
@@ -28,8 +29,7 @@ function rows(doc: Doc): DemoLayer[] {
   return visibleRows(m).map((l) => ({
     id: String(l.id),
     name: l.name,
-    // Las de tiles, de momento, como las de imagen (su icono llega con el panel de tiles).
-    kind: l.is_background ? "background" : l.kind === "tilemap" ? "image" : l.kind,
+    kind: l.is_background ? "background" : l.kind,
     depth: l.depth,
     visible: l.visible,
     locked: l.locked,
@@ -269,6 +269,7 @@ export function Timeline({ doc }: { doc: Doc }) {
           <span className="text-xs text-text-muted">Capas</span>
           <span className="flex">
             <IconButton label="Nueva capa" shortcut={k("layer.new")} tooltipSide="top" onClick={addLayer}><Plus size={13} /></IconButton>
+            <IconButton label="Nueva capa de tiles…" shortcut={k("layer.newTilemap")} tooltipSide="top" onClick={() => execute("layer.newTilemap")}><Grid2x2Plus size={13} /></IconButton>
             <IconButton label="Agrupar capas" shortcut={k("layer.group")} tooltipSide="top" onClick={groupLayers}><FolderPlus size={13} /></IconButton>
             <IconButton label="Subir capa" tooltipSide="top" onClick={() => run((d) => d.engine.layer_move(d.layer, 1))}><ArrowUp size={13} /></IconButton>
             <IconButton label="Bajar capa" tooltipSide="top" onClick={() => run((d) => d.engine.layer_move(d.layer, -1))}><ArrowDown size={13} /></IconButton>
@@ -294,24 +295,28 @@ export function Timeline({ doc }: { doc: Doc }) {
                     { label: many ? `Copiar ${chosen.length} capas` : l.kind === "group" ? "Copiar el grupo" : "Copiar capa", onSelect: on(copyLayers) },
                     { label: clip?.kind === "layers" ? `Pegar encima ${clip.what}` : "Pegar capas encima", disabled: clip?.kind !== "layers", onSelect: on(pasteTimeline) },
                     { label: many ? `Duplicar ${chosen.length} capas` : l.kind === "group" ? "Duplicar el grupo" : "Duplicar capa", shortcut: k("layer.duplicate"), onSelect: on(duplicateLayers) },
+                    { label: "Nueva capa de tiles encima…", shortcut: k("layer.newTilemap"), onSelect: () => { setLayer(id); execute("layer.newTilemap"); } },
                     "separator",
                     { label: "Ver solo esta capa", shortcut: "⌥clic en el ojo", onSelect: () => run((d) => d.engine.layer_solo(id)) },
                     { label: "Ignorar en el papel cebolla", checked: !!l.onionIgnore, disabled: l.kind === "group" || l.kind === "reference", onSelect: () => props(id, { onion_ignore: !l.onionIgnore }) },
                     { label: many ? `Agrupar las ${chosen.length} capas elegidas` : "Agrupar", shortcut: k("layer.group"), disabled: l.kind === "background" && chosen.length < 2, onSelect: on(groupLayers) },
                     ...(l.kind === "group" || l.depth ? [{ label: "Desagrupar", shortcut: k("layer.ungroup"), onSelect: () => ungroupLayers(id) }] : []),
-                    { label: "Recortar a la capa de abajo", shortcut: k("layer.clip"), checked: !!l.clip, disabled: l.kind !== "image" || !hasBelow(id), onSelect: () => props(id, { clip: !l.clip }) },
+                    { label: "Recortar a la capa de abajo", shortcut: k("layer.clip"), checked: !!l.clip, disabled: (l.kind !== "image" && l.kind !== "tilemap") || !hasBelow(id), onSelect: () => props(id, { clip: !l.clip }) },
                     "separator",
                     many
                       ? { label: `Combinar las ${chosen.length} capas elegidas`, shortcut: k("layer.merge"), onSelect: () => mergeLayers("auto") }
                       : l.kind === "group" ? { label: "Combinar el grupo en una capa", shortcut: k("layer.merge"), onSelect: () => { setLayer(id); mergeLayers("auto"); } }
-                      : { label: "Combinar hacia abajo", shortcut: k("layer.merge"), disabled: l.kind !== "image" || !hasBelow(id), onSelect: () => { setLayer(id); mergeLayers("down"); } },
+                      : { label: "Combinar hacia abajo", shortcut: k("layer.merge"), disabled: (l.kind !== "image" && l.kind !== "tilemap") || !hasBelow(id), onSelect: () => { setLayer(id); mergeLayers("down"); } },
                     { label: "Combinar las capas visibles", shortcut: k("layer.mergeVisible"), disabled: visibleImages < 2, onSelect: () => mergeLayers("visible") },
                     "separator",
                     { label: "Subir", onSelect: () => run((d) => d.engine.layer_move(id, 1)), disabled: l.kind === "background" },
                     { label: "Bajar", onSelect: () => run((d) => d.engine.layer_move(id, -1)), disabled: l.kind === "background" },
                     l.kind === "background"
                       ? { label: "Convertir en capa normal", onSelect: () => run((d) => d.engine.background_to_layer(id)) }
-                      : { label: "Convertir en fondo", disabled: l.kind === "group" || l.kind === "reference" || !!l.depth || hasBackground, onSelect: () => run((d) => d.engine.layer_to_background(id, withAlpha(useApp.getState().bg))) },
+                      : { label: "Convertir en fondo", disabled: l.kind === "group" || l.kind === "reference" || l.kind === "tilemap" || !!l.depth || hasBackground, onSelect: () => run((d) => d.engine.layer_to_background(id, withAlpha(useApp.getState().bg))) },
+                    l.kind === "tilemap"
+                      ? { label: "Convertir en capa normal", onSelect: () => { setLayer(id); toImageLayer(); } }
+                      : { label: "Convertir en capa de tiles…", shortcut: k("layer.toTilemap"), disabled: l.kind !== "image", onSelect: () => { setLayer(id); execute("layer.toTilemap"); } },
                     "separator",
                     { label: l.kind === "group" ? "Borrar el grupo y sus capas" : "Borrar capa", danger: true, onSelect: () => run((d) => d.engine.layer_remove(id)) },
                   ]}>
