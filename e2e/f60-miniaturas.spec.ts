@@ -269,6 +269,8 @@ test.describe("F60 Miniaturas de los recientes", () => {
     await put(page, { [at("a.png")]: plain(RED) });
     for (const bad of ["{", "[1]", "null", JSON.stringify({ [at("a.png")]: 5 }), JSON.stringify({ [at("a.png")]: "javascript:1" })]) {
       await restart(app, ["a.png"]);
+      // Con la suya ya guardada: si aún la está leyendo, la app escribe encima de lo estropeado.
+      await expect(thumb(page, "a.png")).toBeVisible();
       await page.evaluate((v) => localStorage.setItem("spritefox.thumbs", v), bad);
       await restart(app);
       expect((await look(page, "a.png", [1, 1])).colors, bad).toEqual([RED]);

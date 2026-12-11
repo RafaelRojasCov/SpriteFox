@@ -321,7 +321,7 @@ function Options({ children }: { children: ReactNode }) {
   }, [look]);
   const mask = `linear-gradient(to right, transparent, black ${more.before ? "2rem" : "0"}, black calc(100% - ${more.after ? "2rem" : "0rem"}), transparent)`;
   return (
-    <div ref={box} onScroll={look} className="@container flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto px-2.5" style={more.before || more.after ? { maskImage: mask } : undefined}>
+    <div ref={box} onScroll={look} className="flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto px-2.5" style={more.before || more.after ? { maskImage: mask } : undefined}>
       {children}
     </div>
   );
@@ -343,7 +343,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
   const setWand = (p: Partial<AppState["wand"]>) => set({ wand: { ...s.wand, ...p } });
   const setGradient = (p: Partial<AppState["gradient"]>) => set({ gradient: { ...s.gradient, ...p } });
 
-  // Con algo flotando la barra va llena: solo el icono, para no empujar Aplicar.
+  // Con algo flotando la barra va llena: solo el icono, para que quepa lo demás.
   const invert = doc.meta.floating ? (
     <IconButton label="Invertir colores" shortcut={k("edit.invertColors")} description="Cambia cada color por su contrario" tooltipSide="bottom" onClick={invertColors}>
       <Contrast size={15} />
@@ -355,7 +355,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
   );
 
   return (
-    <div role="toolbar" aria-label={`Opciones de ${toolName[t]}`} className="flex h-9 shrink-0 items-center border-b border-l border-border bg-surface">
+    <div role="toolbar" aria-label={`Opciones de ${toolName[t]}`} className="@container/bar flex h-9 shrink-0 items-center border-b border-l border-border bg-surface">
       <Options>
       {selecting && (
         <>
@@ -501,7 +501,6 @@ export function ContextBar({ doc }: { doc: Doc }) {
       {(selecting || t === "move") && doc.meta.floating ? (
         <>
           <Sep />
-          <FitCanvas sub={sub} />
           <NumberField
             label="Ángulo"
             unit="°"
@@ -519,8 +518,6 @@ export function ContextBar({ doc }: { doc: Doc }) {
             {Math.round(doc.meta.floating.w / sub)}×{Math.round(doc.meta.floating.h / sub)} px
             {frames && <span className="text-text" title="Cambia en todos los frames elegidos en la timeline"> en {editFrames(doc)[1] - editFrames(doc)[0] + 1} frames</span>}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => cancelFloating()}><X size={14} aria-hidden />Cancelar <kbd className="text-text-muted">Esc</kbd></Button>
-          <Button size="sm" onClick={() => commitFloating()}><Check size={14} aria-hidden />Aplicar <kbd className="opacity-70">{k("frame.play")}</kbd></Button>
           <Sep />
           <Segmented
             size="sm"
@@ -548,6 +545,14 @@ export function ContextBar({ doc }: { doc: Doc }) {
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}
       {!selecting && t !== "move" && invert}
       </Options>
+      {/* Fuera de lo que se desplaza: se ven siempre, por estrecha que sea la barra. */}
+      {(selecting || t === "move") && doc.meta.floating && (
+        <div className="flex shrink-0 items-center gap-1 pl-2.5">
+          <FitCanvas sub={sub} />
+          <Button size="sm" variant="ghost" aria-label="Cancelar" title="Cancelar (Esc)" onClick={() => cancelFloating()}><X size={14} aria-hidden /><span className="hidden @min-[36rem]/bar:inline">Cancelar</span><kbd className="hidden text-text-muted @min-[48rem]/bar:inline">Esc</kbd></Button>
+          <Button size="sm" onClick={() => commitFloating()}><Check size={14} aria-hidden />Aplicar <kbd className="hidden opacity-70 @min-[48rem]/bar:inline">{k("frame.play")}</kbd></Button>
+        </div>
+      )}
       <div className="flex shrink-0 items-center gap-3 px-2.5">
       <GridPopover doc={doc} />
       <IconButton label="Papel cebolla" shortcut={k("view.onion")} description="Muestra en transparencia los frames vecinos" tooltipSide="bottom" toggle active={s.onion} onClick={() => set({ onion: !s.onion })}>

@@ -19,7 +19,7 @@ export function FitCanvas({ sub }: { sub: number }) {
     >
       <Fullscreen size={14} aria-hidden />
       {/* Con sub-píxeles, la barra lleva además el paso. */}
-      <span className={`hidden ${sub > 1 ? "@min-[74rem]:inline" : "@min-[61rem]:inline"}`}>Ajustar al lienzo</span>
+      <span className={`hidden ${sub > 1 ? "@min-[80rem]/bar:inline" : "@min-[68rem]/bar:inline"}`}>Ajustar al lienzo</span>
     </Button>
   );
 }
