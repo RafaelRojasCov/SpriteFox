@@ -4,7 +4,7 @@
  */
 import { brushFromSelection, brushName, currentBrush, toggleSaved } from "../state/brushes";
 import { platform } from "../platform";
-import { choosing } from "../state/saveRequest";
+import { choosing } from "../state/openRequest";
 import { addReference } from "../state/reference";
 import { deleteFrames, nudgeFrames, foldGroup, groupLayers, ungroupLayers, toggleLoop } from "../state/timeline";
 import { withAlpha } from "../engine/engine";
@@ -385,7 +385,7 @@ export function installKeyboard() {
   for (const [name, fn] of clipEvents) document.addEventListener(name, fn);
   const offMenu = platform.onMenu((id) => {
     if (recording.on) return;
-    // Mientras se elige dónde guardar, el menú no cambia lo de debajo; «Seleccionar todo» es del campo.
+    // Mientras se elige qué abrir o dónde guardar, el menú no cambia lo de debajo; «Seleccionar todo» es del campo.
     if (choosing()) return void (id === "select.all" && (document.activeElement as Partial<HTMLInputElement>).select?.());
     const c = byId(id);
     if (c && c.id === lastKey.id && performance.now() - lastKey.at < 250) return;

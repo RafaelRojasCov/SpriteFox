@@ -1,7 +1,10 @@
-/** Elegir una carpeta del Mac: sitios, ruta, lo que hay dentro y crear otra. */
+/**
+ * Las carpetas del Mac: sitios, ruta y lo que hay dentro. Para guardar (elegir
+ * una o crear otra) y, con `choose`, para abrir (elegir archivos).
+ */
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { clsx } from "clsx";
-import { ArrowUp, ChevronRight, Download, File, FileText, Folder, FolderPlus, HardDrive, House, Monitor } from "lucide-react";
+import { ArrowUp, ChevronRight, Cloud, Download, File, FileText, Folder, FolderPlus, HardDrive, House, Monitor } from "lucide-react";
 import { platform } from "../platform";
 import { badName, join, parent, trail, type Contents, type Place } from "../platform/folders";
 import { Button, IconButton } from "../ui/button";
@@ -59,15 +62,33 @@ export function useFolder(start?: string) {
   return { places, opened, go };
 }
 
-const placeIcon = { home: House, desktop: Monitor, documents: FileText, downloads: Download, disk: HardDrive };
+const placeIcon = { home: House, desktop: Monitor, documents: FileText, downloads: Download, cloud: Cloud, disk: HardDrive };
 /** Con más, la lista iría a tirones. */
 const MAX_ROWS = 1000;
 
-export function FolderBrowser({ folder, onFile }: { folder: ReturnType<typeof useFolder>; onFile: (name: string) => void }) {
+/** Elegir archivos de la carpeta. */
+export interface Choose {
+  /** Lo que se enseña, si no es todo. */
+  folders: string[];
+  files: string[];
+  selected: string[];
+  /** Qué decir si no hay nada que enseñar. */
+  empty: string;
+  multiple: boolean;
+  onPick(name: string, how: "only" | "toggle" | "range"): void;
+  onOpen(name: string): void;
+  onAll(): void;
+}
+
+type Props = { folder: ReturnType<typeof useFolder> } & ({ onFile: (name: string) => void; choose?: undefined } | { choose: Choose; onFile?: undefined });
+
+export function FolderBrowser({ folder, onFile, choose }: Props) {
   const { places, opened, go } = folder;
   const box = useRef<HTMLDivElement>(null);
   /** Al cambiar de carpeta desde la lista, el teclado sigue en ella: en esta fila o en la primera. */
   const follow = useRef<string | null>(null);
+  /** La fila del primer clic: el segundo de un doble clic puede caer en otra, si ha cambiado la carpeta. */
+  const pressed = useRef("");
   const [making, setMaking] = useState<string | null>(null);
   const [makeError, setMakeError] = useState<string | null>(null);
 
@@ -83,9 +104,10 @@ export function FolderBrowser({ folder, onFile }: { folder: ReturnType<typeof us
   const steps = dir ? trail(dir, places) : [];
   const shown = steps.slice(-4);
   const here = steps.at(-1)?.name ?? "";
+  const shownHere = opened?.contents && (choose ?? opened.contents);
   const rows = [
-    ...(opened?.contents?.folders ?? []).map((name) => ({ name, dir: true })),
-    ...(opened?.contents?.files ?? []).map((name) => ({ name, dir: false })),
+    ...(shownHere?.folders ?? []).map((name) => ({ name, dir: true })),
+    ...(shownHere?.files ?? []).map((name) => ({ name, dir: false })),
   ];
   const label = (path: string, name: string) => places.find((p) => p.path === path)?.name ?? name;
 
@@ -116,6 +138,9 @@ export function FolderBrowser({ folder, onFile }: { folder: ReturnType<typeof us
     if (e.key === "Backspace" || (e.metaKey && e.key === "ArrowUp")) {
       e.preventDefault();
       goUp();
+    } else if (choose && e.metaKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      choose.onAll();
     } else if (!e.metaKey) roving(e, "vertical");
   };
 
@@ -162,9 +187,11 @@ export function FolderBrowser({ folder, onFile }: { folder: ReturnType<typeof us
               </Fragment>
             ))}
           </nav>
-          <Button size="sm" variant="ghost" disabled={!opened?.contents || making !== null} onClick={() => setMaking("")}>
-            <FolderPlus size={14} aria-hidden />Nueva carpeta
-          </Button>
+          {!choose && (
+            <Button size="sm" variant="ghost" disabled={!opened?.contents || making !== null} onClick={() => setMaking("")}>
+              <FolderPlus size={14} aria-hidden />Nueva carpeta
+            </Button>
+          )}
         </div>
         {making !== null && (
           <div className="flex items-start gap-2">
@@ -190,33 +217,57 @@ export function FolderBrowser({ folder, onFile }: { folder: ReturnType<typeof us
         <div
           ref={box}
           role="group"
+          data-rows
           tabIndex={rows.length ? -1 : 0}
           aria-label={`Contenido de ${here}`}
           onKeyDown={onListKey}
-          className="h-44 overflow-y-auto rounded-sm border border-border-input bg-bg p-1 outline-none focus-visible:border-focus"
+          className={clsx("overflow-y-auto rounded-sm border border-border-input bg-bg p-1 outline-none focus-visible:border-focus", choose ? "h-64" : "h-44")}
         >
           {opened?.error && <p role="alert" className="p-2 text-sm text-danger">{opened.error}</p>}
-          {opened?.contents && rows.length === 0 && <p className="p-2 text-sm text-text-muted">La carpeta está vacía.</p>}
-          {rows.slice(0, MAX_ROWS).map((r, i) => (
-            <button
-              key={(r.dir ? "d:" : "f:") + r.name}
-              type="button"
-              data-roving
-              data-name={r.name}
-              tabIndex={i === 0 ? 0 : -1}
-              aria-label={`${r.dir ? "Carpeta" : "Archivo"} ${r.dir ? label(join(dir, r.name), r.name) : r.name}`}
-              title={r.dir ? undefined : "Usar este nombre"}
-              onClick={() => {
-                if (!r.dir) return onFile(r.name);
-                follow.current = "";
-                void go(join(dir, r.name));
-              }}
-              className={clsx("flex h-6 w-full items-center gap-2 rounded-xs px-2 text-left text-base hover:bg-surface-hover", !r.dir && "text-text-muted")}
-            >
-              {r.dir ? <Folder size={14} className="shrink-0" aria-hidden /> : <File size={14} className="shrink-0" aria-hidden />}
-              <span className="truncate">{r.dir ? label(join(dir, r.name), r.name) : r.name}</span>
-            </button>
-          ))}
+          {opened?.contents && rows.length === 0 && <p className="p-2 text-sm text-text-muted">{choose?.empty ?? "La carpeta está vacía."}</p>}
+          {rows.slice(0, MAX_ROWS).map((r, i) => {
+            const path = join(dir, r.name);
+            const name = r.dir ? label(path, r.name) : r.name;
+            const on = !r.dir && !!choose?.selected.includes(r.name);
+            return (
+              <button
+                key={(r.dir ? "d:" : "f:") + r.name}
+                type="button"
+                data-roving
+                data-name={r.name}
+                tabIndex={i === 0 ? 0 : -1}
+                aria-label={`${r.dir ? "Carpeta" : "Archivo"} ${name}`}
+                aria-pressed={choose && !r.dir ? on : undefined}
+                title={onFile && !r.dir ? "Usar este nombre" : undefined}
+                onClick={(e) => {
+                  const again = e.detail > 1;
+                  if (again && pressed.current !== path) return;
+                  pressed.current = path;
+                  if (r.dir) {
+                    if (again) return;
+                    follow.current = "";
+                    void go(path);
+                  } else if (onFile) onFile(r.name);
+                  else if (again) choose.onOpen(r.name);
+                  // Con la barra espaciadora (sin clic) se añade o se quita.
+                  else choose.onPick(r.name, e.shiftKey ? "range" : e.metaKey || e.detail === 0 ? "toggle" : "only");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || r.dir || !choose) return;
+                  e.preventDefault();
+                  choose.onOpen(r.name);
+                }}
+                className={clsx(
+                  "flex h-6 w-full items-center gap-2 rounded-xs px-2 text-left text-base",
+                  on ? "bg-surface-selected" : "hover:bg-surface-hover",
+                  onFile && !r.dir && "text-text-muted",
+                )}
+              >
+                {r.dir ? <Folder size={14} className="shrink-0" aria-hidden /> : <File size={14} className="shrink-0" aria-hidden />}
+                <span className="truncate">{name}</span>
+              </button>
+            );
+          })}
           {rows.length > MAX_ROWS && <p className="p-2 text-sm text-text-muted">Y {rows.length - MAX_ROWS} más.</p>}
         </div>
       </div>

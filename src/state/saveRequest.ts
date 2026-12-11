@@ -42,12 +42,9 @@ export interface SaveRequest extends SaveQuestion {
 
 export const useSaveRequest = create<{ request: SaveRequest | null }>(() => ({ request: null }));
 
-/** ¿Se está preguntando? */
-export const choosing = () => useSaveRequest.getState().request !== null;
-
 /** Pregunta. null si se cancela, o si ya se estaba preguntando otra cosa. */
 export function askWhere(q: SaveQuestion): Promise<Answer | null> {
-  if (choosing()) return Promise.resolve(null);
+  if (useSaveRequest.getState().request) return Promise.resolve(null);
   return new Promise((resolve) => {
     useSaveRequest.setState({
       request: {

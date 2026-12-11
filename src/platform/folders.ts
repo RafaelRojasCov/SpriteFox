@@ -1,10 +1,10 @@
-/** Las carpetas del Mac, para el diálogo de guardar (`src-tauri/src/folders.rs`). */
+/** Las carpetas del Mac, para abrir y guardar (`src-tauri/src/folders.rs`). */
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Place {
   name: string;
   path: string;
-  kind: "home" | "desktop" | "documents" | "downloads" | "disk";
+  kind: "home" | "desktop" | "documents" | "downloads" | "cloud" | "disk";
 }
 
 export interface Contents {
@@ -43,7 +43,7 @@ export const parent = (path: string) => (path === "/" ? null : path.slice(0, pat
 export function trail(dir: string, places: Place[]): { name: string; path: string }[] {
   const holds = (p: string) => p === "/" || dir === p || dir.startsWith(`${p}/`);
   const root = places
-    .filter((p) => (p.kind === "home" || p.kind === "disk") && holds(p.path))
+    .filter((p) => (p.kind === "home" || p.kind === "cloud" || p.kind === "disk") && holds(p.path))
     .sort((a, b) => b.path.length - a.path.length)[0] ?? { name: "Disco", path: "/" };
   const steps = [{ name: root.name, path: root.path }];
   for (const name of dir.slice(root.path.length).split("/").filter(Boolean)) {

@@ -20,6 +20,7 @@ import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
 import { Home } from "../screens/Home";
 import { DialogHost } from "../dialogs/Dialogs";
+import { OpenDialog } from "../dialogs/OpenDialog";
 import { SaveDialog } from "../dialogs/SaveDialog";
 import { CommandPalette } from "./CommandPalette";
 import { Guide } from "./Guide";
@@ -138,6 +139,7 @@ export function App() {
         </div>
         <DialogHost />
         <SaveDialog />
+        <OpenDialog />
         <CommandPalette />
         <AppToast />
         <ToastViewport />

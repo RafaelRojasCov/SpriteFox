@@ -357,7 +357,6 @@ fn mcp_info() -> serde_json::Value {
 pub fn run() {
     rename::adopt();
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .manage(Opened::default())
         .menu(build_menu)
         .on_menu_event(|app, event| {
