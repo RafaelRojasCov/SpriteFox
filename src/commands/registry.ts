@@ -18,6 +18,7 @@ import {
 import {
   cancelFloating, center, clearSelection, commitFloating, copy, deselect, flipCels, invertColors, invertSelection, newFromClipboard, newFromSelection, nudge, paste, reselect, selectAll, toggleMagicSelect, transform,
 } from "../state/selection";
+import { fitCanvas } from "../state/fitCanvas";
 import { previewZoom, setPreview } from "../state/preview";
 import { stepColor } from "../state/palettes";
 import { resetPalette } from "../state/spritePalettes";
@@ -103,6 +104,7 @@ export const commands: Command[] = [
   { id: "edit.invertColors", label: "Invertir los colores", keys: "mod+i", group: "Edición", run: invertColors, enabled: hasDoc, native: true },
   { id: "edit.cancel", label: "Cancelar la transformación", keys: "escape", group: "Edición", run: () => void cancelFloating() },
   { id: "edit.apply", label: "Aplicar la transformación", group: "Edición", run: () => commitFloating(), enabled: hasDoc },
+  { id: "edit.fitCanvas", label: "Ajustar al lienzo lo que se transforma", group: "Edición", run: fitCanvas, enabled: () => !!activeDoc()?.meta.floating, needs: "pega algo o pulsa ⌘T antes" },
   ...([["Left", -1, 0, "a la izquierda"], ["Right", 1, 0, "a la derecha"], ["Up", 0, -1, "hacia arriba"], ["Down", 0, 1, "hacia abajo"]] as const).map(([k, dx, dy, where]): Command => ({
     id: `edit.nudge${k}`, label: `Mover la selección ${where}`,
     keys: `arrow${k.toLowerCase()}`, group: "Edición", run: () => nudge(dx, dy), enabled: hasDoc,
