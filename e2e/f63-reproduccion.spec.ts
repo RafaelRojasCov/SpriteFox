@@ -146,6 +146,28 @@ test.describe("F63 Barra de reproducción", () => {
     await expect(guide).toContainText("el botón ▷, justo encima,");
   });
 
+  test("F63-H8 con la vista previa anclada, las dos barras forman una sola franja", async ({ app, page }) => {
+    await app.openSample();
+    const set = (o: object) => page.evaluate((o) => (window as any).__spritefox.useApp.setState(o), o);
+    const edges = (sel: string) => page.locator(sel).evaluate((el) => {
+      const mid = (b: Element) => { const r = b.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+      const r = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return { top: r.top, bottom: r.bottom, line: `${css.borderTopWidth} ${css.borderTopColor}`, back: getComputedStyle(el.closest(".bg-surface")!).backgroundColor, buttons: [...el.querySelectorAll("button:not([role=combobox])")].map(mid).every((m) => m === mid(el.querySelector("button")!)) && mid(el.querySelector("button")!) };
+    });
+    for (const [width, height, panelWidth] of [[1440, 900, 240], [1440, 901, 420], [960, 600, 240]]) {
+      await page.setViewportSize({ width, height });
+      const preview = await app.state<object>("s => s.preview");
+      for (const dockH of [120, 173]) {
+        await set({ panelWidth, preview: { ...preview, open: true, docked: true, dockH } });
+        await expect.poll(async () => edges("[data-preview-zoom]"), `${width}×${height}, ${dockH}`).toEqual(await edges("[data-guide=playback]"));
+      }
+    }
+    // Una línea de lado a lado, y sin nada en medio.
+    const [a, b] = [(await page.locator("[data-guide=playback]").boundingBox())!, (await page.locator("[data-preview-zoom]").boundingBox())!];
+    expect(b.x - (a.x + a.width)).toBeLessThanOrEqual(1);
+  });
+
   test("F63-E1 con un solo frame no se puede reproducir, y los atajos siguen", async ({ app }) => {
     await app.newSprite(8, 8);
     await expect(button(app, 2)).toBeDisabled();

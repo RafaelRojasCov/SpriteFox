@@ -170,7 +170,8 @@ export function Preview({ doc }: { doc: Doc }) {
 
       <Picture doc={doc} order={order} playing={playing} view={view} height={docked ? preview.dockH : preview.h} />
 
-      <div className="flex h-8 shrink-0 items-center justify-center gap-0.5">
+      {/* Anclada, sigue la barra de reproducción: la misma altura y la misma línea. */}
+      <div data-preview-zoom className={clsx("flex shrink-0 items-center justify-center gap-0.5", docked ? "h-9 border-t border-border" : "h-8")}>
         <IconButton label="Alejar la vista previa" tooltipSide="top" disabled={preview.scale === PREVIEW_ZOOMS[0]} onClick={() => previewZoom(-1)}><Minus size={14} /></IconButton>
         <Select
           label="Zoom de la vista previa"
