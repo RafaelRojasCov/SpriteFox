@@ -245,7 +245,8 @@ fn tiles_mode_pencil_eraser_fill_and_pick() {
     // Errores: tile que no existe; diagonal sin ser cuadrado.
     assert!(d.stroke_begin(l, 0, tile_pen(9), 0, 0).is_err());
     let (l2, _) = tiles(&mut d, 4, 2);
-    assert!(d.stroke_begin(l2, 0, tile_pen(TILE_FLIP_D), 0, 0).is_err());
+    draw(&mut d, l2, 0, &[(0, 0)], RED, TilePixelMode::Auto);
+    assert!(d.stroke_begin(l2, 0, tile_pen(1 | TILE_FLIP_D), 0, 0).is_err());
     let _ = ts;
 }
 
@@ -567,4 +568,225 @@ fn merge_and_other_documents() {
     let ase = crate::ase::save(&d.sprite, false).unwrap();
     let back = crate::open_bytes(&ase, 4).unwrap();
     assert_eq!(back.pick(0, 1, 1), RED);
+}
+
+#[test]
+fn wrap_crosses_the_edge_one_cell_at_a_time() {
+    let mut d = doc(32, 8, 1);
+    let (l, ts) = tiles(&mut d, 8, 8);
+    d.tile_add(ts, 0).unwrap();
+    let pen = StrokeSettings { tile_x: true, ..tile_pen(1) };
+    place(&mut d, l, 0, pen, &[(31, 0), (33, 0)]);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 0, 0, 1]);
+    // Más lejos: las celdas de en medio, envueltas una a una.
+    place(&mut d, l, 0, StrokeSettings { tile_x: true, ..tile_pen(0) }, &[(-9, 0), (-1, 0)]);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 0, 0, 0]);
+    // Sin mosaico, lo de fuera no cuenta pero la línea sigue entrando.
+    place(&mut d, l, 0, tile_pen(1), &[(-20, 0), (20, 0)]);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 1, 1, 0]);
+    // El bote con mosaico, desde fuera del lienzo.
+    let o = FillOpts { tile_mode: TileMode::Tiles, tile: 0, tile_x: true, ..Default::default() };
+    assert!(d.fill_with(l, 0, 33, 0, RED, o).unwrap());
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![0, 0, 0, 0]);
+}
+
+#[test]
+fn pasting_tiles_follows_the_color_mode_and_leaves_no_strays() {
+    let (mut d, l, _) = painted(1);
+    // En un sprite de grises: los tiles y la imagen del cel, en grises.
+    let mut e = Document::new(6, 4, ColorMode::Grayscale, Background::Transparent, 1, 9).unwrap();
+    let clip = d.copy_layers(&[l]).unwrap();
+    let p = e.paste_clip(&clip, &[e.sprite.s.layers[0].id], 0).unwrap();
+    ok(&mut e);
+    let px = e.pick(0, 0, 0);
+    assert!(px[0] == px[1] && px[1] == px[2] && px[3] == 255, "{px:?}");
+    // Y los cels sueltos, sobre esa capa (la cuadrícula se copia y se pinta aquí).
+    let nl = p.layers[0];
+    let cels = d.copy_cels(&[l], 0, 0).unwrap();
+    e.paste_clip(&cels, &[nl], 0).unwrap();
+    ok(&mut e);
+    let px = e.pick(0, 0, 0);
+    assert!(px[0] == px[1] && px[1] == px[2], "{px:?}");
+    assert_eq!(e.sprite.s.tilesets.len(), 1);
+    // Cels sobre una capa de tiles con otro tileset: se re-tesela con el suyo
+    // y no queda un tileset de más.
+    let mut f = doc(6, 4, 1);
+    let (fl, fts) = tiles(&mut f, 2, 2);
+    f.paste_clip(&cels, &[fl], 0).unwrap();
+    ok(&mut f);
+    assert_eq!(f.sprite.s.tilesets.len(), 1);
+    assert_eq!(f.sprite.layer(fl).unwrap().tileset, Some(fts));
+    assert_eq!(shot(&f)[0], shot(&d)[0]);
+    let _ = &mut d;
+}
+
+#[test]
+fn tileset_changes_wait_for_the_stroke() {
+    let (mut d, l, ts) = painted(1);
+    let before = d.history.undo.len();
+    d.stroke_begin(l, 0, tile_pen(1), 4, 0).unwrap();
+    assert!(d.tile_remove(ts, 1).is_err());
+    assert!(d.tile_add(ts, 0).is_err());
+    assert!(d.tile_move(ts, 1, 2).is_err());
+    assert!(d.tiles_remove_unused(ts).is_err());
+    assert!(d.tileset_add("", 2, 2).is_err());
+    assert!(d.tileset_set(ts, TilesetProps::default()).is_err());
+    assert!(d.layer_add_tilemap(None, Some(ts), 0, 0).is_err());
+    assert!(d.layer_to_image(l).is_err());
+    assert!(d.tiles_fill(l, 0, 0, 0, 1, true, (false, false)).is_err());
+    d.stroke_move(&[(5, 0)]);
+    d.stroke_end();
+    ok(&mut d);
+    assert_eq!(d.history.undo.len(), before + 1);
+    // Lo mismo con un trazo de píxeles a medias.
+    d.stroke_begin(l, 0, pen(BLUE, TilePixelMode::Auto), 0, 0).unwrap();
+    assert!(d.tile_remove(ts, 1).is_err());
+    assert!(d.stroke_begin(l, 0, tile_pen(1), 0, 0).is_err());
+    d.stroke_end();
+    ok(&mut d);
+}
+
+#[test]
+fn a_document_made_from_images_can_take_tiles() {
+    let img = |c| {
+        let mut i = Image::new(4, 4);
+        i.set(0, 0, c);
+        i
+    };
+    let mut d = Document::from_images(vec![("a".into(), img(RED)), ("b".into(), img(BLUE)), ("c".into(), img(GREEN))], 3).unwrap();
+    let (l, _) = tiles(&mut d, 2, 2);
+    draw(&mut d, l, 0, &[(0, 0)], RED, TilePixelMode::Auto);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 0, 0, 0]);
+}
+
+#[test]
+fn the_empty_tile_has_no_flips() {
+    let mut d = doc(8, 4, 1);
+    let (l, _) = tiles(&mut d, 4, 4);
+    draw(&mut d, l, 0, &[(0, 0)], RED, TilePixelMode::Auto);
+    place(&mut d, l, 0, tile_pen(TILE_FLIP_X | TILE_FLIP_Y), &[(4, 0)]);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 0]);
+    // El borrador sobre una celda vacía no deja nada que deshacer.
+    let steps = d.history.undo.len();
+    place(&mut d, l, 0, tile_pen(TILE_FLIP_D), &[(4, 0)]);
+    assert_eq!(d.history.undo.len(), steps);
+    let o = FillOpts { tile_mode: TileMode::Tiles, tile: TILE_FLIP_X, ..Default::default() };
+    assert!(d.fill_with(l, 0, 0, 0, RED, o).unwrap());
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![0, 0]);
+    assert_eq!(d.tile_at(l, 0, 0, 0), Some(0));
+    // Una celda guardada así se abre como 0.
+    let c = d.sprite.s.cels[&(l, 0)];
+    d.sprite.s.grids.get_mut(&c.image).unwrap().cells[1] = TILE_FLIP_Y;
+    assert_eq!(d.tile_at(l, 0, 4, 0), Some(0));
+    crate::tilemap::repaint_all(&mut d.sprite);
+    assert_eq!(grid(&d, l, 0), vec![0, 0]);
+}
+
+#[test]
+fn limits_do_not_overflow() {
+    let mut d = doc(8, 4, 1);
+    let (l, ts) = tiles(&mut d, 4, 4);
+    assert_eq!(d.tile_add(ts, usize::MAX).unwrap(), 1);
+    ok(&mut d);
+    d.sprite.s.tilesets[0].tile_w = u32::MAX;
+    assert!(d.sprite.validate().is_err());
+    d.sprite.s.tilesets[0].tile_w = 4;
+    // Un archivo con un tile enorme no se abre.
+    let bytes = d.save_bytes().unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let name = f.name().unwrap().to_string();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut data).unwrap();
+        if name == "manifest.json" {
+            let text = String::from_utf8(data).unwrap();
+            assert!(text.contains("\"tile_width\""));
+            let mut m: serde_json::Value = serde_json::from_str(&text).unwrap();
+            m["tilesets"][0]["tile_width"] = 4_000_000_000u32.into();
+            data = serde_json::to_vec(&m).unwrap();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut out, &data).unwrap();
+    }
+    let bad = out.finish().unwrap().into_inner();
+    assert!(crate::open_bytes(&bad, 3).is_err());
+    let _ = l;
+}
+
+#[test]
+fn reuse_survives_undo_redo_and_tile_changes() {
+    let mut d = doc(16, 4, 1);
+    let (l, ts) = tiles(&mut d, 4, 4);
+    draw(&mut d, l, 0, &[(0, 0)], RED, TilePixelMode::Auto);
+    draw(&mut d, l, 0, &[(4, 0)], BLUE, TilePixelMode::Auto);
+    // Cambiado en su sitio y deshecho: el rojo vuelve a ser el tile 1.
+    draw(&mut d, l, 0, &[(1, 1)], GREEN, TilePixelMode::Auto);
+    assert_eq!(grid(&d, l, 0), vec![1, 2, 0, 0]);
+    d.undo();
+    draw(&mut d, l, 0, &[(8, 0)], RED, TilePixelMode::Auto);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![1, 2, 1, 0]);
+    // Con los tiles cambiados de sitio, se encuentra el bueno.
+    d.tile_move(ts, 1, 2).unwrap();
+    draw(&mut d, l, 0, &[(12, 0)], BLUE, TilePixelMode::Auto);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 0), vec![2, 1, 2, 1]);
+    // Uno cambiado a mano (en todas sus celdas) también.
+    draw(&mut d, l, 0, &[(1, 0)], RED, TilePixelMode::Manual);
+    let g = grid(&d, l, 0);
+    d.frame_add(0, false);
+    draw(&mut d, l, 1, &[(0, 0), (1, 0)], RED, TilePixelMode::Auto);
+    ok(&mut d);
+    assert_eq!(grid(&d, l, 1)[0], g[0]);
+    assert_eq!(count(&d, ts), 3);
+}
+
+/// Medida a mano (`cargo test --release -- --ignored --nocapture cost`): un
+/// trazo en modo píxeles con 48 frames y unos 1.500 tiles.
+#[test]
+#[ignore]
+fn cost_of_a_stroke() {
+    let mut d = doc(256, 256, 1);
+    let l = d.sprite.s.layers[0].id;
+    for f in 0..47 {
+        d.frame_add(f, false);
+    }
+    // Cada celda de 8×8, un dibujo distinto (su número en binario).
+    let mut k = 0u32;
+    for f in 0..48u32 {
+        let mut img = Image::new(256, 256);
+        for cy in 0..32 {
+            for cx in 0..32 {
+                if (cx + cy) % 3 == 0 {
+                    k = k % 1500 + 1;
+                    for b in 0..16 {
+                        if k >> b & 1 == 1 {
+                            img.set(cx * 8 + b % 8, cy * 8 + b / 8, RED);
+                        }
+                    }
+                }
+            }
+        }
+        let id = d.ids.next_id();
+        d.sprite.images.insert(id, img);
+        d.sprite.s.cels.insert((l, f), Cel { image: id, x: 0, y: 0, opacity: 255 });
+    }
+    let ts = d.layer_to_tilemap(l, 8, 8).unwrap();
+    eprintln!("tiles: {}", count(&d, ts));
+    for (m, mode) in [TilePixelMode::Auto, TilePixelMode::Manual, TilePixelMode::Stack].into_iter().enumerate() {
+        let t = std::time::Instant::now();
+        for i in 0..20 {
+            draw(&mut d, l, 5, &[(25 + i % 6, 6)], [10 * i as u8, 80 * m as u8, 0, 255], mode);
+        }
+        eprintln!("{mode:?}: {:.2} ms por trazo, {} tiles, pasos: {}", t.elapsed().as_secs_f64() * 1000.0 / 20.0, count(&d, ts), d.history.undo.len());
+    }
 }

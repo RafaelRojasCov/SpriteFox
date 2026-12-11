@@ -2168,6 +2168,7 @@ impl Document {
         self.float_drop();
         let r = self.history.undo(&mut self.sprite);
         if r.is_some() {
+            self.tiles.forget();
             self.changed();
             self.saved_again();
         }
@@ -2181,6 +2182,7 @@ impl Document {
         self.float_drop();
         let r = self.history.redo(&mut self.sprite);
         if r.is_some() {
+            self.tiles.forget();
             self.changed();
             self.saved_again();
         }

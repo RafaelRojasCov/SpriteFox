@@ -467,6 +467,9 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
     let mut tilesets = Vec::new();
     let mut tileset_id: HashMap<String, TilesetId> = HashMap::new();
     for t in &m.tilesets {
+        if !crate::tilemap::sane(t.tile_width, t.tile_height) {
+            return Err(FormatError(format!("El tileset {} tiene un tamaño de tile que no vale.", t.name)));
+        }
         let tiles = t.tiles.iter().map(|u| image_id.get(u).copied()).collect::<Option<Vec<ImageId>>>();
         let Some(tiles) = tiles.filter(|t| !t.is_empty()) else {
             return Err(FormatError(format!("Al tileset {} le faltan imágenes.", t.name)));

@@ -208,21 +208,18 @@ impl Document {
         for (&(l, f), c) in cels {
             let Some(&to) = map.get(&l) else { continue };
             if let std::collections::hash_map::Entry::Vacant(e) = images.entry(c.image) {
-                // Una cuadrícula que casa con la capa de destino se copia tal cual;
-                // si no, la capa de tiles se re-tesela con lo pegado (ver `tilemap`).
-                let from_ts = clip.layers.iter().find(|x| x.id == l).and_then(|x| x.tileset);
-                let grid = clip.grids.get(&c.image).filter(|_| {
-                    let same_space = clip.subdivision == self.sprite.subdivision && (clip.width, clip.height) == (self.sprite.width, self.sprite.height);
-                    let to_ts = self.sprite.layer(to).filter(|x| x.kind == LayerKind::Tilemap).and_then(|x| x.tileset);
-                    same_space && to_ts.is_some() && from_ts.and_then(|t| self.import_tileset(clip, t)) == to_ts
-                });
-                let (img, at) = match grid {
-                    Some(_) => (clip.images[&c.image].clone(), (c.x, c.y)),
+                // Una cuadrícula que casa con el tileset de la capa de destino se
+                // copia y su imagen se pinta con los tiles de aquí (ya en el modo
+                // de color de este sprite); si no, la capa de tiles se re-tesela
+                // con lo pegado (ver `tilemap`).
+                let grid = self.grid_for(clip, l, c.image, to);
+                let (img, at) = match &grid {
+                    Some((ts, g)) => (crate::tilemap::paint(&self.sprite, crate::tilemap::tileset(&self.sprite, *ts).unwrap(), g), (0, 0)),
                     None => self.fit_image(clip, &clip.images[&c.image], (c.x, c.y)),
                 };
                 let id = self.ids.next_id();
-                if let Some(g) = grid {
-                    self.sprite.s.grids.insert(id, g.clone());
+                if let Some((_, g)) = grid {
+                    self.sprite.s.grids.insert(id, g);
                 }
                 self.sprite.images.insert(id, img.clone());
                 ops.push(Op::AddImage { id, image: img });
@@ -249,10 +246,10 @@ impl Document {
     /// El tileset de este sprite que hace de `id` del portapapeles: el mismo
     /// (mismo uuid y tamaño de tile) si ya está; si no, una copia nueva.
     fn import_tileset(&mut self, clip: &Clip, id: TilesetId) -> Option<TilesetId> {
-        let (t, imgs) = clip.tilesets.iter().find(|(t, _)| t.id == id)?;
-        if let Some(o) = self.sprite.s.tilesets.iter().find(|o| o.uuid == t.uuid && (o.tile_w, o.tile_h) == (t.tile_w, t.tile_h)) {
-            return Some(o.id);
+        if let Some(o) = self.same_tileset(clip, id) {
+            return Some(o);
         }
+        let (t, imgs) = clip.tilesets.iter().find(|(t, _)| t.id == id)?;
         let sub = self.sprite.subdivision as u32;
         let (w, h) = (t.tile_w * sub, t.tile_h * sub);
         let mut tiles = Vec::new();
@@ -266,6 +263,33 @@ impl Document {
         let new = self.ids.next_id();
         self.sprite.s.tilesets.push(Tileset { id: new, tiles, ..t.clone() });
         Some(new)
+    }
+
+    /// El tileset de este sprite que es el `id` del portapapeles (mismo uuid y
+    /// tamaño de tile), si ya está. No crea nada.
+    fn same_tileset(&self, clip: &Clip, id: TilesetId) -> Option<TilesetId> {
+        let (t, _) = clip.tilesets.iter().find(|(t, _)| t.id == id)?;
+        self.sprite.s.tilesets.iter().find(|o| o.uuid == t.uuid && (o.tile_w, o.tile_h) == (t.tile_w, t.tile_h)).map(|o| o.id)
+    }
+
+    /// La cuadrícula del cel copiado `image` (de la capa `from` del
+    /// portapapeles) si sirve tal cual en la capa `to`: el mismo lienzo y
+    /// sub-píxel, la capa de destino con ese mismo tileset y todas sus celdas
+    /// con tiles que existen aquí. Con su tileset.
+    fn grid_for(&self, clip: &Clip, from: LayerId, image: ImageId, to: LayerId) -> Option<(TilesetId, TileGrid)> {
+        let g = clip.grids.get(&image)?;
+        if clip.subdivision != self.sprite.subdivision || (clip.width, clip.height) != (self.sprite.width, self.sprite.height) {
+            return None;
+        }
+        let to_ts = self.sprite.layer(to).filter(|x| x.kind == LayerKind::Tilemap).and_then(|x| x.tileset)?;
+        let from_ts = clip.layers.iter().find(|x| x.id == from).and_then(|x| x.tileset)?;
+        if self.same_tileset(clip, from_ts) != Some(to_ts) {
+            return None;
+        }
+        let ts = crate::tilemap::tileset(&self.sprite, to_ts)?;
+        let (w, h) = crate::tilemap::tile_size(&self.sprite, ts);
+        let fits = g.cells.iter().all(|&r| crate::tilemap::index(r) < ts.tiles.len() && (r & crate::model::TILE_FLIP_D == 0 || w == h));
+        fits.then(|| (to_ts, g.clone()))
     }
 
     /// La imagen de un cel copiado, con el sub-píxel, el tamaño y el modo de color de este sprite.

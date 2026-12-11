@@ -71,6 +71,17 @@ pub(crate) struct TileState {
     pub(crate) mode: TilePixelMode,
     /// `history.pushed` la última vez que se miró.
     synced: u64,
+    /// Los `Matcher` de cada tileset, de un gesto al siguiente, con la lista
+    /// de tiles para la que valen. Se olvidan cuando algo que no es el
+    /// re-teselado cambia las imágenes de los tiles (ver `tiles_sync`).
+    matchers: HashMap<TilesetId, (Vec<ImageId>, Matcher)>,
+}
+
+impl TileState {
+    /// Deshacer y rehacer pueden cambiar las imágenes de los tiles.
+    pub(crate) fn forget(&mut self) {
+        self.matchers.clear();
+    }
 }
 
 /// Un gesto del lápiz o del borrador en modo tiles.
@@ -82,6 +93,7 @@ struct TileStroke {
     before: Image,
     /// La imagen del cel, si el gesto lo creó.
     created: Option<Image>,
+    /// La última celda del gesto, sin envolver por el mosaico.
     last: (i32, i32),
     wrap: (bool, bool),
     label: &'static str,
@@ -91,6 +103,15 @@ struct TileStroke {
 
 pub(crate) fn index(r: TileRef) -> usize {
     (r & TILE_INDEX) as usize
+}
+
+/// El tile 0 no tiene volteos: cualquier referencia a él es 0.
+pub(crate) fn norm(r: TileRef) -> TileRef {
+    if index(r) == 0 {
+        0
+    } else {
+        r
+    }
 }
 
 /// Tamaño de un tile en píxeles finos.
@@ -242,7 +263,10 @@ impl Matcher {
 
     fn add(&mut self, i: usize, tile: &Image) {
         for &f in flips(self.square) {
-            self.seen.entry(hash(&shown(tile, f).data)).or_default().push(i as u32 | f);
+            let v = self.seen.entry(hash(&shown(tile, f).data)).or_default();
+            if !v.contains(&(i as u32 | f)) {
+                v.push(i as u32 | f);
+            }
         }
     }
 
@@ -264,8 +288,8 @@ pub(crate) fn validate(sp: &Sprite) -> Result<(), String> {
         if !seen.insert(ts.id) {
             return Err(format!("hay dos tilesets con el número {}", ts.id));
         }
-        if ts.tile_w == 0 || ts.tile_h == 0 || ts.tiles.is_empty() {
-            return Err(format!("el tileset {} no tiene tamaño o le falta el tile vacío", ts.name));
+        if !sane(ts.tile_w, ts.tile_h) || ts.tiles.is_empty() {
+            return Err(format!("el tileset {} no tiene un tamaño válido o le falta el tile vacío", ts.name));
         }
         let (w, h) = tile_size(sp, ts);
         for (i, id) in ts.tiles.iter().enumerate() {
@@ -310,11 +334,15 @@ pub(crate) fn repaint_all(sp: &mut Sprite) {
     let mut done = HashSet::new();
     let cels: Vec<(LayerId, Cel)> = sp.s.cels.iter().map(|(&(l, _), &c)| (l, c)).collect();
     for (l, c) in cels {
-        let Some(ts) = layer_tileset(sp, l).filter(|t| t.tile_w > 0 && t.tile_h > 0 && t.tile_w <= 1024 && t.tile_h <= 1024) else { continue };
+        let Some(ts) = layer_tileset(sp, l).filter(|t| sane(t.tile_w, t.tile_h)) else { continue };
         let size = grid_size(sp, ts);
-        let Some(g) = sp.s.grids.get(&c.image).filter(|g| (g.cols, g.rows) == size && g.cells.len() == (size.0 * size.1) as usize) else { continue };
+        let Some(g) = sp.s.grids.get_mut(&c.image).filter(|g| (g.cols, g.rows) == size && g.cells.len() == (size.0 * size.1) as usize) else { continue };
+        for r in g.cells.iter_mut() {
+            *r = norm(*r);
+        }
         if done.insert(c.image) {
-            let img = paint(sp, ts, g);
+            let ts = layer_tileset(sp, l).unwrap();
+            let img = paint(sp, ts, &sp.s.grids[&c.image]);
             sp.images.insert(c.image, img);
         }
     }
@@ -375,7 +403,7 @@ impl Document {
         if pushed == self.tiles.synced {
             return;
         }
-        let k = (pushed - self.tiles.synced) as usize;
+        let k = pushed.saturating_sub(self.tiles.synced) as usize;
         self.tiles.synced = pushed;
         let mode = std::mem::take(&mut self.tiles.mode);
         if self.sprite.s.tilesets.is_empty() {
@@ -383,17 +411,24 @@ impl Document {
         }
         let mut all = false;
         let mut touched = HashSet::new();
+        let tiles: HashSet<ImageId> = tile_images(&self.sprite.s).collect();
         let n = self.history.undo.len();
         for e in &self.history.undo[n.saturating_sub(k)..] {
             for op in &e.ops {
                 match op {
                     Op::Pixels { image, .. } => {
+                        if tiles.contains(image) {
+                            self.tiles.matchers.clear();
+                        }
                         touched.insert(*image);
                     }
                     Op::AddImage { id, .. } => {
                         touched.insert(*id);
                     }
-                    Op::Sprite { .. } => all = true,
+                    Op::Sprite { .. } => {
+                        all = true;
+                        self.tiles.matchers.clear();
+                    }
                     _ => {}
                 }
             }
@@ -429,7 +464,7 @@ impl Document {
                 continue;
             }
             // 1. Qué celdas cambiaron, comparadas con los tiles de antes.
-            let originals: Vec<Image> = (0..ts.tiles.len()).map(|i| shown_ref(sp, ts, i as u32)).collect();
+            let mut originals: HashMap<TileRef, Image> = HashMap::new();
             let square = w == h;
             let mut grids: HashMap<ImageId, Vec<TileRef>> = HashMap::new();
             let mut changed = Vec::new();
@@ -446,7 +481,8 @@ impl Document {
                             old = 0;
                         }
                         let content = cell_content(img, off, cx, cy, w, h);
-                        let painted = if index(old) == 0 { Image::new(w, h) } else { shown(&originals[index(old)], old) };
+                        let painted = originals.entry(old).or_insert_with(|| shown_ref(sp, ts, old));
+                        let painted = painted.clone();
                         if bad || content != painted {
                             changed.push(Changed { image, cell: i, content, old, painted });
                         }
@@ -465,7 +501,10 @@ impl Document {
                     }
                 }
             }
-            let mut matcher = (mode == TilePixelMode::Auto).then(|| Matcher::new(sp, ts));
+            let mut matcher = (mode == TilePixelMode::Auto).then(|| match self.tiles.matchers.remove(&ts.id) {
+                Some((ids, m)) if ids == ts.tiles => m,
+                _ => Matcher::new(sp, ts),
+            });
             let mut edited: HashMap<ImageId, Image> = HashMap::new();
             let mut ts = ts.clone();
             for ch in changed {
@@ -529,8 +568,17 @@ impl Document {
                 uses[index(new)] += 1;
                 grids.get_mut(&ch.image).unwrap()[ch.cell] = new;
             }
-            // 3. Guardar las cuadrículas y pintar de nuevo las cachés: todas las
-            //    del tileset si cambió algún tile; si no, solo las tocadas.
+            // El `Matcher`, al día con los tiles cambiados, para el próximo gesto.
+            let changed_tiles: HashSet<usize> = ts.tiles.iter().enumerate().filter(|(_, id)| edited.contains_key(id)).map(|(i, _)| i).collect();
+            let cached = matcher.or_else(|| self.tiles.matchers.remove(&ts.id).filter(|(ids, _)| *ids == ts.tiles).map(|(_, m)| m));
+            if let Some(mut m) = cached {
+                for &i in &changed_tiles {
+                    m.add(i, &self.sprite.images[&ts.tiles[i]]);
+                }
+                self.tiles.matchers.insert(ts.id, (ts.tiles.clone(), m));
+            }
+            // 3. Guardar las cuadrículas y pintar de nuevo las cachés: las
+            //    tocadas y las que usan algún tile que cambió.
             let tsid = ts.id;
             self.sprite.s.tilesets[ti] = ts;
             for (image, cells) in grids {
@@ -542,7 +590,15 @@ impl Document {
                     pixels.push(Op::Pixels { image: *id, tiles });
                 }
             }
-            let repaint = if edited.is_empty() { todo } else { cel_images(&self.sprite, tsid) };
+            let repaint = if changed_tiles.is_empty() {
+                todo
+            } else {
+                let sp = &self.sprite;
+                cel_images(sp, tsid)
+                    .into_iter()
+                    .filter(|c| todo.contains(c) || sp.s.grids.get(&c.0).is_some_and(|g| g.cells.iter().any(|&r| changed_tiles.contains(&index(r)))))
+                    .collect()
+            };
             self.repaint(tsid, &repaint, &mut news, &mut pixels);
         }
         if self.sprite.s == *s_before && news.is_empty() && pixels.is_empty() {
@@ -616,8 +672,13 @@ fn bad(msg: &str) -> Error {
     Error::Invalid(msg.into())
 }
 
+/// Un tamaño de tile que vale: de 1 a 1024 píxeles por lado.
+pub(crate) fn sane(tile_w: u32, tile_h: u32) -> bool {
+    (1..=1024).contains(&tile_w) && (1..=1024).contains(&tile_h)
+}
+
 fn check_size(tile_w: u32, tile_h: u32) -> Result<(), Error> {
-    if !(1..=1024).contains(&tile_w) || !(1..=1024).contains(&tile_h) {
+    if !sane(tile_w, tile_h) {
         return Err(bad("El tile tiene que medir entre 1 y 1024 píxeles."));
     }
     Ok(())
@@ -649,18 +710,29 @@ fn renumber(sp: &mut Sprite, ts: TilesetId, f: impl Fn(usize) -> usize) {
 }
 
 impl Document {
+    /// Las operaciones de tilesets y de capas de tiles esperan a que acabe
+    /// el trazo en curso: lo cambiarían a medias.
+    fn idle(&self) -> Result<(), Error> {
+        if self.stroke_active() {
+            return Err(bad("Termina antes el trazo."));
+        }
+        Ok(())
+    }
+
     fn tileset_check(&self, id: TilesetId) -> Result<&Tileset, Error> {
         tileset(&self.sprite, id).ok_or_else(|| bad("Ese tileset no existe."))
     }
 
     /// Un tileset nuevo, solo con el tile vacío. `tile_w` y `tile_h` en píxeles.
     pub fn tileset_add(&mut self, name: &str, tile_w: u32, tile_h: u32) -> Result<TilesetId, Error> {
+        self.idle()?;
         check_size(tile_w, tile_h)?;
         Ok(self.tile_change("nuevo tileset", &[], |sp, ids| new_tileset(sp, ids, name, tile_w, tile_h)))
     }
 
     /// Nombre y número del primer tile.
     pub fn tileset_set(&mut self, id: TilesetId, p: TilesetProps) -> Result<(), Error> {
+        self.idle()?;
         self.tileset_check(id)?;
         if p.base_index.is_some_and(|b| b.unsigned_abs() > 1 << 16) {
             return Err(bad("Ese número de tile no vale."));
@@ -679,6 +751,7 @@ impl Document {
 
     /// Borra un tileset que no usa ninguna capa.
     pub fn tileset_remove(&mut self, id: TilesetId) -> Result<(), Error> {
+        self.idle()?;
         self.tileset_check(id)?;
         if self.sprite.s.layers.iter().any(|l| l.tileset == Some(id)) {
             return Err(bad("Ese tileset lo usa alguna capa: bórrala o conviértela antes."));
@@ -691,6 +764,7 @@ impl Document {
     /// Usa el tileset `tileset` o, sin él, uno nuevo con tiles de
     /// `tile_w`×`tile_h` píxeles. Devuelve la capa.
     pub fn layer_add_tilemap(&mut self, above: Option<LayerId>, tileset: Option<TilesetId>, tile_w: u32, tile_h: u32) -> Result<LayerId, Error> {
+        self.idle()?;
         match tileset {
             Some(t) => {
                 self.tileset_check(t)?;
@@ -724,6 +798,7 @@ impl Document {
     /// tiles de `tile_w`×`tile_h` píxeles con los dibujos distintos de todos
     /// sus frames (con volteos). Devuelve el tileset.
     pub fn layer_to_tilemap(&mut self, layer: LayerId, tile_w: u32, tile_h: u32) -> Result<TilesetId, Error> {
+        self.idle()?;
         check_size(tile_w, tile_h)?;
         let l = self.sprite.layer(layer).ok_or_else(|| bad("Esa capa no existe."))?;
         if l.kind != LayerKind::Image || l.is_background {
@@ -761,6 +836,7 @@ impl Document {
     /// Convierte una capa de tiles en una de imagen: se queda con lo que se ve.
     /// El tileset sigue en el sprite.
     pub fn layer_to_image(&mut self, layer: LayerId) -> Result<(), Error> {
+        self.idle()?;
         let l = self.sprite.layer(layer).ok_or_else(|| bad("Esa capa no existe."))?;
         if l.kind != LayerKind::Tilemap {
             return Err(bad("Esa capa no es de tiles."));
@@ -779,8 +855,9 @@ impl Document {
 
     /// Un tile vacío nuevo detrás del tile `after`. Devuelve su número.
     pub fn tile_add(&mut self, ts: TilesetId, after: usize) -> Result<usize, Error> {
+        self.idle()?;
         let t = self.tileset_check(ts)?;
-        let at = (after + 1).clamp(1, t.tiles.len());
+        let at = after.saturating_add(1).clamp(1, t.tiles.len());
         let (w, h) = tile_size(&self.sprite, t);
         self.tile_change("nuevo tile", &[ts], |sp, ids| {
             let id = ids.next_id();
@@ -793,6 +870,7 @@ impl Document {
 
     /// Una copia del tile `i`, justo detrás. Devuelve su número.
     pub fn tile_duplicate(&mut self, ts: TilesetId, i: usize) -> Result<usize, Error> {
+        self.idle()?;
         let t = self.tileset_check(ts)?;
         if i == 0 || i >= t.tiles.len() {
             return Err(bad("Ese tile no existe o es el vacío."));
@@ -810,6 +888,7 @@ impl Document {
     /// Borra el tile `i`: las celdas que lo usaban quedan vacías y los de
     /// detrás bajan un número.
     pub fn tile_remove(&mut self, ts: TilesetId, i: usize) -> Result<(), Error> {
+        self.idle()?;
         let t = self.tileset_check(ts)?;
         if i == 0 || i >= t.tiles.len() {
             return Err(bad("Ese tile no existe o es el vacío."));
@@ -828,6 +907,7 @@ impl Document {
     /// Lleva el tile `from` al puesto `to` (contado con él ya quitado); las
     /// celdas siguen enseñando lo mismo.
     pub fn tile_move(&mut self, ts: TilesetId, from: usize, to: usize) -> Result<(), Error> {
+        self.idle()?;
         let t = self.tileset_check(ts)?;
         let n = t.tiles.len();
         if from == 0 || from >= n || to == 0 || to >= n {
@@ -850,6 +930,7 @@ impl Document {
 
     /// Borra los tiles que no usa ninguna celda. Devuelve cuántos.
     pub fn tiles_remove_unused(&mut self, ts: TilesetId) -> Result<usize, Error> {
+        self.idle()?;
         let t = self.tileset_check(ts)?;
         let n = t.tiles.len();
         let mut used = vec![false; n];
@@ -911,7 +992,7 @@ impl Document {
         }
         let Some(c) = sp.s.cels.get(&(layer, frame)) else { return Some(0) };
         let g = sp.s.grids.get(&c.image)?;
-        g.cells.get(((y as u32 / h) * g.cols + x as u32 / w) as usize).copied()
+        g.cells.get(((y as u32 / h) * g.cols + x as u32 / w) as usize).copied().map(norm)
     }
 
     pub fn tilesets_meta(&self) -> Vec<TilesetMeta> {
@@ -930,6 +1011,8 @@ impl Document {
     /// Empieza a poner tiles con el lápiz (`tile`) o el borrador (0) en la
     /// capa de tiles: la celda bajo el píxel fino (x, y). `wrap`: modo mosaico.
     pub fn tiles_begin(&mut self, layer: LayerId, frame: FrameIdx, tile: TileRef, x: i32, y: i32, wrap: (bool, bool)) -> Result<Rect, Error> {
+        self.idle()?;
+        let tile = norm(tile);
         self.float_drop();
         self.drawable(layer)?;
         if frame as usize >= self.sprite.s.frames.len() {
@@ -965,11 +1048,19 @@ impl Document {
             s_before,
             before,
             created,
-            last: at.unwrap_or((i32::MIN, i32::MIN)),
+            last: (x.div_euclid(w as i32), y.div_euclid(h as i32)),
             wrap,
             label: if index(tile) == 0 { "borrar tiles" } else { "poner tiles" },
         });
         Ok(at.map_or(Rect::default(), |c| self.put_tile(layer, c)))
+    }
+
+    /// La celda de la cuadrícula que hace de la celda `c` (sin envolver, puede
+    /// estar fuera): con el mosaico, la que le toca al envolver su esquina.
+    fn wrap_cell(&self, layer: LayerId, c: (i32, i32), wrap: (bool, bool)) -> Option<(i32, i32)> {
+        let ts = layer_tileset(&self.sprite, layer)?;
+        let (w, h) = tile_size(&self.sprite, ts);
+        self.cell_at(layer, c.0 * w as i32, c.1 * h as i32, wrap)
     }
 
     /// La celda bajo el píxel fino (x, y), si cae en la cuadrícula.
@@ -1002,20 +1093,24 @@ impl Document {
         Rect { x: cx * w as i32, y: cy * h as i32, w: w as i32, h: h as i32 }
     }
 
-    /// Sigue el gesto por estos puntos (píxeles finos), celda a celda.
+    /// Sigue el gesto por estos puntos (píxeles finos), celda a celda: sin
+    /// saltarse ninguna y, con el mosaico, envolviendo cada una (como los
+    /// trazos de píxeles), no la línea entera.
     pub fn tiles_move(&mut self, points: &[(i32, i32)]) -> Rect {
         let Some((layer, wrap)) = self.tiles.stroke.as_ref().map(|s| (s.layer, s.wrap)) else { return Rect::default() };
+        let Some(ts) = layer_tileset(&self.sprite, layer) else { return Rect::default() };
+        let (w, h) = tile_size(&self.sprite, ts);
         let mut dirty = Rect::default();
         for &(x, y) in points {
-            let Some(to) = self.cell_at(layer, x, y, wrap) else { continue };
+            let to = (x.div_euclid(w as i32), y.div_euclid(h as i32));
             let from = self.tiles.stroke.as_ref().unwrap().last;
             if to == from {
                 continue;
             }
-            // Sin saltarse celdas; si venía de fuera, solo la nueva.
-            let path = if from.0 == i32::MIN { vec![to] } else { crate::document::line(from, to) };
-            for c in path {
-                dirty = dirty.union(self.put_tile(layer, c));
+            for c in crate::document::line(from, to).into_iter().skip(1) {
+                if let Some(c) = self.wrap_cell(layer, c, wrap) {
+                    dirty = dirty.union(self.put_tile(layer, c));
+                }
             }
             self.tiles.stroke.as_mut().unwrap().last = to;
         }
@@ -1084,7 +1179,7 @@ impl Document {
     #[allow(clippy::too_many_arguments)]
     pub fn tiles_fill(&mut self, layer: LayerId, frame: FrameIdx, x: i32, y: i32, tile: TileRef, contiguous: bool, wrap: (bool, bool)) -> Result<bool, Error> {
         self.tiles_begin(layer, frame, tile, x, y, wrap)?;
-        let Some(start) = self.tiles.stroke.as_ref().map(|s| s.last).filter(|c| c.0 != i32::MIN) else {
+        let Some(start) = self.cell_at(layer, x, y, wrap) else {
             self.tiles_cancel();
             return Ok(false);
         };
