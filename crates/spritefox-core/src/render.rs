@@ -94,7 +94,7 @@ impl Compose<'_> {
             let img = cel.and_then(|c| self.sp.images.get(&c.image));
             if !clipped {
                 // Esta capa es la base de las recortadas que vengan justo encima.
-                let next = kids[k + 1..].iter().find(|n| n.kind == LayerKind::Image);
+                let next = kids[k + 1..].iter().find(|n| n.kind.has_pixels());
                 base = next.is_some_and(|n| n.clip).then(|| {
                     let mut mask = vec![0u8; (w * h) as usize];
                     if let (true, Some(c), Some(img)) = (l.visible, cel, img) {

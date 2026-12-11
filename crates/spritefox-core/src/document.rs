@@ -148,6 +148,14 @@ pub struct FillOpts {
     pub tile_x: bool,
     #[serde(default)]
     pub tile_y: bool,
+    /// Capas de tiles: rellenar celdas (con `tile`) o píxeles, y cómo pasar
+    /// esos píxeles a los tiles. Ver `tilemap`.
+    #[serde(default)]
+    pub tile_mode: crate::tilemap::TileMode,
+    #[serde(default)]
+    pub tile_pixel_mode: crate::tilemap::TilePixelMode,
+    #[serde(default)]
+    pub tile: TileRef,
 }
 
 /// Modo mosaico: un punto de una copia del lienzo, en el lienzo.
@@ -157,7 +165,20 @@ pub(crate) fn wrap((x, y): (i32, i32), (tile_x, tile_y): (bool, bool), w: i32, h
 
 impl Default for FillOpts {
     fn default() -> Self {
-        FillOpts { contiguous: true, tolerance: 0, diagonal: false, all_layers: false, stop_at_grid: false, cell: 0, opacity: 255, tile_x: false, tile_y: false }
+        FillOpts {
+            contiguous: true,
+            tolerance: 0,
+            diagonal: false,
+            all_layers: false,
+            stop_at_grid: false,
+            cell: 0,
+            opacity: 255,
+            tile_x: false,
+            tile_y: false,
+            tile_mode: Default::default(),
+            tile_pixel_mode: Default::default(),
+            tile: 0,
+        }
     }
 }
 
@@ -254,6 +275,14 @@ pub struct StrokeSettings {
     /// Presión de la tableta (lápiz y borrador).
     #[serde(default)]
     pub pen: Option<crate::pen::Pen>,
+    /// Capas de tiles: poner tiles enteros o pintar píxeles, cómo pasar esos
+    /// píxeles a los tiles y qué tile pone el lápiz. Ver `tilemap`.
+    #[serde(default)]
+    pub tile_mode: crate::tilemap::TileMode,
+    #[serde(default)]
+    pub tile_pixel_mode: crate::tilemap::TilePixelMode,
+    #[serde(default)]
+    pub tile: TileRef,
 }
 
 impl Default for StrokeSettings {
@@ -279,6 +308,9 @@ impl Default for StrokeSettings {
             tile_x: false,
             tile_y: false,
             pen: None,
+            tile_mode: Default::default(),
+            tile_pixel_mode: Default::default(),
+            tile: 0,
         }
     }
 }
@@ -474,6 +506,8 @@ pub struct Meta {
     pub selection: Option<Rect>,
     /// Transformación en curso del contenido flotante.
     pub floating: Option<crate::selection::Transform>,
+    /// Los tilesets. Ver `tilemap`.
+    pub tilesets: Vec<crate::tilemap::TilesetMeta>,
 }
 
 #[derive(Serialize)]
@@ -501,6 +535,9 @@ pub struct LayerMeta {
     pub depth: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference: Option<crate::reference::ReferenceMeta>,
+    /// El tileset de una capa de tiles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tileset: Option<TilesetId>,
 }
 
 #[derive(Serialize)]
@@ -573,6 +610,8 @@ pub struct Document {
     pub(crate) windows: Vec<crate::cels::Window>,
     /// Lo que traía el archivo y SpriteFox no tiene (al abrir un `.ase`).
     pub lost: Vec<&'static str>,
+    /// El gesto en modo tiles y lo que falta pasar a los tiles. Ver `tilemap`.
+    pub(crate) tiles: crate::tilemap::TileState,
 }
 
 #[derive(Debug, PartialEq)]
@@ -645,6 +684,7 @@ impl Document {
                     continuous: false,
                     collapsed: false,
                     reference: None,
+                    tileset: None,
                     clip: false,
                     onion_ignore: false,
                     blend: BlendMode::Normal,
@@ -657,6 +697,8 @@ impl Document {
                 palette_groups: vec![],
                 palettes: vec![],
                 palette_at: 0,
+                tilesets: vec![],
+                grids: HashMap::new(),
             },
             images,
             selection: None,
@@ -666,7 +708,7 @@ impl Document {
 
     pub fn from_sprite(mut sprite: Sprite, ids: Ids) -> Self {
         crate::cels::normalize(&mut sprite);
-        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_mark: 0, stroke: None, floating: None, last_selection: None, brush: None, shade: Default::default(), windows: Vec::new(), lost: Vec::new() }
+        Document { sprite, history: History::new(), ids, revision: 1, saved_revision: 1, saved_mark: 0, stroke: None, floating: None, last_selection: None, brush: None, shade: Default::default(), windows: Vec::new(), lost: Vec::new(), tiles: Default::default() }
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -690,6 +732,7 @@ impl Document {
 
     pub(crate) fn changed(&mut self) {
         self.revision += 1;
+        self.tiles_sync();
     }
 
     pub fn meta(&self) -> Meta {
@@ -734,6 +777,7 @@ impl Document {
                     opacity: l.opacity,
                     depth: sp.depth(l.id),
                     reference: l.reference.as_ref().map(|r| r.meta()),
+                    tileset: l.tileset,
                 })
                 .collect(),
             frames: sp.s.frames.clone(),
@@ -754,6 +798,7 @@ impl Document {
             redo_label: self.history.redo.last().map(|e| e.label.clone()),
             selection: sp.selection.as_ref().map(|m| Rect { x: m.x, y: m.y, w: m.w as i32, h: m.h as i32 }),
             floating: self.floating.as_ref().map(|f| f.t),
+            tilesets: self.tilesets_meta(),
         }
     }
 
@@ -788,7 +833,7 @@ impl Document {
         if l.kind == LayerKind::Reference {
             return Err(Error::Reference);
         }
-        if l.kind != LayerKind::Image {
+        if !l.kind.has_pixels() {
             return Err(Error::NotImage);
         }
         if self.sprite.effectively_locked(layer) {
@@ -889,6 +934,9 @@ impl Document {
     }
 
     pub fn stroke_begin(&mut self, layer: LayerId, frame: FrameIdx, mut settings: StrokeSettings, x: i32, y: i32) -> Result<Rect, Error> {
+        if let Some(r) = self.tiles_route(layer, frame, &settings, x, y) {
+            return r;
+        }
         self.float_drop();
         let brush = self.brush.take().filter(|_| matches!(settings.tool, Tool::Pencil | Tool::Eraser));
         self.shade_begin(&mut settings)?;
@@ -919,6 +967,7 @@ impl Document {
             }
             crate::pen::Live::new(p, (self.sprite.width, self.sprite.height))
         });
+        self.tiles.mode = settings.tile_pixel_mode;
         self.stroke = Some(Stroke {
             pen,
             settings,
@@ -983,6 +1032,9 @@ impl Document {
     }
 
     pub fn stroke_move(&mut self, points: &[(i32, i32)]) -> Rect {
+        if self.tiles_stroke_active() {
+            return self.tiles_move(points);
+        }
         let Some(st) = &self.stroke else { return Rect::default() };
         let n = self.unit_size(&st.settings);
         if st.settings.tool.is_shape() {
@@ -1014,6 +1066,9 @@ impl Document {
     /// Como `stroke_move`, con la presión (0–1) en cada punto: entre dos puntos
     /// cambia poco a poco.
     pub fn stroke_move_pen(&mut self, points: &[(i32, i32, f32)]) -> Rect {
+        if self.tiles_stroke_active() {
+            return self.tiles_move(&points.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>());
+        }
         let mut dirty = Rect::default();
         for &(x, y, to_p) in points {
             let Some(st) = &self.stroke else { return dirty };
@@ -1076,12 +1131,15 @@ impl Document {
     }
 
     pub fn stroke_end(&mut self) {
+        self.tiles_end();
         self.stroke_end_inner();
         self.window_close();
+        self.tiles.mode = Default::default();
     }
 
     /// Deja el trazo en nada, como si no se hubiera empezado.
     pub fn stroke_cancel(&mut self) {
+        self.tiles_cancel();
         if let Some(st) = self.stroke.as_ref().filter(|st| st.moving.is_none()) {
             self.sprite.images.get_mut(&st.image).unwrap().data.copy_from_slice(&st.before.data);
         }
@@ -1203,7 +1261,7 @@ impl Document {
     }
 
     pub fn stroke_active(&self) -> bool {
-        self.stroke.is_some()
+        self.stroke.is_some() || self.tiles_stroke_active()
     }
 
     /// Pinta el pincel en la unidad `u` (y sus reflejos) y devuelve el
@@ -1321,6 +1379,9 @@ impl Document {
 
     /// Bote con todas las opciones (ver `FillOpts`).
     pub fn fill_with(&mut self, layer: LayerId, frame: FrameIdx, x: i32, y: i32, mut color: Rgba, o: FillOpts) -> Result<bool, Error> {
+        if o.tile_mode == crate::tilemap::TileMode::Tiles && crate::tilemap::layer_tileset(&self.sprite, layer).is_some() {
+            return self.tiles_fill(layer, frame, x, y, o.tile, o.contiguous, (o.tile_x, o.tile_y));
+        }
         self.float_drop();
         self.drawable(layer)?;
         // Con «todas las capas», el área sale de lo que se ve (antes de abrir
@@ -1335,8 +1396,10 @@ impl Document {
             color[3] = ((color[3] as u32 * o.opacity as u32 + 127) / 255) as u8;
         }
         let color = crate::color_mode::conform(&self.sprite, color);
+        self.tiles.mode = o.tile_pixel_mode;
         let r = self.fill_inner(layer, frame, x, y, color, o, reference);
         self.window_close();
+        self.tiles.mode = Default::default();
         r
     }
 
@@ -1513,6 +1576,7 @@ impl Document {
                 continuous: false,
                 collapsed: false,
                 reference: None,
+                tileset: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,
@@ -1523,7 +1587,7 @@ impl Document {
     }
 
     pub fn layer_remove(&mut self, id: LayerId) -> Result<(), Error> {
-        let images = self.sprite.s.layers.iter().filter(|l| l.kind == LayerKind::Image && l.id != id && !self.sprite.inside(l.id, id)).count();
+        let images = self.sprite.s.layers.iter().filter(|l| l.kind.has_pixels() && l.id != id && !self.sprite.inside(l.id, id)).count();
         if images == 0 {
             return Err(Error::Invalid("El sprite necesita al menos una capa de imagen.".into()));
         }
@@ -1635,11 +1699,11 @@ impl Document {
             for l in &self.sprite.s.layers {
                 if let Some(c) = self.sprite.s.cels.get(&(l.id, after)) {
                     if l.continuous {
-                        new_cels.push((l.id, *c));
+                        new_cels.push((l.id, *c, None));
                     } else {
                         let id = self.ids.next_id();
                         new_images.push((id, self.sprite.images[&c.image].clone()));
-                        new_cels.push((l.id, Cel { image: id, ..*c }));
+                        new_cels.push((l.id, Cel { image: id, ..*c }, Some(c.image)));
                     }
                 }
             }
@@ -1647,8 +1711,11 @@ impl Document {
         self.structural("nuevo frame", new_images, |sp, _| {
             shift_frames(sp, at, 1);
             sp.s.frames.insert(at as usize, Frame { duration_ms: dur });
-            for (l, c) in new_cels {
+            for (l, c, from) in new_cels {
                 sp.s.cels.insert((l, at), c);
+                if let Some(from) = from {
+                    crate::tilemap::copy_grid(&mut sp.s, from, c.image);
+                }
             }
         });
         at
@@ -1920,6 +1987,8 @@ impl Document {
                 self.window_close();
             }
             None => self.whole(label, |sp| {
+                // Los tiles no se voltean: la capa de tiles se re-tesela después.
+                let tiles = crate::tilemap::take_tiles(sp);
                 let (cw, ch) = (sp.width as i32, sp.height as i32);
                 crate::reference::all(&mut sp.s).for_each(|r| r.mirror(horizontal, cw as f64, ch as f64));
                 let offs = crate::cels::image_offsets(sp);
@@ -1930,6 +1999,7 @@ impl Document {
                         crate::cels::place(&mut sp.s, *id, o);
                     }
                 }
+                crate::tilemap::put_tiles(sp, tiles);
             }),
         }
         Ok(())
@@ -1947,6 +2017,7 @@ impl Document {
             _ => "girar 90° a la izquierda",
         };
         self.whole(label, |sp| {
+            let tiles = crate::tilemap::take_tiles(sp);
             let (cw, ch) = (sp.width as i32, sp.height as i32);
             crate::reference::all(&mut sp.s).for_each(|r| r.rotate(q, cw as f64, ch as f64));
             let offs = crate::cels::image_offsets(sp);
@@ -1979,6 +2050,7 @@ impl Document {
             if q != 2 {
                 std::mem::swap(&mut sp.width, &mut sp.height);
             }
+            crate::tilemap::put_tiles(sp, tiles);
         });
     }
 
@@ -1993,6 +2065,8 @@ impl Document {
             return Ok(());
         }
         self.whole("tamaño del sprite", |sp| {
+            // Los tiles miden lo mismo: la capa de tiles se re-tesela después.
+            let tiles = crate::tilemap::take_tiles(sp);
             let (ow, oh) = (sp.width as i32, sp.height as i32);
             crate::reference::all(&mut sp.s).for_each(|r| r.stretch(fw as f64 / ow as f64, fh as f64 / oh as f64));
             let (s, opw, oph, w, h) = (sub as i32, ow / sub as i32, oh / sub as i32, w as i32, h as i32);
@@ -2015,6 +2089,7 @@ impl Document {
             }
             sp.width = fw;
             sp.height = fh;
+            crate::tilemap::put_tiles(sp, tiles);
         });
         Ok(())
     }
@@ -2036,6 +2111,7 @@ impl Document {
             // Los cels no se recortan: lo que queda fuera del lienzo se guarda y
             // vuelve a verse si el lienzo crece.
             crate::reference::all(&mut sp.s).for_each(|r| r.shift(dx as f64, dy as f64));
+            let tiles = crate::tilemap::take_tiles(sp);
             let offs = crate::cels::image_offsets(sp);
             for (id, img) in sp.images.iter_mut() {
                 let (ox, oy) = offs.get(id).copied().unwrap_or((0, 0));
@@ -2045,6 +2121,7 @@ impl Document {
             }
             sp.width = fw;
             sp.height = fh;
+            crate::tilemap::put_tiles(sp, tiles);
         });
         Ok(())
     }
@@ -2084,13 +2161,14 @@ impl Document {
     /* ───────────── Deshacer ───────────── */
 
     pub fn undo(&mut self) -> Option<String> {
-        if self.stroke.is_some() {
+        if self.stroke_active() {
             return None;
         }
         // Deshacer con algo flotando deshace la transformación entera.
         self.float_drop();
         let r = self.history.undo(&mut self.sprite);
         if r.is_some() {
+            self.tiles.forget();
             self.changed();
             self.saved_again();
         }
@@ -2098,12 +2176,13 @@ impl Document {
     }
 
     pub fn redo(&mut self) -> Option<String> {
-        if self.stroke.is_some() {
+        if self.stroke_active() {
             return None;
         }
         self.float_drop();
         let r = self.history.redo(&mut self.sprite);
         if r.is_some() {
+            self.tiles.forget();
             self.changed();
             self.saved_again();
         }

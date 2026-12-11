@@ -169,7 +169,7 @@ impl Document {
         let (w, h) = (rw * k, rh * k);
         r.set_place([(cw - w) / 2.0, (ch - h) / 2.0, w, h]);
         let before = Box::new(sp.s.clone());
-        let under = sp.layer(near).is_some_and(|l| l.kind == LayerKind::Image && !l.is_background);
+        let under = sp.layer(near).is_some_and(|l| l.kind.has_pixels() && !l.is_background);
         let id = self.insert_layer(Some(near), false, name);
         let layers = &mut self.sprite.s.layers;
         let i = layers.iter().position(|l| l.id == id).unwrap();

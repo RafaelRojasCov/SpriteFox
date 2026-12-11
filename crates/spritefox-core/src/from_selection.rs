@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 fn seen(sp: &Sprite) -> HashSet<LayerId> {
     // La base de las recortadas que vengan encima, por grupo: ¿se ve?
     let mut base: HashMap<Option<LayerId>, bool> = HashMap::new();
-    let images = sp.s.layers.iter().filter(|l| l.kind == LayerKind::Image);
+    let images = sp.s.layers.iter().filter(|l| l.kind.has_pixels());
     images
         .filter(|l| {
             let visible = sp.effectively_visible(l.id);
@@ -53,7 +53,7 @@ impl Document {
 
         let mut s = sp.s.clone();
         s.layers.retain(|l| match l.kind {
-            LayerKind::Image => images.contains(&l.id),
+            LayerKind::Image | LayerKind::Tilemap => images.contains(&l.id),
             LayerKind::Reference => false, // No son del dibujo.
             LayerKind::Group => images.iter().any(|&i| sp.inside(i, l.id)),
         });
@@ -80,6 +80,12 @@ impl Document {
         for l in s.layers.iter_mut().filter(|_| !full) {
             l.is_background = false;
         }
+        // Recortadas, las cuadrículas ya no casan: las capas de tiles pasan a ser de imagen.
+        for l in s.layers.iter_mut().filter(|l| l.kind == LayerKind::Tilemap) {
+            (l.kind, l.tileset) = (LayerKind::Image, None);
+        }
+        s.tilesets.clear();
+        s.grids.clear();
 
         let mut ids = Ids::new(seed);
         for id in cut.keys().chain(s.layers.iter().map(|l| &l.id)).chain(s.palette_groups.iter().map(|g| &g.id)).chain(s.palettes.iter().map(|p| &p.id)) {

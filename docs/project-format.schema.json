@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/RafaelRojasCov/SpriteFox/docs/project-format.schema.json",
-  "title": "Manifiesto del proyecto .spritefox (v1)",
+  "title": "Manifiesto del proyecto .spritefox (v1 a v3)",
   "description": "manifest.json dentro del ZIP .spritefox. Los píxeles viven en images/<image_id>.png.",
   "type": "object",
   "additionalProperties": false,
@@ -20,9 +20,10 @@
     "format_version": {
       "enum": [
         1,
-        2
+        2,
+        3
       ],
-      "description": "2 si hay alguna capa de referencia; si no, 1."
+      "description": "3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
     },
     "app": {
       "type": "object",
@@ -209,6 +210,55 @@
       "default": 0,
       "description": "Cuántas de «palettes» van antes que la del sprite."
     },
+    "tilesets": {
+      "type": "array",
+      "description": "Tilesets del sprite (ver docs/tilemaps.md). Se omite si no hay ninguno.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "tile_width",
+          "tile_height",
+          "tiles"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "tile_width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "description": "Ancho de cada tile en píxeles (no sub-píxeles)."
+          },
+          "tile_height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "description": "Alto de cada tile en píxeles (no sub-píxeles)."
+          },
+          "base_index": {
+            "type": "integer",
+            "default": 1,
+            "description": "Con qué número se muestra el primer tile después del vacío. Solo afecta a cómo se ve el número."
+          },
+          "tiles": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/uuid"
+            },
+            "description": "Imágenes de los tiles, en orden, de la lista images; la primera es el tile vacío (transparente). Cada una mide tile_width×tile_height píxeles en resolución fina."
+          }
+        }
+      }
+    },
     "layers": {
       "type": "array",
       "minItems": 1,
@@ -246,8 +296,13 @@
             "enum": [
               "image",
               "group",
-              "reference"
+              "reference",
+              "tilemap"
             ]
+          },
+          "tileset": {
+            "$ref": "#/$defs/uuid",
+            "description": "Solo en las capas de tipo tilemap, y obligatorio en ellas: su tileset."
           },
           "reference": {
             "type": "object",
@@ -423,6 +478,35 @@
           },
           "user_data": {
             "$ref": "#/$defs/user_data"
+          },
+          "tiles": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cols",
+              "rows",
+              "cells"
+            ],
+            "description": "Solo en los cels de las capas de tiles. La cuadrícula empieza en la esquina del lienzo: cols y rows cubren el lienzo redondeando hacia arriba. La imagen del cel se vuelve a pintar a partir de ella al abrir.",
+            "properties": {
+              "cols": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                "description": "cols×rows celdas por filas. Bits 0–28: número del tile (0 = vacío); bit 31: volteado en horizontal; bit 30: en vertical; bit 29: diagonal (solo tiles cuadrados)."
+              }
+            }
           }
         }
       }

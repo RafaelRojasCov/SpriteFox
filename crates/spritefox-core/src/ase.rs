@@ -545,6 +545,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             blend: if is_background || (group && !mixes) { BlendMode::Normal } else { BLENDS.get(l.blend as usize).copied().unwrap_or_default() },
             opacity: (if mixes { l.opacity } else { 255 } as u32 * guide.as_ref().map_or(255, |g| g.1) as u32 / 255) as u8,
             reference: guide.map(|g| g.0),
+            tileset: None,
         });
         if group && open_groups.len() < MAX_DEPTH {
             open_groups.push((l.level, id));
@@ -638,6 +639,8 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             palette_groups: vec![],
             palettes: vec![],
             palette_at: 0,
+            tilesets: vec![],
+            grids: HashMap::new(),
         },
         images,
         selection: None,
@@ -732,7 +735,7 @@ impl Writer<'_> {
             return None;
         }
         let below = self.sp.s.layers.iter().take_while(|x| x.id != l.id);
-        below.filter(|x| x.parent == l.parent && x.kind == LayerKind::Image && (!x.clip || x.is_background)).last()
+        below.filter(|x| x.parent == l.parent && x.kind.has_pixels() && (!x.clip || x.is_background)).last()
     }
 
     /// Los píxeles de un cel, ya recortados y a la resolución de salida.
@@ -797,7 +800,7 @@ impl Writer<'_> {
                 out.insert((f as u16, i as u16), Ready::Link { frame: 0 });
             }
         }
-        for (i, &(l, _)) in layers.iter().enumerate().filter(|(_, x)| x.0.kind == LayerKind::Image) {
+        for (i, &(l, _)) in layers.iter().enumerate().filter(|(_, x)| x.0.kind.has_pixels()) {
             let base = self.clip_base(l).filter(|b| b.visible);
             let mut seen: HashMap<CelKey, u16> = HashMap::new();
             for f in 0..sp.s.frames.len() as u32 {

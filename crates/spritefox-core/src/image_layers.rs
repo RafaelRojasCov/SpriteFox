@@ -50,6 +50,7 @@ impl Document {
         d.sprite.s.layers.retain(|l| l.id != base);
         // Recién abierto: no hay nada que deshacer ni que guardar.
         d.history = History::new();
+        d.tiles = Default::default();
         d.mark_saved();
         Ok(d)
     }

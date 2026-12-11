@@ -206,7 +206,7 @@ fn target_layer(doc: &Document, a: &Value, cx: Ctx) -> Result<u32, String> {
         return layer_ref(doc, v);
     }
     let layers = &doc.sprite.s.layers;
-    if let Some(id) = cx.layer.filter(|id| layers.iter().any(|l| l.id == *id && l.kind == crate::model::LayerKind::Image)) {
+    if let Some(id) = cx.layer.filter(|id| layers.iter().any(|l| l.id == *id && l.kind.has_pixels())) {
         return Ok(id);
     }
     layers
