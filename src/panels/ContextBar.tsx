@@ -14,6 +14,7 @@ import { setPreview } from "../state/preview";
 import { activeReference } from "../state/reference";
 import { refresh } from "../state/store";
 import { SUBGRID_MIN_CELL } from "./CanvasView";
+import { FitCanvas } from "./FitCanvas";
 import { RampChip, RampPanel } from "./Shading";
 import { PenPopover } from "./PenPopover";
 
@@ -320,7 +321,7 @@ function Options({ children }: { children: ReactNode }) {
   }, [look]);
   const mask = `linear-gradient(to right, transparent, black ${more.before ? "2rem" : "0"}, black calc(100% - ${more.after ? "2rem" : "0rem"}), transparent)`;
   return (
-    <div ref={box} onScroll={look} className="flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto px-2.5" style={more.before || more.after ? { maskImage: mask } : undefined}>
+    <div ref={box} onScroll={look} className="@container flex h-full min-w-0 flex-1 items-center gap-3 overflow-x-auto px-2.5" style={more.before || more.after ? { maskImage: mask } : undefined}>
       {children}
     </div>
   );
@@ -500,6 +501,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
       {(selecting || t === "move") && doc.meta.floating ? (
         <>
           <Sep />
+          <FitCanvas sub={sub} />
           <NumberField
             label="Ángulo"
             unit="°"

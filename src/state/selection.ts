@@ -6,6 +6,7 @@ import { copyFrames, cutFrames, pasteTimeline, tellSystem } from "./clip";
 import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type SelectMode, type ToolId } from "./store";
 import { activeReference, nudgeReference, placeReference } from "./reference";
 import { Engine, framePixels, newSeed, readMeta, type Meta, type Transform } from "../engine/engine";
+import { mirrored } from "../panels/selectionGeometry";
 import { platform } from "../platform";
 import { afterOverlay } from "../ui/afterOverlay";
 
@@ -142,7 +143,9 @@ export function transform() {
 export function flipCels(horizontal: boolean) {
   run((d) => {
     const where = inFrames(d);
-    d.engine.flip(horizontal, targets(d), d.frame, ...editFrames(d));
+    // Lo que flota sigue flotando: soltarlo recortaría lo que se sale del lienzo.
+    if (d.meta.floating) setFloating(d, mirrored(d.meta.floating, horizontal));
+    else d.engine.flip(horizontal, targets(d), d.frame, ...editFrames(d));
     if (where) say(`Volteado${where}`);
   });
 }

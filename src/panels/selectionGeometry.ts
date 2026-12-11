@@ -139,6 +139,15 @@ export function normAngle(a: number) {
   return Math.round(v * 10) / 10;
 }
 
+/** Volteada tal como se ve, en su sitio: girada, también cambia de lado el giro. */
+export function mirrored(t: Transform, horizontal: boolean): Transform {
+  const g = rotateAround({ x: t.x + t.w / 2, y: t.y + t.h / 2 }, { x: t.px, y: t.py }, t.angle);
+  const angle = normAngle(-t.angle);
+  return horizontal
+    ? { ...t, angle, flip_x: !t.flip_x, x: Math.round(2 * g.x - t.x - t.w), px: 2 * g.x - t.px }
+    : { ...t, angle, flip_y: !t.flip_y, y: Math.round(2 * g.y - t.y - t.h), py: 2 * g.y - t.py };
+}
+
 /** Cursor de la zona. Las manijas usan la flecha de redimensionar más cercana a su dirección girada. */
 export function cursorFor(hit: Hit, angle: number): string {
   if (hit.kind === "inside") return "move";
