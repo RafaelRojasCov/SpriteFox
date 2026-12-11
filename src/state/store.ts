@@ -79,6 +79,7 @@ export type DialogState =
   | { kind: "spriteInfo" }
   | { kind: "prefs" }
   | { kind: "shortcuts" }
+  | { kind: "claudeHelp" }
   | { kind: "palette" }
   | { kind: "colorMode" }
   | { kind: "history" }

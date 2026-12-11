@@ -285,6 +285,7 @@ export const commands: Command[] = [
 
   { id: "app.preferences", label: "Ajustes…", keys: "mod+,", group: "SpriteFox", run: dialog({ kind: "prefs" }), native: true },
   { id: "help.guide", label: "Primeros pasos", group: "Ayuda", run: () => set({ guide: 0 }), enabled: hasDoc },
+  { id: "help.claude", label: "Usar SpriteFox con Claude (MCP)", group: "Ayuda", run: dialog({ kind: "claudeHelp" }), native: true },
   { id: "help.shortcuts", label: "Atajos de teclado", keys: "alt+shift+mod+k", group: "Ayuda", run: dialog({ kind: "shortcuts" }), native: true },
 ];
 

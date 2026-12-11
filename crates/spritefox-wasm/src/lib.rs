@@ -887,6 +887,11 @@ impl Engine {
         Ok(out.to_string())
     }
 
+    /// Las herramientas que el servidor MCP le ofrece a Claude, en JSON.
+    pub fn mcp_tools(files: bool) -> String {
+        spritefox_core::mcp::tools(files).to_string()
+    }
+
     /// Copia de seguridad: los bytes de un `.spritefox`, sin darlo por guardado.
     pub fn backup(&mut self) -> Result<Vec<u8>, JsError> {
         self.doc.backup_bytes().map_err(js)

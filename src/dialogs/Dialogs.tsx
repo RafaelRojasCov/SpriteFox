@@ -2,8 +2,10 @@
  * Todos los diálogos de la app. Uno abierto a la vez, según `state.dialog`.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, CircleAlert, Copy, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, Trash2 } from "lucide-react";
 import { claudeCommands, claudeSetup } from "../state/claude";
+import { ClaudeHelpDialog } from "./ClaudeHelp";
+import { CopyBlock } from "./CopyBlock";
 import { ReferenceFields } from "./ReferenceFields";
 import { isLocked, type Place } from "../state/reference";
 import { discardBackup, recoveryIdle, restoreBackup } from "../state/recovery";
@@ -1306,37 +1308,6 @@ function PrefsDialog() {
   );
 }
 
-/** Texto para copiar, con su botón. */
-function CopyBlock({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(t);
-  }, [copied]);
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-text-muted">{label}</span>
-        <IconButton
-          label={copied ? "Copiado" : `Copiar: ${label}`}
-          tooltipSide="left"
-          onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
-        >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-        </IconButton>
-      </div>
-      <pre
-        tabIndex={0}
-        aria-label={label}
-        className="max-h-32 overflow-auto rounded-sm bg-bg p-2 font-mono text-xs break-all whitespace-pre-wrap outline-none select-text ring-1 ring-border ring-inset focus-visible:ring-2 focus-visible:ring-focus"
-      >
-        {value}
-      </pre>
-    </div>
-  );
-}
-
 /** Ajustes › Conexión con Claude (MCP). */
 function ClaudeSettings() {
   const live = useApp((s) => s.claudeLive);
@@ -1350,6 +1321,7 @@ function ClaudeSettings() {
         <p className="text-base">Conexión con Claude</p>
         <p className="text-sm text-text-muted">Claude puede leer y dibujar tus sprites con las herramientas de SpriteFox (MCP).</p>
       </div>
+      <Button size="sm" className="self-start" onClick={() => useApp.setState({ dialog: { kind: "claudeHelp" } })}>Cómo se usa y qué puede hacer</Button>
       <div className="flex flex-col gap-1.5">
         <span className="text-sm text-text-muted">Cómo se conecta</span>
         <Segmented
@@ -1407,6 +1379,7 @@ export function DialogHost() {
     case "history": return <HistoryDialog doc={doc!} />;
     case "prefs": return <PrefsDialog />;
     case "shortcuts": return <ShortcutsDialog />;
+    case "claudeHelp": return <ClaudeHelpDialog />;
     case "cel": return <CelDialog doc={doc!} />;
   }
 }
