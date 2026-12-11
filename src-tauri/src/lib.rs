@@ -56,10 +56,18 @@ fn describe(e: std::io::Error, p: &Path) -> String {
     }
 }
 
-/// Lee un archivo que eligió el usuario (diálogo, recientes o abrir con).
-#[tauri::command]
-fn file_read(path: String) -> Result<Response, String> {
+/// Lee un archivo que eligió el usuario (diálogo, recientes o abrir con); con `max`,
+/// solo si no ocupa más. Fuera del hilo principal: macOS puede pedir permiso, y la
+/// ventana no debe quedarse parada mientras.
+#[tauri::command(async)]
+fn file_read(path: String, max: Option<u64>) -> Result<Response, String> {
     let p = PathBuf::from(&path);
+    if let Some(max) = max {
+        let size = fs::metadata(&p).map_err(|e| describe(e, &p))?.len();
+        if size > max {
+            return Err("El archivo es demasiado grande.".into());
+        }
+    }
     fs::read(&p).map(Response::new).map_err(|e| describe(e, &p))
 }
 
@@ -409,6 +417,16 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_up_to_a_size() {
+        let p = std::env::temp_dir().join(format!("spritefox-tope-{}", std::process::id()));
+        fs::write(&p, [7; 10]).unwrap();
+        let read = |max| file_read(p.to_string_lossy().into_owned(), max).is_ok();
+        assert_eq!([read(None), read(Some(10)), read(Some(9))], [true, true, false]);
+        fs::remove_file(&p).unwrap();
+        assert!(!read(None) && !read(Some(10)));
+    }
 
     #[test]
     fn finds_the_numbered_images_next_to_one() {

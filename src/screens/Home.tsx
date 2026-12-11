@@ -1,7 +1,10 @@
 /** Inicio (S01): crear, abrir, el ejemplo y los recientes. */
+import { useEffect } from "react";
 import { Button } from "../ui/button";
 import { platform } from "../platform";
 import { forgetRecent, openDialog, openRecent, openSample, useApp } from "../state/store";
+import { useRecentThumbs } from "../state/recentThumbs";
+import { fillThumbs } from "../state/fillThumbs";
 import { useShortcuts } from "../commands/registry";
 
 const checker = { background: "repeating-conic-gradient(var(--color-checker-a) 0 25%, var(--color-checker-b) 0 50%) 0 0 / 8px 8px" };
@@ -10,6 +13,8 @@ export function Home() {
   const k = useShortcuts();
   const recent = useApp((s) => s.recent);
   const recovery = useApp((s) => s.recovery);
+  const thumbs = useRecentThumbs();
+  useEffect(() => void fillThumbs(), []);
   return (
     <main id="doc-panel" role="tabpanel" aria-labelledby="tab-home" className="flex min-h-0 flex-1 overflow-y-auto bg-bg">
       <div className="m-auto flex w-full max-w-xl flex-col gap-8 p-8">
@@ -40,7 +45,7 @@ export function Home() {
           {recent.map((r) =>
             r.missing ? (
               <div key={r.path} className="group flex items-center gap-3 rounded-sm px-2 py-1.5 text-text-muted">
-                <span className="size-8 shrink-0 rounded-xs border border-dashed border-border-input" />
+                <span className="size-12 shrink-0 rounded-xs border border-dashed border-border-input" />
                 <span className="min-w-0">
                   <span className="block truncate text-base italic">{r.name}</span>
                   <span className="block text-sm">No se encuentra el archivo</span>
@@ -49,7 +54,9 @@ export function Home() {
               </div>
             ) : (
               <button type="button" key={r.path} onClick={() => void openRecent(r)} className="flex items-center gap-3 rounded-sm px-2 py-1.5 text-left hover:bg-surface-hover">
-                <span className="size-8 shrink-0 rounded-xs" style={checker} />
+                <span className="size-12 shrink-0 overflow-hidden rounded-xs" style={checker}>
+                  {thumbs[r.path] && <img src={thumbs[r.path]} alt="" draggable={false} className="size-full object-contain" style={{ imageRendering: "pixelated" }} />}
+                </span>
                 <span className="min-w-0">
                   <span className="block truncate text-base">{r.name}</span>
                   <span className="block truncate text-sm text-text-muted">{r.path}</span>
