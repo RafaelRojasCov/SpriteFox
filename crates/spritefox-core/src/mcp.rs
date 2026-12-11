@@ -29,7 +29,7 @@ const BLENDS: [&str; 19] = [
     "exclusion", "hue", "saturation", "color", "luminosity", "addition", "subtract", "divide",
 ];
 
-fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value {
+pub(crate) fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value {
     json!({
         "name": name,
         "description": description,
@@ -37,10 +37,10 @@ fn tool(name: &str, description: &str, props: Value, required: &[&str]) -> Value
     })
 }
 
-fn layer_prop() -> Value {
+pub(crate) fn layer_prop() -> Value {
     json!({ "type": ["integer", "string"], "description": "Id o nombre de la capa. Si falta, la capa activa (o la de imagen más alta)." })
 }
-fn frame_prop() -> Value {
+pub(crate) fn frame_prop() -> Value {
     json!({ "type": "integer", "minimum": 0, "description": "Índice del frame, desde 0. Si falta, el frame activo (o el 0)." })
 }
 fn color_prop() -> Value {
@@ -142,6 +142,7 @@ pub fn tools(files: bool) -> Value {
             &["path"],
         ),
     ];
+    list.extend(crate::mcp_tiles::tools());
     if files {
         // Cada herramienta trabaja sobre un archivo; los cambios se guardan solos.
         for t in &mut list {
@@ -168,13 +169,13 @@ pub fn instructions(files: bool) -> &'static str {
 
 /* ───────────── Llamadas ───────────── */
 
-type R = Result<Value, String>;
+pub(crate) type R = Result<Value, String>;
 
-fn text(s: impl Into<String>) -> R {
+pub(crate) fn text(s: impl Into<String>) -> R {
     Ok(json!({ "text": s.into() }))
 }
 
-fn int(a: &Value, k: &str) -> Option<i64> {
+pub(crate) fn int(a: &Value, k: &str) -> Option<i64> {
     a.get(k).and_then(Value::as_i64)
 }
 
@@ -187,7 +188,7 @@ fn color(v: Option<&Value>) -> Result<Rgba, String> {
     hex_to_rgba(s).ok_or_else(|| format!("«{s}» no es un color: usa #rrggbb o #rrggbbaa."))
 }
 
-fn layer_ref(doc: &Document, v: &Value) -> Result<u32, String> {
+pub(crate) fn layer_ref(doc: &Document, v: &Value) -> Result<u32, String> {
     let layers = &doc.sprite.s.layers;
     let found = match v {
         Value::Number(n) => n.as_u64().and_then(|id| layers.iter().find(|l| l.id as u64 == id)),
@@ -217,7 +218,7 @@ fn target_layer(doc: &Document, a: &Value, cx: Ctx) -> Result<u32, String> {
         .ok_or_else(|| "No hay ninguna capa de imagen visible y desbloqueada. Crea una con add_layer.".into())
 }
 
-fn target_frame(doc: &Document, a: &Value, k: &str, cx: Ctx) -> Result<u32, String> {
+pub(crate) fn target_frame(doc: &Document, a: &Value, k: &str, cx: Ctx) -> Result<u32, String> {
     let n = doc.sprite.s.frames.len() as u32;
     let f = int(a, k).map(|f| f as u32).unwrap_or(cx.frame.min(n - 1));
     if f >= n {
@@ -440,6 +441,7 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             let png = export::png(&doc.sprite, frame, ExportOpts { scale, pixel_resolution: false, apply_ratio: false }).map_err(err)?;
             Ok(json!({ "text": format!("Frame {frame}, ampliado ×{scale}."), "image": base64(&png) }))
         }
+        other if crate::mcp_tiles::NAMES.contains(&other) => crate::mcp_tiles::call(doc, other, a, cx),
         other if HOST_TOOLS.contains(&other) => Err(format!("«{other}» no se puede usar en esta conexión.")),
         other => Err(format!("No existe la herramienta «{other}».")),
     }
@@ -461,6 +463,9 @@ pub fn info(doc: &Document, cx: Ctx) -> Value {
                 "opacity": (l["opacity"].as_u64().unwrap_or(255) * 100 + 127) / 255,
                 "clip": l["clip"], "onion_ignore": l["onion_ignore"], "blend": l["blend"],
             });
+            if let Some(t) = l.get("tileset") {
+                out["tileset"] = t.clone();
+            }
             if let Some(r) = l.get("reference") {
                 let px = |k: &str| r[k].as_f64().unwrap_or(0.0) / sub as f64;
                 out["reference"] = json!({ "x": px("x"), "y": px("y"), "width": px("w"), "height": px("h"), "image_width": r["image_width"], "image_height": r["image_height"] });
@@ -473,7 +478,7 @@ pub fn info(doc: &Document, cx: Ctx) -> Value {
         "width": doc.sprite.width / sub, "height": doc.sprite.height / sub,
         "subdivision": sub, "color_mode": m["color_mode"], "grid": m["grid"], "pixel_ratio": m["pixel_ratio"],
         "active_layer": cx.layer, "active_frame": cx.frame,
-        "layers": layers, "frames": frames, "tags": m["tags"], "palette": m["palette"], "palette_groups": m["palette_groups"],
+        "layers": layers, "tilesets": m["tilesets"], "frames": frames, "tags": m["tags"], "palette": m["palette"], "palette_groups": m["palette_groups"],
         "undo": m["undo_label"], "redo": m["redo_label"], "unsaved_changes": m["dirty"],
     })
 }

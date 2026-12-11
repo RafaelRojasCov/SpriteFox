@@ -1519,7 +1519,7 @@ mod tests {
     #[test]
     fn a_tileset_with_a_real_tile_zero_gets_an_empty_one_in_front() {
         let set = tileset(5, 0, 1, "", 2, 2, &[rb()]);
-        let cel = map(0, 0, 0, 2, 2, &[0, 0 | FLIP_X, 7, u32::MAX]);
+        let cel = map(0, 0, 0, 2, 2, &[0, FLIP_X, 7, u32::MAX]);
         let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "Suelo"), cel]]);
         let ts = &d.sprite.s.tilesets[0];
         assert_eq!((ts.name.as_str(), ts.tiles.len()), ("Tileset 1", 2));
@@ -1677,7 +1677,9 @@ mod tests {
     }
 
     /// Lo que debe conservarse: tilesets, y por capa y frame, su cuadrícula.
-    fn tiles_of(d: &Document) -> (Vec<(String, u32, u32, i32, Vec<Vec<u8>>)>, Vec<(String, u8, Vec<Option<Vec<u32>>>)>) {
+    type Sets = Vec<(String, u32, u32, i32, Vec<Vec<u8>>)>;
+    type Maps = Vec<(String, u8, Vec<Option<Vec<u32>>>)>;
+    fn tiles_of(d: &Document) -> (Sets, Maps) {
         let sets = d.sprite.s.tilesets.iter().map(|t| (t.name.clone(), t.tile_w, t.tile_h, t.base_index, t.tiles.iter().map(|i| d.sprite.images[i].data.clone()).collect())).collect();
         let layers = d
             .sprite

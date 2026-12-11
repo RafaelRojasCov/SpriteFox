@@ -21,6 +21,7 @@ pub mod export;
 pub mod format;
 pub mod history;
 pub mod mcp;
+mod mcp_tiles;
 pub mod model;
 mod objects;
 mod palette_groups;
