@@ -130,6 +130,8 @@ impl Document {
         for w in std::mem::take(&mut self.windows) {
             self.window_restore(w);
         }
+        // Lo pintado en una capa de tiles se pasa a los tiles al cerrar.
+        self.tiles_sync();
     }
 
     fn window_restore(&mut self, w: Window) {
@@ -180,6 +182,7 @@ impl Document {
         let img = self.sprite.images[&c.image].clone();
         self.structural("duplicar cel", vec![(id, img)], |sp, _| {
             sp.s.cels.insert((layer, to), Cel { image: id, ..c });
+            crate::tilemap::copy_grid(&mut sp.s, c.image, id);
         });
         Ok(())
     }
@@ -238,6 +241,7 @@ impl Document {
         let img = self.sprite.images[&c.image].clone();
         self.structural("desvincular cel", vec![(id, img)], |sp, _| {
             sp.s.cels.insert((layer, frame), Cel { image: id, ..c });
+            crate::tilemap::copy_grid(&mut sp.s, c.image, id);
         });
         Ok(())
     }

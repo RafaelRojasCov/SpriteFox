@@ -106,7 +106,7 @@ impl Document {
             .s
             .layers
             .iter()
-            .filter(|l| l.kind == LayerKind::Image && sp.effectively_visible(l.id) && ids.iter().any(|&id| id == l.id || sp.inside(l.id, id)))
+            .filter(|l| l.kind.has_pixels() && sp.effectively_visible(l.id) && ids.iter().any(|&id| id == l.id || sp.inside(l.id, id)))
             .map(|l| l.id)
             .collect();
         chosen.dedup();
@@ -155,6 +155,8 @@ impl Document {
             if let Some(l) = sp.s.layers.iter_mut().find(|l| l.id == target) {
                 l.opacity = 255;
                 l.clip = false;
+                // Lo combinado ya no son tiles: queda una capa de imagen.
+                (l.kind, l.tileset) = (LayerKind::Image, None);
                 if !stays {
                     l.blend = BlendMode::Normal;
                     l.parent = common;
@@ -174,7 +176,7 @@ impl Document {
                     dissolve(&mut sp.s.layers, g);
                 }
             }
-            let used: std::collections::HashSet<ImageId> = sp.s.cels.values().map(|c| c.image).collect();
+            let used: std::collections::HashSet<ImageId> = sp.s.cels.values().map(|c| c.image).chain(crate::tilemap::tile_images(&sp.s)).collect();
             sp.images.retain(|id, _| used.contains(id));
         });
         Ok(target)
@@ -187,7 +189,7 @@ impl Document {
         let i = sp.layer_index(id).unwrap();
         let below = sp.s.layers[..i].iter().rev().find(|o| o.parent == l.parent && o.kind != LayerKind::Reference);
         match below {
-            Some(b) if b.kind == LayerKind::Image => {
+            Some(b) if b.kind.has_pixels() => {
                 let b = b.id;
                 self.layers_merge(&[b, id], "combinar hacia abajo")
             }

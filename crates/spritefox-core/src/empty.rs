@@ -2,7 +2,7 @@
 //! saltárselos en el GIF, la secuencia de PNG y el sprite sheet.
 
 use crate::export::{frame_rgba, ExportOpts};
-use crate::model::{BlendMode, FrameIdx, Layer, LayerKind, Sprite};
+use crate::model::{BlendMode, FrameIdx, Layer, Sprite};
 
 /// De `frames`, los vacíos, en el mismo orden. `min_alpha`: desde qué alfa se
 /// ve un píxel en ese formato (1, o `export::GIF_ALPHA` en un GIF).
@@ -34,7 +34,7 @@ fn seen_at_once(sp: &Sprite, frame: FrameIdx, min_alpha: u8) -> bool {
             }
             up = g.parent;
         }
-        l.kind == LayerKind::Image && l.visible && !l.clip
+        l.kind.has_pixels() && l.visible && !l.clip
     };
     sp.s.layers.iter().filter(|l| as_is(l)).any(|l| {
         let Some(c) = sp.s.cels.get(&(l.id, frame)) else { return false };

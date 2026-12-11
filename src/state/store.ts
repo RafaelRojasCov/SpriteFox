@@ -210,6 +210,12 @@ export interface AppState {
   /** Copias sin guardar de una sesión anterior. */
   recovery: Backup[];
   hover: { x: number; y: number } | null;
+  /** Capas de tiles (ver state/tiles.ts): las herramientas ponen tiles enteros o pintan píxeles… */
+  tileMode: "pixels" | "tiles";
+  /** …y lo pintado pasa a los tiles buscando el igual, cambiando el tile de la celda o creando uno siempre. */
+  tilePixelMode: "auto" | "manual" | "stack";
+  /** El tile del lápiz en modo tiles: TileRef, con sus volteos. */
+  tile: number;
 }
 
 const prefs = (() => {
@@ -291,6 +297,9 @@ export const useApp = create<AppState>(() => ({
   recent: prefs.recent ?? [],
   recovery: [],
   hover: null,
+  tileMode: "pixels",
+  tilePixelMode: "auto",
+  tile: 1,
 }));
 
 useApp.subscribe((s, p) => {

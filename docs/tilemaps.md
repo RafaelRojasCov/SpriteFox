@@ -91,35 +91,67 @@ la cuadrícula se ajusta a él.
 
 ## Operaciones del motor
 
-Nombres orientativos; la sesión del motor fija los definitivos y los apunta
-aquí.
+Nombres definitivos. Todas son métodos de `Document` (en
+`crates/spritefox-core/src/tilemap.rs`), cada una es un paso de deshacer y las
+coordenadas `x`, `y` son píxeles finos (sub-píxeles) del lienzo. En wasm
+(`crates/spritefox-wasm/src/tiles.rs`) tienen el mismo nombre y los ids son
+`u32`; en la interfaz, `src/state/tiles.ts` las llama sobre el documento activo.
 
-- `tileset_add(name, tile_w, tile_h) -> TilesetId`
-- `layer_add_tilemap(above, tileset)`: capa de tiles nueva y vacía.
-- `layer_to_tilemap(layer, tile_w, tile_h)`: convierte una capa de imagen;
-  crea un tileset con los tiles distintos de todos sus frames.
-- `layer_to_image(layer)`: convierte una capa de tiles en una normal (se queda
-  con la caché).
-- `tileset_set(id, props)`: nombre y `base_index`.
-- `tile_add(tileset, after)`, `tile_duplicate`, `tile_remove(tileset, index)`
-  (las celdas que lo usaban pasan al 0 y los índices de detrás bajan uno),
-  `tile_move(tileset, from, to)` (las celdas se renumeran),
-  `tiles_remove_unused(tileset)`.
-- `tiles_begin / tiles_move / tiles_end` para el lápiz y el borrador del modo
-  tiles; `tiles_fill(layer, frame, col, row, tile)`; `tile_at(layer, frame, x, y)`.
-- En `StrokeSettings`: `tile_mode: Pixels | Tiles`, `tile_pixel_mode: Auto |
-  Manual | Stack`, `tile: TileRef`.
-- `Meta` añade `tilesets` (id, nombre, tamaño, `base_index`, número de tiles)
-  y en cada `LayerMeta` de tiles su `tileset`. La interfaz pide las imágenes de
-  los tiles con una función aparte (`tileset_png` o los RGBA de un tile).
+| Motor | wasm | Store (`src/state/tiles.ts`) |
+| --- | --- | --- |
+| `tileset_add(name, tile_w, tile_h) -> TilesetId` | igual | `addTileset(name, w, h)` |
+| `tileset_set(id, TilesetProps { name, base_index })` | `tileset_set(id, json)` | `setTileset(id, props)` |
+| `tileset_remove(id)`: error si alguna capa lo usa | igual | `removeTileset(id)` |
+| `layer_add_tilemap(above, tileset, tile_w, tile_h) -> LayerId`: con `tileset = None` crea uno de `tile_w×tile_h` en el mismo paso | igual | `addTilemapLayer(w, h, tileset?)` |
+| `layer_to_tilemap(layer, tile_w, tile_h) -> TilesetId`: tileset nuevo con los tiles distintos de todos sus frames | igual | `toTilemap(w, h)` |
+| `layer_to_image(layer)`: se queda con la caché | igual | `toImageLayer()` |
+| `tile_add(ts, after) -> usize`: tile vacío detrás de `after` | igual | `addTile()` (tras el elegido) |
+| `tile_duplicate(ts, i) -> usize`: la copia va detrás | igual | `duplicateTile()` |
+| `tile_remove(ts, i)`: sus celdas pasan al 0 y los de detrás bajan uno | igual | `removeTile()` |
+| `tile_move(ts, from, to)`: las celdas se renumeran | igual | `moveTile(from, to)` |
+| `tiles_remove_unused(ts) -> usize`: cuántos borró | igual | `removeUnusedTiles()` |
+| `tiles_begin(layer, frame, tile, x, y, wrap) / tiles_move(points) / tiles_end() / tiles_cancel()` | `tiles_begin(layer, frame, tile, x, y, tile_x, tile_y)`; mover, acabar y cancelar son los del trazo | — |
+| `tiles_fill(layer, frame, x, y, tile, contiguous, wrap) -> bool` | `tiles_fill(…, tile_x, tile_y)` | — |
+| `tile_at(layer, frame, x, y) -> Option<TileRef>`: `None` fuera de la cuadrícula o si no es de tiles; 0 sin cel | igual | `pickTile(x, y)` (cuentagotas) |
+| `tile_image(ts, i) -> Option<&Image>` | `tile_image(ts, i) -> Thumbnail` (RGBA) | `tileImage(doc, ts, i) -> ImageData` |
+| `tileset_strip(ts) -> Option<Image>`: los tiles en una fila | `tileset_image(ts) -> Thumbnail` | `tilesetImage(doc, ts)` |
+
+- Los trazos no necesitan llamadas aparte: `stroke_begin` y `fill_with` miran
+  `StrokeSettings` / `FillOpts`, que llevan `tile_mode: "pixels" | "tiles"`,
+  `tile_pixel_mode: "auto" | "manual" | "stack"` y `tile: TileRef`. En modo
+  tiles y sobre una capa de tiles, el lápiz pone `tile`, el borrador pone 0, el
+  bote rellena celdas y las demás herramientas no hacen nada; `stroke_move`,
+  `stroke_end` y `stroke_cancel` siguen sirviendo. En una capa normal el modo
+  tiles no cambia nada. En modo píxeles el sub-modo se aplica al acabar el
+  trazo o el relleno.
+- Lo que no sabe de tiles (voltear, girar o cambiar el tamaño del sprite o del
+  lienzo, recortar, la subdivisión, el modo de color, mover un cel, la
+  selección flotante, borrar, pegar…) no necesita nada: al cerrar el paso,
+  `Document::changed()` re-tesela en automático las capas tocadas y añade el
+  cambio al mismo paso de deshacer. Las imágenes de los tiles no se voltean ni
+  se giran con el sprite; con la subdivisión se re-muestrean (el tamaño del
+  tile en píxeles no cambia).
+- Copiar y pegar, y duplicar capas o frames, llevan el tileset: si se pega en
+  otro documento, el tileset viaja con los cels (se reutiliza si ya está, por
+  su uuid y tamaño).
+- `Meta.tilesets`: `[{ id, name, tile_w, tile_h, base_index, count }]`, y
+  `LayerMeta.tileset` en las capas de tiles (`kind: "tilemap"`).
+- En TypeScript (`src/engine/engine.ts`): `TilesetMeta`, `TileRef`,
+  `TILE_INDEX`, `TILE_FLIP_X`, `TILE_FLIP_Y`, `TILE_FLIP_D` y `tileIndex(r)`.
+- Estado de la interfaz (`src/state/store.ts`): `tileMode: "pixels" | "tiles"`
+  (por defecto `"pixels"`), `tilePixelMode: "auto" | "manual" | "stack"` (por
+  defecto `"auto"`) y `tile: number` (por defecto 1). Se cambian con
+  `setTileMode`, `setTilePixelMode` y `chooseTile`; `transformChosenTile("x" |
+  "y" | "d" | "cw" | "ccw")` voltea o gira el tile elegido.
 
 ## Archivos
 
 - **`.spritefox`**: el manifiesto lleva `tilesets` (con la lista de imágenes de
-  cada uno) y, en cada cel de una capa de tiles, su cuadrícula. Las imágenes
-  de los tiles van en `images/` como las demás. Un proyecto con tiles sube la
-  versión del formato; uno sin tiles se sigue guardando con la de antes.
-  `docs/project-format.schema.json` se actualiza.
+  cada uno) y, en cada cel de una capa de tiles, su cuadrícula (`tiles: { cols,
+  rows, cells }`). Las imágenes de los tiles van en `images/` como las demás.
+  Un proyecto con tiles se guarda con la versión 3 del formato; uno sin tiles,
+  con la de antes. Al abrir, las cachés se vuelven a pintar desde las
+  cuadrículas. Ver `docs/project-format.schema.json`.
 - **`.ase`**: al abrir, las capas de tiles quedan como capas de tiles (ya no
   se aplanan) y los tilesets se conservan. Al exportar, se escriben como capas
   de tiles con sus tilesets.

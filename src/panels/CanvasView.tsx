@@ -12,6 +12,7 @@ import { brushCanvas, loadBrush } from "../state/brushes";
 import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
+import { pickTile, tileSettings } from "../state/tiles";
 import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
@@ -1093,6 +1094,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       ink: st.ink,
       ...(st.ink === "shade" && { ramp: rampOf(docRef.current, st.fg).colors, back }),
       pen: pressure === null ? null : penSettings(pressure),
+      ...tileSettings(),
       ...(t === "gradient"
         ? { color2: st.gradient.toTransparent ? "#00000000" : withAlpha(color2), radial: st.gradient.radial, dither: st.gradient.dither }
         : { ...mirrors(), ...tileOpts() }),
@@ -1294,6 +1296,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (t === "pipette") {
       if (!within(q)) return;
       const at = toSprite(q);
+      // En modo tiles, sobre una capa de tiles, elige el tile de la celda.
+      if (st.tileMode === "tiles" && pickTile(at.x, at.y)) return;
       const hex = d.engine.pick(d.frame, at.x, at.y);
       if (hex.endsWith("00")) {
         say("Ahí no hay color: es transparente");
@@ -1325,6 +1329,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
           cell: st.grid.size,
           opacity: st.toolOpacity,
           ...tileOpts(),
+          ...tileSettings(),
         }));
       } catch (err) {
         say(String((err as Error).message ?? err));

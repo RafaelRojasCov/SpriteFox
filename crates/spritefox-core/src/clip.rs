@@ -35,6 +35,10 @@ pub struct Clip {
     /// El frame, contado desde el primero copiado.
     cels: HashMap<(LayerId, FrameIdx), Cel>,
     images: HashMap<ImageId, Image>,
+    /// Los tilesets de las capas de tiles, con las imágenes de sus tiles, y
+    /// las cuadrículas de sus cels: viajan con la capa.
+    tilesets: Vec<(Tileset, Vec<Image>)>,
+    grids: HashMap<ImageId, TileGrid>,
 }
 
 /// Dónde quedó lo pegado.
@@ -84,7 +88,7 @@ impl Document {
 
     pub fn copy_cels(&mut self, ids: &[LayerId], from: FrameIdx, to: FrameIdx) -> Result<Clip, Error> {
         let mut layers = self.chosen(ids);
-        layers.retain(|l| l.kind == LayerKind::Image);
+        layers.retain(|l| l.kind.has_pixels());
         self.clip(ClipKind::Cels, layers, from, to)
     }
 
@@ -110,12 +114,19 @@ impl Document {
             .map(|(&(l, f), &c)| ((l, f - from), c))
             .collect();
         let images = cels.values().map(|c| (c.image, sp.images[&c.image].clone())).collect();
+        let grids = cels.values().filter_map(|c| sp.s.grids.get(&c.image).map(|g| (c.image, g.clone()))).collect();
+        let mut tilesets: Vec<(Tileset, Vec<Image>)> = Vec::new();
+        for t in layers.iter().filter(|l| l.kind == LayerKind::Tilemap).filter_map(|l| l.tileset).filter_map(|t| crate::tilemap::tileset(sp, t)) {
+            if !tilesets.iter().any(|(o, _)| o.id == t.id) {
+                tilesets.push((t.clone(), t.tiles.iter().map(|id| sp.images[id].clone()).collect()));
+            }
+        }
         let mut frames = sp.s.frames[from as usize..=to as usize].to_vec();
         if kind == ClipKind::Layers {
             // Los frames del final en los que estas capas no tienen nada no cuentan.
             frames.truncate(cels.keys().map(|k| k.1 as usize + 1).max().unwrap_or(1));
         }
-        Ok(Clip { kind, width: sp.width, height: sp.height, subdivision: sp.subdivision, layers, frames, cels, images })
+        Ok(Clip { kind, width: sp.width, height: sp.height, subdivision: sp.subdivision, layers, frames, cels, images, tilesets, grids })
     }
 
     /// Pega `clip` y devuelve dónde quedó, en un solo paso de deshacer.
@@ -144,6 +155,7 @@ impl Document {
         }
         let n = clip.frames.len() as u32;
         let before = Box::new(self.sprite.s.clone());
+        let had: std::collections::HashSet<ImageId> = self.sprite.images.keys().copied().collect();
         let label = label.unwrap_or(match (clip.kind, n, clip.top_layers()) {
             (ClipKind::Frames, 1, _) => "pegar frame",
             (ClipKind::Frames, ..) => "pegar frames",
@@ -195,13 +207,28 @@ impl Document {
         cels.sort_by_key(|(k, _)| **k);
         for (&(l, f), c) in cels {
             let Some(&to) = map.get(&l) else { continue };
-            let &mut (id, at) = images.entry(c.image).or_insert_with(|| {
-                let (img, at) = self.fit_image(clip, &clip.images[&c.image], (c.x, c.y));
+            if let std::collections::hash_map::Entry::Vacant(e) = images.entry(c.image) {
+                // Una cuadrícula que casa con la capa de destino se copia tal cual;
+                // si no, la capa de tiles se re-tesela con lo pegado (ver `tilemap`).
+                let from_ts = clip.layers.iter().find(|x| x.id == l).and_then(|x| x.tileset);
+                let grid = clip.grids.get(&c.image).filter(|_| {
+                    let same_space = clip.subdivision == self.sprite.subdivision && (clip.width, clip.height) == (self.sprite.width, self.sprite.height);
+                    let to_ts = self.sprite.layer(to).filter(|x| x.kind == LayerKind::Tilemap).and_then(|x| x.tileset);
+                    same_space && to_ts.is_some() && from_ts.and_then(|t| self.import_tileset(clip, t)) == to_ts
+                });
+                let (img, at) = match grid {
+                    Some(_) => (clip.images[&c.image].clone(), (c.x, c.y)),
+                    None => self.fit_image(clip, &clip.images[&c.image], (c.x, c.y)),
+                };
                 let id = self.ids.next_id();
+                if let Some(g) = grid {
+                    self.sprite.s.grids.insert(id, g.clone());
+                }
                 self.sprite.images.insert(id, img.clone());
                 ops.push(Op::AddImage { id, image: img });
-                (id, at)
-            });
+                e.insert((id, at));
+            }
+            let (id, at) = images[&c.image];
             let opacity = if self.sprite.layer(to).is_some_and(|l| l.is_background) { 255 } else { c.opacity };
             self.sprite.s.cels.insert((to, base + f), Cel { image: id, x: at.0, y: at.1, opacity });
         }
@@ -209,10 +236,36 @@ impl Document {
             ClipKind::Layers => clip.tops().map(|l| map[&l.id]).collect(),
             _ => clip.layers.iter().filter_map(|l| map.get(&l.id).copied()).collect(),
         };
+        // Las imágenes de los tiles de los tilesets que vinieron con lo pegado.
+        let mut fresh: Vec<ImageId> = self.sprite.images.keys().copied().filter(|id| !had.contains(id) && !images.values().any(|v| v.0 == *id)).collect();
+        fresh.sort();
+        ops.extend(fresh.into_iter().map(|id| Op::AddImage { id, image: self.sprite.images[&id].clone() }));
         ops.push(Op::Structure { before, after: Box::new(self.sprite.s.clone()) });
         self.history.push(Entry { label: label.into(), ops });
         self.changed();
         Ok(Pasted { frame: base, frames: n, layers, new_layers, new_frames })
+    }
+
+    /// El tileset de este sprite que hace de `id` del portapapeles: el mismo
+    /// (mismo uuid y tamaño de tile) si ya está; si no, una copia nueva.
+    fn import_tileset(&mut self, clip: &Clip, id: TilesetId) -> Option<TilesetId> {
+        let (t, imgs) = clip.tilesets.iter().find(|(t, _)| t.id == id)?;
+        if let Some(o) = self.sprite.s.tilesets.iter().find(|o| o.uuid == t.uuid && (o.tile_w, o.tile_h) == (t.tile_w, t.tile_h)) {
+            return Some(o.id);
+        }
+        let sub = self.sprite.subdivision as u32;
+        let (w, h) = (t.tile_w * sub, t.tile_h * sub);
+        let mut tiles = Vec::new();
+        for img in imgs {
+            let mut img = if (img.width, img.height) == (w, h) { img.clone() } else { rescale(img, w, h) };
+            crate::color_mode::conform_image(&self.sprite, &mut img);
+            let id = self.ids.next_id();
+            self.sprite.images.insert(id, img);
+            tiles.push(id);
+        }
+        let new = self.ids.next_id();
+        self.sprite.s.tilesets.push(Tileset { id: new, tiles, ..t.clone() });
+        Some(new)
     }
 
     /// La imagen de un cel copiado, con el sub-píxel, el tamaño y el modo de color de este sprite.
@@ -287,7 +340,9 @@ impl Document {
                 r.stretch(k, k);
                 r.shift(center(self.sprite.width, clip.width), center(self.sprite.height, clip.height));
             }
-            made.push(Layer { id, uuid: self.ids.uuid(), name, is_background: false, reference, ..(*l).clone() });
+            let tileset = l.tileset.filter(|_| l.kind == LayerKind::Tilemap).and_then(|t| self.import_tileset(clip, t));
+            let kind = if l.kind == LayerKind::Tilemap && tileset.is_none() { LayerKind::Image } else { l.kind };
+            made.push(Layer { id, uuid: self.ids.uuid(), name, is_background: false, reference, tileset, kind, ..(*l).clone() });
         }
         for l in &mut made {
             l.parent = l.parent.and_then(|p| map.get(&p).copied()).or(parent);
@@ -302,7 +357,7 @@ impl Document {
     /// no, desde la más baja de ellas hacia arriba.
     fn cel_layers(&mut self, clip: &Clip, target: &[LayerId]) -> Result<HashMap<LayerId, LayerId>, Error> {
         let sp = &self.sprite;
-        let images: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.kind == LayerKind::Image).map(|l| l.id).collect();
+        let images: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.kind.has_pixels()).map(|l| l.id).collect();
         let chosen: Vec<LayerId> = images.iter().copied().filter(|l| target.contains(l)).collect();
         let Some(&first) = chosen.first() else { return Err(Error::NotImage) };
         let rows = if chosen.len() == clip.layers.len() { chosen } else { images.iter().copied().skip_while(|&l| l != first).collect() };

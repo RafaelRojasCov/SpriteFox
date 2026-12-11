@@ -26,6 +26,15 @@ pub enum LayerKind {
     Group,
     /// Una imagen guía, que no es parte del dibujo. Ver `reference`.
     Reference,
+    /// Una cuadrícula de tiles en cada frame. Ver `tilemap`.
+    Tilemap,
+}
+
+impl LayerKind {
+    /// ¿Tiene cels con píxeles que se ven (de imagen o de tiles)?
+    pub fn has_pixels(self) -> bool {
+        matches!(self, LayerKind::Image | LayerKind::Tilemap)
+    }
 }
 
 /// Cómo se mezcla una capa con lo de debajo. Ver `blend`.
@@ -140,6 +149,47 @@ pub struct Layer {
     /// La imagen de una capa de referencia.
     #[serde(skip)]
     pub reference: Option<crate::reference::Reference>,
+    /// El tileset de una capa de tiles (solo ellas lo tienen).
+    #[serde(default)]
+    pub tileset: Option<TilesetId>,
+}
+
+pub type TilesetId = u32;
+
+/// Una celda de una capa de tiles: el índice del tile en los bits bajos
+/// (`TILE_INDEX`) y los volteos en los tres altos. Ver `tilemap`.
+pub type TileRef = u32;
+
+/// Los bits del índice de un `TileRef`.
+pub const TILE_INDEX: u32 = 0x1FFF_FFFF;
+/// Volteo horizontal.
+pub const TILE_FLIP_X: u32 = 0x8000_0000;
+/// Volteo vertical.
+pub const TILE_FLIP_Y: u32 = 0x4000_0000;
+/// Volteo por la diagonal (trasponer). Solo en tiles cuadrados.
+pub const TILE_FLIP_D: u32 = 0x2000_0000;
+
+/// Una lista de imágenes del mismo tamaño. `tiles[0]` es el tile vacío.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tileset {
+    pub id: TilesetId,
+    pub uuid: String,
+    pub name: String,
+    /// Tamaño de cada tile en píxeles (no en sub-píxeles): sus imágenes miden
+    /// `tile_w·subdivision × tile_h·subdivision`.
+    pub tile_w: u32,
+    pub tile_h: u32,
+    /// Con qué número se enseña el primer tile no vacío.
+    pub base_index: i32,
+    pub tiles: Vec<ImageId>,
+}
+
+/// La cuadrícula de un cel de una capa de tiles: `cols × rows` celdas, por filas.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TileGrid {
+    pub cols: u32,
+    pub rows: u32,
+    pub cells: Vec<TileRef>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -182,6 +232,11 @@ pub struct Structure {
     pub palettes: Vec<ExtraPalette>,
     /// Cuántas de las demás van antes que la del sprite.
     pub palette_at: usize,
+    /// Los tilesets del sprite. Ver `tilemap`.
+    pub tilesets: Vec<Tileset>,
+    /// La cuadrícula de cada imagen de un cel de una capa de tiles (los cels
+    /// enlazados comparten imagen y, por tanto, cuadrícula).
+    pub grids: HashMap<ImageId, TileGrid>,
 }
 
 /// Una paleta que no es la del sprite. Ver `palettes`.
@@ -302,6 +357,9 @@ impl Sprite {
             if (l.kind == LayerKind::Reference) != l.reference.is_some() {
                 return Err(format!("a la capa de referencia {} le falta su imagen", l.name));
             }
+            if (l.kind == LayerKind::Tilemap) != l.tileset.is_some() {
+                return Err(format!("a la capa de tiles {} le falta su tileset", l.name));
+            }
         }
         let n = self.s.frames.len() as u32;
         for t in &self.s.tags {
@@ -319,7 +377,7 @@ impl Sprite {
                 return Err("un cel apunta a algo que no existe".into());
             }
         }
-        Ok(())
+        crate::tilemap::validate(self)
     }
 }
 

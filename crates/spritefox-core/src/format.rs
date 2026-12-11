@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
-/// La 2 añade las capas de referencia. Un proyecto que no las usa se sigue
-/// guardando con la 1, para que lo abran las versiones anteriores.
-pub const FORMAT_VERSION: u32 = 2;
+/// La 2 añade las capas de referencia y la 3, los tilesets y las capas de
+/// tiles. Un proyecto que no los usa se sigue guardando con la versión de
+/// antes, para que lo abran las versiones anteriores.
+pub const FORMAT_VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -28,6 +29,34 @@ struct Manifest {
     cels: Vec<CelJson>,
     images: Vec<ImageJson>,
     tags: Vec<TagJson>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tilesets: Vec<TilesetJson>,
+}
+
+/// Las imágenes de los tiles van en `images/` y en la lista `images`.
+#[derive(Serialize, Deserialize)]
+struct TilesetJson {
+    id: String,
+    name: String,
+    tile_width: u32,
+    tile_height: u32,
+    #[serde(default = "one_i32")]
+    base_index: i32,
+    /// Las imágenes de los tiles, en orden; la primera es el tile vacío.
+    tiles: Vec<String>,
+}
+
+fn one_i32() -> i32 {
+    1
+}
+
+/// La cuadrícula de un cel de una capa de tiles: índice y volteos de cada
+/// celda, por filas (ver docs/tilemaps.md).
+#[derive(Serialize, Deserialize)]
+struct TileGridJson {
+    cols: u32,
+    rows: u32,
+    cells: Vec<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -129,6 +158,9 @@ struct LayerJson {
     blend: BlendMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reference: Option<ReferenceJson>,
+    /// El tileset de una capa de tiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tileset: Option<String>,
 }
 
 /// La imagen está en `images/`, pero no en la lista `images`: no es del dibujo.
@@ -168,6 +200,8 @@ struct CelJson {
     y: i32,
     #[serde(default = "full")]
     opacity: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tiles: Option<TileGridJson>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -243,7 +277,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, FormatError> {
 
 /// Guarda el sprite como `.spritefox`. Solo guarda las imágenes que usa algún cel.
 pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, FormatError> {
-    let used: HashSet<ImageId> = sp.s.cels.values().map(|c| c.image).collect();
+    let used: HashSet<ImageId> = sp.s.cels.values().map(|c| c.image).chain(crate::tilemap::tile_images(&sp.s)).collect();
     let mut image_uuid: HashMap<ImageId, String> = HashMap::new();
     let mut used_sorted: Vec<ImageId> = used.into_iter().collect();
     used_sorted.sort();
@@ -271,12 +305,31 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
         .s
         .cels
         .iter()
-        .map(|(&(l, f), c)| CelJson { layer: layer_uuid[&l].to_string(), frame: f, image: image_uuid[&c.image].clone(), x: c.x, y: c.y, opacity: c.opacity })
+        .map(|(&(l, f), c)| CelJson {
+            layer: layer_uuid[&l].to_string(),
+            frame: f,
+            image: image_uuid[&c.image].clone(),
+            x: c.x,
+            y: c.y,
+            opacity: c.opacity,
+            tiles: sp
+                .layer(l)
+                .filter(|l| l.kind == LayerKind::Tilemap)
+                .and_then(|_| sp.s.grids.get(&c.image))
+                .map(|g| TileGridJson { cols: g.cols, rows: g.rows, cells: g.cells.clone() }),
+        })
         .collect();
+    let tileset_uuid: HashMap<TilesetId, &str> = sp.s.tilesets.iter().map(|t| (t.id, t.uuid.as_str())).collect();
     cels.sort_by(|a, b| (a.frame, &a.layer).cmp(&(b.frame, &b.layer)));
 
     let manifest = Manifest {
-        format_version: if guides.is_empty() { 1 } else { FORMAT_VERSION },
+        format_version: if !sp.s.tilesets.is_empty() {
+            FORMAT_VERSION
+        } else if !guides.is_empty() {
+            2
+        } else {
+            1
+        },
         app: AppInfo { name: "SpriteFox".into(), version: app_version.into() },
         sprite: SpriteJson {
             id: sp.uuid.clone(),
@@ -311,6 +364,20 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
                 blend: l.blend,
                 opacity: l.opacity,
                 reference: l.reference.as_ref().map(|r| ReferenceJson { image: guides[r.key.as_str()].0.clone(), x: r.x, y: r.y, width: r.w, height: r.h, flip: r.flip, turn: r.turn }),
+                tileset: l.tileset.and_then(|t| tileset_uuid.get(&t)).map(|u| u.to_string()),
+            })
+            .collect(),
+        tilesets: sp
+            .s
+            .tilesets
+            .iter()
+            .map(|t| TilesetJson {
+                id: t.uuid.clone(),
+                name: t.name.clone(),
+                tile_width: t.tile_w,
+                tile_height: t.tile_h,
+                base_index: t.base_index,
+                tiles: t.tiles.iter().map(|id| image_uuid[id].clone()).collect(),
             })
             .collect(),
         frames: sp.s.frames.iter().map(|f| FrameJson { duration_ms: f.duration_ms }).collect(),
@@ -397,12 +464,24 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         guides.insert(l.id.clone(), r);
     }
 
+    let mut tilesets = Vec::new();
+    let mut tileset_id: HashMap<String, TilesetId> = HashMap::new();
+    for t in &m.tilesets {
+        let tiles = t.tiles.iter().map(|u| image_id.get(u).copied()).collect::<Option<Vec<ImageId>>>();
+        let Some(tiles) = tiles.filter(|t| !t.is_empty()) else {
+            return Err(FormatError(format!("Al tileset {} le faltan imágenes.", t.name)));
+        };
+        let id = ids.next_id();
+        tileset_id.insert(t.id.clone(), id);
+        tilesets.push(Tileset { id, uuid: t.id.clone(), name: t.name.clone(), tile_w: t.tile_width, tile_h: t.tile_height, base_index: t.base_index, tiles });
+    }
+
     // Las capas vienen con order entre hermanas; se aplanan en orden de árbol (abajo → arriba).
     let mut layer_id: HashMap<String, LayerId> = HashMap::new();
     for l in &m.layers {
         layer_id.insert(l.id.clone(), ids.next_id());
     }
-    fn place(parent: Option<&str>, m: &Manifest, ids: &HashMap<String, LayerId>, out: &mut Vec<Layer>, depth: u32) {
+    fn place(parent: Option<&str>, m: &Manifest, ids: &HashMap<String, LayerId>, tilesets: &HashMap<String, TilesetId>, out: &mut Vec<Layer>, depth: u32) {
         if depth > 64 {
             return;
         }
@@ -411,7 +490,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         for l in kids {
             // Hijos de un grupo van justo debajo de él.
             if l.kind == LayerKind::Group {
-                place(Some(&l.id), m, ids, out, depth + 1);
+                place(Some(&l.id), m, ids, tilesets, out, depth + 1);
             }
             out.push(Layer {
                 id: ids[&l.id],
@@ -425,6 +504,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 continuous: l.continuous,
                 collapsed: l.collapsed,
                 reference: None, // Se pone abajo.
+                tileset: l.tileset.as_ref().and_then(|t| tilesets.get(t).copied()).filter(|_| l.kind == LayerKind::Tilemap),
                 clip: l.clip,
                 onion_ignore: l.onion_ignore,
                 blend: if l.is_background { BlendMode::Normal } else { l.blend },
@@ -433,17 +513,21 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         }
     }
     let mut layers = Vec::new();
-    place(None, &m, &layer_id, &mut layers, 0);
+    place(None, &m, &layer_id, &tileset_id, &mut layers, 0);
     for l in &mut layers {
         l.reference = guides.remove(&l.uuid);
     }
 
     let mut cels = HashMap::new();
+    let mut grids = HashMap::new();
     for c in &m.cels {
         let (Some(&l), Some(&img)) = (layer_id.get(&c.layer), image_id.get(&c.image)) else {
             return Err(FormatError("Un cel apunta a una capa o imagen que no existe.".into()));
         };
         cels.insert((l, c.frame), Cel { image: img, x: c.x, y: c.y, opacity: c.opacity });
+        if let Some(g) = &c.tiles {
+            grids.insert(img, TileGrid { cols: g.cols, rows: g.rows, cells: g.cells.clone() });
+        }
     }
 
     let sprite = Sprite {
@@ -496,10 +580,15 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 })
                 .collect(),
             palette_at: m.palette_at.min(m.palettes.len().min(crate::palettes::MAX_PALETTES)),
+            tilesets,
+            grids,
         },
         images,
         selection: None,
     };
+    let mut sprite = sprite;
+    // La imagen de un cel de tiles es una caché: se rehace desde su cuadrícula.
+    crate::tilemap::repaint_all(&mut sprite);
     sprite.validate().map_err(|e| FormatError(format!("El proyecto no es válido: {e}.")))?;
     Ok(sprite)
 }
@@ -535,6 +624,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 continuous: false,
                 collapsed: false,
                 reference: None,
+                tileset: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,
@@ -547,6 +637,8 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             palette_groups: vec![],
             palettes: vec![],
             palette_at: 0,
+            tilesets: vec![],
+            grids: HashMap::new(),
         },
         images,
         selection: None,

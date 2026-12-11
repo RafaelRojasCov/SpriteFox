@@ -9,6 +9,8 @@ use spritefox_core::model::Image;
 use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
+mod tiles;
+
 fn js<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
 }
@@ -296,6 +298,13 @@ impl Engine {
             tile_y: bool,
             #[serde(default)]
             pen: Option<spritefox_core::pen::Pen>,
+            /// Capas de tiles: "pixels" o "tiles", "auto", "manual" o "stack", y el tile del lápiz.
+            #[serde(default)]
+            tile_mode: spritefox_core::tilemap::TileMode,
+            #[serde(default)]
+            tile_pixel_mode: spritefox_core::tilemap::TilePixelMode,
+            #[serde(default)]
+            tile: u32,
         }
         fn opaque() -> u8 {
             255
@@ -323,6 +332,9 @@ impl Engine {
             tile_x: s.tile_x,
             tile_y: s.tile_y,
             pen: s.pen,
+            tile_mode: s.tile_mode,
+            tile_pixel_mode: s.tile_pixel_mode,
+            tile: s.tile,
         };
         if st.ink == spritefox_core::Ink::Shade {
             let ramp: Vec<_> = s.ramp.iter().filter_map(|c| hex_to_rgba(c)).collect();
@@ -391,7 +403,8 @@ impl Engine {
         self.doc.fill(layer, frame, x, y, c, contiguous, tolerance).map_err(js)
     }
 
-    /// Bote con opciones en JSON: { contiguous, tolerance, diagonal, all_layers, stop_at_grid, cell, opacity }.
+    /// Bote con opciones en JSON: { contiguous, tolerance, diagonal, all_layers, stop_at_grid, cell, opacity,
+    /// tile_mode, tile_pixel_mode, tile }. En una capa de tiles con tile_mode "tiles" rellena celdas con `tile`.
     pub fn fill_with(&mut self, layer: u32, frame: u32, x: i32, y: i32, color: &str, opts: &str) -> Result<bool, JsError> {
         let c = hex_to_rgba(color).ok_or_else(|| JsError::new("color no válido"))?;
         let o: spritefox_core::FillOpts = serde_json::from_str(opts).map_err(js)?;

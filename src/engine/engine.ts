@@ -35,7 +35,7 @@ export const newSeed = () => Math.floor(Math.random() * 2 ** 52);
 export interface LayerMeta {
   id: number;
   parent: number | null;
-  kind: "image" | "group" | "reference";
+  kind: "image" | "group" | "reference" | "tilemap";
   name: string;
   visible: boolean;
   locked: boolean;
@@ -51,7 +51,35 @@ export interface LayerMeta {
   depth: number;
   /** Solo en las de referencia. La caja va en píxeles finos; `turn`, en cuartos de vuelta a la derecha (tras voltear). */
   reference?: { key: string; image_width: number; image_height: number; x: number; y: number; w: number; h: number; flip: boolean; turn: number };
+  /** Solo en las de tiles: el id de su tileset (ver `Meta.tilesets`). */
+  tileset?: number;
 }
+
+/** Un tileset (ver docs/tilemaps.md). Los tiles se cuentan desde 0, el vacío. */
+export interface TilesetMeta {
+  id: number;
+  name: string;
+  /** Tamaño del tile en píxeles (sus imágenes miden tile_w·subdivision × tile_h·subdivision). */
+  tile_w: number;
+  tile_h: number;
+  /** Con qué número se enseña el tile 1 (el primero no vacío). */
+  base_index: number;
+  /** Cuántos tiles tiene, contando el vacío. */
+  count: number;
+}
+
+/**
+ * Lo que guarda una celda de una capa de tiles: el número del tile en los bits
+ * bajos y los volteos en los tres altos. Al enseñarlo se aplica primero la
+ * diagonal, luego H y luego V.
+ */
+export type TileRef = number;
+export const TILE_INDEX = 0x1fffffff;
+export const TILE_FLIP_X = 0x80000000;
+export const TILE_FLIP_Y = 0x40000000;
+export const TILE_FLIP_D = 0x20000000;
+/** El número del tile de un TileRef (sin volteos). */
+export const tileIndex = (r: TileRef) => (r & TILE_INDEX) >>> 0;
 
 /** Modos de fusión, en el orden del menú (los mismos nombres que en el motor). */
 export const BLEND_MODES = [
@@ -111,6 +139,8 @@ export interface Meta {
   selection: { x: number; y: number; w: number; h: number } | null;
   /** Contenido flotante (moviéndose, escalándose o girándose). */
   floating: Transform | null;
+  /** Los tilesets del sprite, por orden. */
+  tilesets: TilesetMeta[];
 }
 
 /** Caja de destino en píxeles finos antes de girar; giro en grados (horario) alrededor de (px, py). */

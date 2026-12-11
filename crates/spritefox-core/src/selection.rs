@@ -7,7 +7,7 @@
 
 use crate::document::{flood, wrap, Document, Error, FillOpts, Rect};
 use crate::history::{diff_tiles, Entry, Op};
-use crate::model::{FrameIdx, Image, ImageId, Layer, LayerId, LayerKind, Mask, SelectMode, Structure, TRANSPARENT};
+use crate::model::{FrameIdx, Image, ImageId, Layer, LayerId, Mask, SelectMode, Structure, TRANSPARENT};
 use crate::rotsprite::{self, enlarge, Big};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -294,7 +294,7 @@ impl Document {
     pub fn select_color(&mut self, layer: LayerId, frame: FrameIdx, x: i32, y: i32, o: FillOpts, mode: SelectMode) -> bool {
         self.float_drop();
         let (cw, ch) = (self.sprite.width, self.sprite.height);
-        let group = self.sprite.s.layers.iter().any(|l| l.id == layer && l.kind != LayerKind::Image);
+        let group = self.sprite.s.layers.iter().any(|l| l.id == layer && !l.kind.has_pixels());
         let src = if o.all_layers || group {
             let mut data = Vec::new();
             self.render(frame, &mut data);
@@ -352,7 +352,7 @@ impl Document {
             false
         };
         let out: Vec<LayerId> =
-            self.sprite.s.layers.iter().filter(|l| l.kind == LayerKind::Image && chosen(l) && self.drawable(l.id).is_ok()).map(|l| l.id).collect();
+            self.sprite.s.layers.iter().filter(|l| l.kind.has_pixels() && chosen(l) && self.drawable(l.id).is_ok()).map(|l| l.id).collect();
         if out.is_empty() {
             self.drawable(*layers.first().unwrap_or(&LayerId::MAX))?;
         }

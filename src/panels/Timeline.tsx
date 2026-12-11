@@ -28,7 +28,8 @@ function rows(doc: Doc): DemoLayer[] {
   return visibleRows(m).map((l) => ({
     id: String(l.id),
     name: l.name,
-    kind: l.is_background ? "background" : l.kind,
+    // Las de tiles, de momento, como las de imagen (su icono llega con el panel de tiles).
+    kind: l.is_background ? "background" : l.kind === "tilemap" ? "image" : l.kind,
     depth: l.depth,
     visible: l.visible,
     locked: l.locked,
