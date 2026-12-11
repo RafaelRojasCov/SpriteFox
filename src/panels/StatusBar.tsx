@@ -5,6 +5,8 @@ import { useShortcuts } from "../commands/registry";
 import { IconButton } from "../ui/button";
 import { NumberField } from "../ui/controls";
 import { Popover } from "../ui/overlays";
+import { cellInfo } from "./tileOverlay";
+import { activeTileset } from "../state/tiles";
 import { flipView, run, useApp, zoomStep, ZOOM_STEPS, type Doc } from "../state/store";
 
 export function StatusBar({ doc }: { doc: Doc }) {
@@ -26,9 +28,14 @@ export function StatusBar({ doc }: { doc: Doc }) {
     ? `${Math.floor(hover.x / sub)}, ${Math.floor(hover.y / sub)}` + (sub > 1 && unit === "subpixel" ? ` · sub-píxel ${hover.x % sub}, ${hover.y % sub}` : "")
     : "Fuera del lienzo";
 
+  // Capa de tiles: la celda y el tile bajo el puntero.
+  const cell = hover && activeTileset(doc) ? cellInfo(doc, hover) : null;
+  const tileText = cell && `Celda ${cell.col}, ${cell.row} · ${cell.tile === null ? "tile vacío" : `tile ${cell.tile}`}${cell.flips.length ? ` (volteado ${cell.flips.join(" + ")})` : ""}`;
+
   return (
     <div role="group" aria-label="Estado" className="flex h-6 shrink-0 items-center gap-4 border-t border-border bg-surface px-3 text-xs text-text-muted">
       <span className="w-44 truncate tabular-nums">{pos}</span>
+      {tileText && <span className="truncate tabular-nums">{tileText}</span>}
       <span className="tabular-nums">{m.width / sub}×{m.height / sub} píxeles{sub > 1 && ` · ${sub}×${sub} sub-píxeles`}{m.color_mode !== "rgba" && ` · ${m.color_mode === "indexed" ? "indexado" : "escala de grises"}`}</span>
       <span className="flex items-center tabular-nums">
         Frame {doc.frame + 1} de {m.frames.length} ·
