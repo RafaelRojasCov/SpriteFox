@@ -9,14 +9,12 @@ import { Popover } from "../ui/overlays";
 import { normColor, type Meta } from "../engine/engine";
 import { exportPalette, savePaletteAs, type Palette } from "../state/palettes";
 import { addColor, addCopy, addFromFile, addPalette, MAX_COLORS, MAX_PALETTES, putInSprite, removeColor, removePalette, renamePalette } from "../state/spritePalettes";
+import { usePaletteShape } from "../state/sidePanel";
 import { patchDoc, setColor, toast, useApp, type Doc } from "../state/store";
 import { PaletteHandle, MoveButtons, type Place } from "./PaletteHandle";
 import { PaletteList } from "./PaletteManager";
 
 type Extra = Meta["palettes"][number];
-
-/** Cuántos colores por fila: los de una paleta grande son más pequeños. */
-export const columnsFor = (n: number) => (n > 64 ? 12 : 8);
 
 export function ExtraPalette({ doc, palette, place, onPicked, over }: {
   doc: Doc;
@@ -35,6 +33,7 @@ export function ExtraPalette({ doc, palette, place, onPicked, over }: {
   const which = edits === "fg" ? "frontal" : "de fondo";
   const colors = palette.colors.map(normColor);
   const index = colors.indexOf(color);
+  const shape = usePaletteShape(colors.length);
   const folded = doc.folded ?? [];
   const open = !folded.includes(id);
   return (
@@ -67,7 +66,7 @@ export function ExtraPalette({ doc, palette, place, onPicked, over }: {
             label={`${name}, ${colors.length} colores`}
             empty="Vacía. Arrastra aquí un color, o añádelo con +."
             description="Flechas para moverte. Clic o Intro: el color que editas. Opción y clic, o clic derecho: color de fondo. Suprimir: quitarlo."
-            columns={columnsFor(colors.length)}
+            {...shape}
             fg={colors.indexOf(fg)}
             bg={colors.indexOf(bg)}
             onPick={(i, as) => {

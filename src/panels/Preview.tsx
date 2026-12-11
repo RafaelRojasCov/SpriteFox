@@ -28,7 +28,7 @@ const arrow = (key: string) => ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowU
 const times = (k: number) => `${String(k).replace(".", ",")}×`;
 
 /** Sigue el puntero hasta que se suelta. */
-function follow(e: React.PointerEvent<HTMLElement>, move: (dx: number, dy: number) => void) {
+export function follow(e: React.PointerEvent<HTMLElement>, move: (dx: number, dy: number) => void) {
   if (e.button !== 0) return;
   const el = e.currentTarget;
   const [x, y] = [e.clientX, e.clientY];

@@ -16,6 +16,7 @@ import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
 import { SilhouetteBar } from "../panels/Silhouette";
 import { ColorBar } from "../panels/ColorBar";
+import { SidePanel } from "../panels/SidePanel";
 import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
 import { Home } from "../screens/Home";
@@ -84,10 +85,10 @@ function Editor({ doc }: { doc: Doc }) {
             {preview === "floating" && <Preview doc={doc} />}
           </div>
         </div>
-        <div className="flex w-60 shrink-0 flex-col">
+        <SidePanel>
           <ColorBar doc={doc} />
           {preview === "docked" && <Preview doc={doc} />}
-        </div>
+        </SidePanel>
       </div>
       <Timeline doc={doc} />
       <StatusBar doc={doc} />
