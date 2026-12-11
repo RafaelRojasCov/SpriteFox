@@ -169,6 +169,8 @@ struct RawCel {
 }
 
 struct Tileset {
+    name: String,
+    base_index: i16,
     w: u32,
     h: u32,
     count: u32,
@@ -317,8 +319,9 @@ impl Reader {
             chunk::TILESET => {
                 let (id, flags, count) = (d.u32()?, d.u32()?, d.u32()?);
                 let (w, h) = (d.u16()? as u32, d.u16()? as u32);
-                d.skip(16)?;
-                d.text()?;
+                let base_index = d.i16()?;
+                d.skip(14)?;
+                let name = d.text()?;
                 if flags & 1 != 0 {
                     d.skip(8)?;
                 }
@@ -328,7 +331,7 @@ impl Reader {
                     let px = self.spend(w, h.checked_mul(count).ok_or_else(too_big)?)?;
                     data = inflate(d.take(n)?, px * self.bytes_per_pixel)?;
                 }
-                self.raw.tilesets.insert(id, Tileset { w, h, count, zero_is_empty: flags & 4 != 0, data });
+                self.raw.tilesets.insert(id, Tileset { name, base_index, w, h, count, zero_is_empty: flags & 4 != 0, data });
             }
             chunk::SLICE => self.raw.slices = true,
             _ => {}
@@ -417,6 +420,74 @@ fn draw_tiles(w: u32, h: u32, tiles: &[u32], m: Masks, set: &Tileset, pixels: &I
         }
     }
     out
+}
+
+/// Los tiles de SpriteFox miden de 1 a esto, en píxeles.
+const MAX_TILE: u32 = 1024;
+
+/// Un tileset del archivo, ya como tileset de SpriteFox.
+#[derive(Clone, Copy)]
+struct Made {
+    id: TilesetId,
+    /// 1 si en el archivo el tile 0 es un tile de verdad: en SpriteFox va
+    /// siempre un vacío delante, y todos los números suben uno.
+    shift: u32,
+    w: u32,
+    h: u32,
+    count: u32,
+}
+
+/// ¿Se puede abrir como tileset de SpriteFox? Si no, la capa queda como imagen.
+fn native(s: &Tileset) -> bool {
+    !s.data.is_empty() && s.count > 0 && (1..=MAX_TILE).contains(&s.w) && (1..=MAX_TILE).contains(&s.h)
+}
+
+/// Pasa un tileset del archivo (`pixels`: sus tiles uno debajo de otro) a SpriteFox.
+fn make_tileset(set: &Tileset, pixels: &Image, n: usize, ids: &mut Ids, images: &mut HashMap<ImageId, Image>) -> (crate::model::Tileset, Made) {
+    let shift = (!set.zero_is_empty) as u32;
+    let len = (set.w * set.h * 4) as usize;
+    let empty = ids.next_id();
+    images.insert(empty, Image::new(set.w, set.h));
+    let mut tiles = vec![empty];
+    for i in (1 - shift) as usize..set.count as usize {
+        let id = ids.next_id();
+        let data = pixels.data.get(i * len..(i + 1) * len).map(<[u8]>::to_vec).unwrap_or_else(|| vec![0; len]);
+        images.insert(id, Image { width: set.w, height: set.h, data });
+        tiles.push(id);
+    }
+    let id = ids.next_id();
+    let name: String = set.name.trim().chars().take(256).collect();
+    let name = if name.is_empty() { format!("Tileset {}", n + 1) } else { name };
+    let made = Made { id, shift, w: set.w, h: set.h, count: set.count };
+    (crate::model::Tileset { id, uuid: ids.uuid(), name, tile_w: set.w, tile_h: set.h, base_index: set.base_index as i32, tiles }, made)
+}
+
+/// Una celda del archivo, como celda de SpriteFox. `lossy` se pone si hubo que quitarle algo.
+fn cell(t: u32, m: Masks, set: &Made, lossy: &mut bool) -> TileRef {
+    let id = t & m.id;
+    if t == u32::MAX || id >= set.count {
+        return 0;
+    }
+    let index = id + set.shift;
+    if index == 0 {
+        return 0;
+    }
+    let on = |mask: u32| mask != 0 && t & mask != 0;
+    let mut flips = 0;
+    if on(m.flip_x) {
+        flips |= TILE_FLIP_X;
+    }
+    if on(m.flip_y) {
+        flips |= TILE_FLIP_Y;
+    }
+    if on(m.flip_diagonal) {
+        if set.w == set.h {
+            flips |= TILE_FLIP_D;
+        } else {
+            *lossy = true;
+        }
+    }
+    index | flips
 }
 
 pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
@@ -518,6 +589,10 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         .collect();
     let mut open_groups: Vec<(u16, LayerId)> = Vec::new();
     let mut flat: Vec<Layer> = Vec::new();
+    let mut images = HashMap::new();
+    // Los tilesets que usan las capas de tiles, por su número en el archivo.
+    let mut tilesets: Vec<crate::model::Tileset> = Vec::new();
+    let mut made: HashMap<u32, Made> = HashMap::new();
     for (i, (l, id)) in raw.layers.iter().zip(&layer_ids).enumerate() {
         while open_groups.last().is_some_and(|g| g.0 >= l.level) {
             open_groups.pop();
@@ -528,12 +603,28 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         let is_background = l.flags & flag::BACKGROUND != 0 && l.flags & flag::REFERENCE == 0 && !group && flat.is_empty();
         // Archivos antiguos: la opacidad solo vale si lo dice la cabecera.
         let guide = guides.remove(&(i as u32));
+        let mut tileset = None;
+        if l.kind == 2 && !group {
+            match raw.tilesets.get(&l.tileset) {
+                Some(set) if native(set) => {
+                    let m = *made.entry(l.tileset).or_insert_with(|| {
+                        let pixels = Image { width: set.w, height: set.h * set.count, data: to_rgba(&set.data, bytes_per_pixel, &raw.palette, Some(clear)) };
+                        let (ts, m) = make_tileset(set, &pixels, tilesets.len(), &mut ids, &mut images);
+                        tilesets.push(ts);
+                        m
+                    });
+                    tileset = Some(m.id);
+                }
+                Some(set) if !set.data.is_empty() => note(true, "los tiles de más de 1024 píxeles (quedan como imágenes)"),
+                _ => note(true, "los tiles que están en otro archivo"),
+            }
+        }
         let mixes = !is_background && flags & if group { 2 } else { 1 } != 0;
         flat.push(Layer {
             id,
             uuid: ids.uuid(),
             parent,
-            kind: if group { LayerKind::Group } else if guide.is_some() { LayerKind::Reference } else { LayerKind::Image },
+            kind: if group { LayerKind::Group } else if guide.is_some() { LayerKind::Reference } else if tileset.is_some() { LayerKind::Tilemap } else { LayerKind::Image },
             name: if l.name.is_empty() { format!("Capa {}", flat.len() + 1) } else { l.name.clone() },
             visible: l.flags & flag::VISIBLE != 0,
             locked: l.flags & flag::EDITABLE == 0,
@@ -545,13 +636,13 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             blend: if is_background || (group && !mixes) { BlendMode::Normal } else { BLENDS.get(l.blend as usize).copied().unwrap_or_default() },
             opacity: (if mixes { l.opacity } else { 255 } as u32 * guide.as_ref().map_or(255, |g| g.1) as u32 / 255) as u8,
             reference: guide.map(|g| g.0),
-            tileset: None,
+            tileset,
         });
         if group && open_groups.len() < MAX_DEPTH {
             open_groups.push((l.level, id));
         }
     }
-    if !flat.iter().any(|l| l.kind == LayerKind::Image) {
+    if !flat.iter().any(|l| l.kind.has_pixels()) {
         return Err(FormatError("El archivo no tiene ninguna capa que se pueda abrir.".into()));
     }
     let mut layers = Vec::new();
@@ -559,8 +650,11 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
 
     // Píxeles.
     let mut cels: HashMap<(LayerId, FrameIdx), Cel> = HashMap::new();
-    let mut images = HashMap::new();
+    let mut grids: HashMap<ImageId, TileGrid> = HashMap::new();
     let mut total = 0u64;
+    // Los cels de tiles que no encajan en la cuadrícula se vuelven a teselar al final.
+    let mut retile = false;
+    let mut lossy = false;
     for (&(l, f), c) in &raw.cels {
         let (Some(Some(id)), Some(layer)) = (layer_ids.get(l as usize), raw.layers.get(l as usize)) else { continue };
         if layer.flags & flag::REFERENCE != 0 && layer.kind == 0 {
@@ -568,21 +662,41 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         }
         let background = flat.iter().any(|x| x.id == *id && x.is_background);
         let clear = (!background).then_some(clear);
-        let image = match &c.content {
-            Content::Link(_) => continue,
-            Content::Pixels { w, h, data } => Image { width: *w, height: *h, data: to_rgba(data, bytes_per_pixel, &raw.palette, clear) },
-            Content::Tiles { w, h, tiles, masks } => {
-                let Some(set) = raw.tilesets.get(&layer.tileset).filter(|s| !s.data.is_empty()) else {
-                    note(true, "los tiles que están en otro archivo");
+        let set = if layer.kind == 2 { made.get(&layer.tileset).copied() } else { None };
+        let image = match (&c.content, set) {
+            (Content::Link(_), _) => continue,
+            (Content::Pixels { .. }, Some(_)) => continue,
+            (Content::Pixels { w: pw, h: ph, data }, None) => Image { width: *pw, height: *ph, data: to_rgba(data, bytes_per_pixel, &raw.palette, clear) },
+            (Content::Tiles { w: mw, h: mh, tiles, masks }, set) => {
+                let Some(raw_set) = raw.tilesets.get(&layer.tileset).filter(|s| !s.data.is_empty()) else { continue };
+                if let Some(m) = set.filter(|m| c.x as i64 % m.w as i64 == 0 && c.y as i64 % m.h as i64 == 0) {
+                    // Cae justo en la cuadrícula: solo se desplazan las celdas.
+                    let (cols, rows) = (w.div_ceil(m.w), h.div_ceil(m.h));
+                    let (ox, oy) = (c.x as i64 / m.w as i64, c.y as i64 / m.h as i64);
+                    let mut cells = vec![0; (cols * rows) as usize];
+                    for gy in 0..rows {
+                        for gx in 0..cols {
+                            let (sx, sy) = (gx as i64 - ox, gy as i64 - oy);
+                            if (0..*mw as i64).contains(&sx) && (0..*mh as i64).contains(&sy) {
+                                cells[(gy * cols + gx) as usize] = cell(tiles[(sy * *mw as i64 + sx) as usize], *masks, &m, &mut lossy);
+                            }
+                        }
+                    }
+                    let key = ids.next_id();
+                    grids.insert(key, TileGrid { cols, rows, cells });
+                    // La imagen se pinta desde la cuadrícula al terminar.
+                    images.insert(key, Image::new(cols * m.w, rows * m.h));
+                    cels.insert((*id, f), Cel { image: key, x: 0, y: 0, opacity: c.opacity });
                     continue;
-                };
-                note(true, "los mapas de tiles (quedan como imágenes)");
-                total = total.saturating_add(*w as u64 * *h as u64 * set.w as u64 * set.h as u64 * 4);
+                }
+                total = total.saturating_add(*mw as u64 * *mh as u64 * raw_set.w as u64 * raw_set.h as u64 * 4);
                 if total > MAX_BYTES {
                     return Err(too_big());
                 }
-                let pixels = Image { width: set.w, height: set.h * set.count, data: to_rgba(&set.data, bytes_per_pixel, &raw.palette, clear) };
-                draw_tiles(*w, *h, tiles, *masks, set, &pixels)
+                // Desplazado, o con tiles que SpriteFox no admite: se dibuja y, si es de tiles, se tesela.
+                retile |= set.is_some();
+                let pixels = Image { width: raw_set.w, height: raw_set.h * raw_set.count, data: to_rgba(&raw_set.data, bytes_per_pixel, &raw.palette, clear) };
+                draw_tiles(*mw, *mh, tiles, *masks, raw_set, &pixels)
             }
         };
         if image.width == 0 || image.height == 0 {
@@ -592,6 +706,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         images.insert(key, image);
         cels.insert((*id, f), Cel { image: key, x: c.x, y: c.y, opacity: c.opacity });
     }
+    note(lossy, "el volteo por la diagonal en tiles que no son cuadrados");
     // Los vinculados comparten imagen, sitio y opacidad con el suyo.
     for (&(l, f), c) in &raw.cels {
         let Some(Some(id)) = layer_ids.get(l as usize) else { continue };
@@ -622,7 +737,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
         palette = default_palette();
     }
     let tags = raw.tags.into_iter().filter(|t| t.from <= t.to && t.to < frames).collect();
-    let sprite = Sprite {
+    let mut sprite = Sprite {
         uuid: ids.uuid(),
         width: w,
         height: h,
@@ -639,14 +754,24 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             palette_groups: vec![],
             palettes: vec![],
             palette_at: 0,
-            tilesets: vec![],
-            grids: HashMap::new(),
+            tilesets,
+            grids,
         },
         images,
         selection: None,
     };
-    sprite.validate().map_err(|_| bad())?;
+    // La imagen de un cel de tiles es una caché de su cuadrícula.
+    crate::tilemap::repaint_all(&mut sprite);
     let mut doc = Document::from_sprite(sprite, ids);
+    if retile {
+        // El motor tesela en automático lo que no tiene cuadrícula o no está en (0, 0).
+        // Es parte de abrir el archivo: no se queda en el historial.
+        doc.history.pushed += 1;
+        doc.tiles_sync();
+        doc.history = crate::history::History::new();
+        doc.tiles = Default::default();
+    }
+    doc.sprite.validate().map_err(|_| bad())?;
     doc.lost = lost;
     Ok(doc)
 }
@@ -702,6 +827,16 @@ impl Out {
 enum Ready {
     Link { frame: u16 },
     Image { x: i16, y: i16, opacity: u8, image: Image },
+    /// Un mapa de tiles: siempre en (0, 0) y con la cuadrícula tal cual.
+    Tiles { opacity: u8, cols: u32, rows: u32, cells: Vec<TileRef> },
+}
+
+/// Un tileset listo para escribir: sus tiles a la resolución de salida.
+struct OutSet<'a> {
+    ts: &'a crate::model::Tileset,
+    w: u32,
+    h: u32,
+    tiles: Vec<Image>,
 }
 
 /// Lo que hace iguales a dos cels: si coinciden, el segundo va vinculado.
@@ -736,6 +871,40 @@ impl Writer<'_> {
         }
         let below = self.sp.s.layers.iter().take_while(|x| x.id != l.id);
         below.filter(|x| x.parent == l.parent && x.kind.has_pixels() && (!x.clip || x.is_background)).last()
+    }
+
+    /// ¿Se escribe como capa de tiles? Una recortada, o la de fondo, no puede:
+    /// se escribe como imagen, como las demás.
+    fn as_tiles(&self, l: &Layer) -> bool {
+        l.kind == LayerKind::Tilemap && !l.is_background && self.clip_base(l).is_none() && l.tileset.is_some_and(|t| self.sp.s.tilesets.iter().any(|s| s.id == t))
+    }
+
+    /// Los tilesets de las capas que se escriben como tiles, por orden de uso.
+    fn tilesets(&self, layers: &[(&Layer, u16)]) -> Vec<OutSet<'_>> {
+        let mut out: Vec<OutSet> = Vec::new();
+        for &(l, _) in layers.iter().filter(|(l, _)| self.as_tiles(l)) {
+            let Some(ts) = self.sp.s.tilesets.iter().find(|t| Some(t.id) == l.tileset) else { continue };
+            if out.iter().any(|o| o.ts.id == ts.id) {
+                continue;
+            }
+            let sub = self.sp.subdivision as u32;
+            let tiles: Vec<Image> = ts
+                .tiles
+                .iter()
+                .map(|id| {
+                    let img = self.sp.images.get(id).cloned().unwrap_or_else(|| Image::new(ts.tile_w * sub, ts.tile_h * sub));
+                    if self.k > 1 {
+                        let (data, width, height) = crate::render::to_pixel_resolution(&img.data, img.width, img.height, self.k);
+                        Image { width, height, data }
+                    } else {
+                        img
+                    }
+                })
+                .collect();
+            let (w, h) = tiles.first().map_or((ts.tile_w, ts.tile_h), |t| (t.width, t.height));
+            out.push(OutSet { ts, w, h, tiles });
+        }
+        out
     }
 
     /// Los píxeles de un cel, ya recortados y a la resolución de salida.
@@ -802,6 +971,7 @@ impl Writer<'_> {
         }
         for (i, &(l, _)) in layers.iter().enumerate().filter(|(_, x)| x.0.kind.has_pixels()) {
             let base = self.clip_base(l).filter(|b| b.visible);
+            let tiles = self.as_tiles(l);
             let mut seen: HashMap<CelKey, u16> = HashMap::new();
             for f in 0..sp.s.frames.len() as u32 {
                 let Some(c) = sp.s.cels.get(&(l.id, f)) else { continue };
@@ -810,6 +980,13 @@ impl Writer<'_> {
                 // Sin máscara en este frame no es lo mismo que sin recortar.
                 let ready = match seen.get(&key) {
                     Some(&frame) => Ready::Link { frame },
+                    None if tiles => match sp.s.grids.get(&c.image) {
+                        Some(g) => {
+                            seen.insert(key, f as u16);
+                            Ready::Tiles { opacity: c.opacity, cols: g.cols, rows: g.rows, cells: g.cells.clone() }
+                        }
+                        None => continue,
+                    },
                     None => match self.image(l, c, mask) {
                         Some((x, y, image)) => {
                             seen.insert(key, f as u16);
@@ -833,7 +1010,7 @@ struct Table {
 }
 
 impl Table {
-    fn new(palette: &[Rgba], cels: &BTreeMap<(u16, u16), Ready>) -> Res<Table> {
+    fn new(palette: &[Rgba], cels: &BTreeMap<(u16, u16), Ready>, sets: &[OutSet]) -> Res<Table> {
         let full = || FormatError("Entre los colores y el transparente pasan de 256: quita alguno de la paleta o pasa el sprite a RGBA.".into());
         let mut colors = palette.to_vec();
         let mut index = HashMap::new();
@@ -841,8 +1018,8 @@ impl Table {
             index.entry(*c).or_insert(i as u8);
         }
         let mut used = [false; 256];
-        for c in cels.values() {
-            let Ready::Image { image, .. } = c else { continue };
+        let images = cels.values().filter_map(|c| if let Ready::Image { image, .. } = c { Some(image) } else { None });
+        for image in images.chain(sets.iter().flat_map(|s| s.tiles.iter())) {
             for p in image.data.chunks_exact(4) {
                 let c: Rgba = p.try_into().unwrap();
                 if c[3] == 0 {
@@ -872,6 +1049,22 @@ impl Table {
     }
 }
 
+/// Comprime con zlib.
+fn zip(data: &[u8]) -> Res<Vec<u8>> {
+    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
+    z.write_all(data).and_then(|_| z.finish()).map_err(|e| FormatError(format!("No se pudo comprimir: {e}")))
+}
+
+/// Los píxeles RGBA como van en el archivo según el modo de color.
+fn pixel_bytes(rgba: &[u8], table: Option<&Table>, mode: ColorMode) -> Vec<u8> {
+    let px = rgba.chunks_exact(4);
+    match (table, mode) {
+        (Some(t), _) => px.map(|p| if p[3] == 0 { t.clear } else { t.index[&[p[0], p[1], p[2], p[3]]] }).collect(),
+        (None, ColorMode::Grayscale) => px.flat_map(|p| [p[0], p[3]]).collect(),
+        _ => rgba.to_vec(),
+    }
+}
+
 /// El sprite como `.ase`. Con `pixel_resolution`, un píxel por cada bloque de
 /// sub-píxeles; si no, uno por sub-píxel.
 pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
@@ -882,7 +1075,8 @@ pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
     }
     let layers = w.layers();
     let cels = w.cels(&layers);
-    let table = if sp.color_mode == ColorMode::Indexed { Some(Table::new(&sp.s.palette, &cels)?) } else { None };
+    let sets = w.tilesets(&layers);
+    let table = if sp.color_mode == ColorMode::Indexed { Some(Table::new(&sp.s.palette, &cels, &sets)?) } else { None };
     let palette = table.as_ref().map_or(&sp.s.palette, |t| &t.colors);
 
     let mut file = Out::default();
@@ -899,26 +1093,29 @@ pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
     for (f, frame) in sp.s.frames.iter().enumerate() {
         let mut chunks: Vec<(u16, Out)> = Vec::new();
         if f == 0 {
-            head(sp, &layers, &w, palette, &mut chunks);
+            head(sp, &layers, &w, palette, &sets, &|d| pixel_bytes(d, table.as_ref(), sp.color_mode), &mut chunks)?;
         }
         for (&(_, layer), cel) in cels.range((f as u16, 0)..=(f as u16, u16::MAX)) {
             let mut o = Out::default();
             o.u16(layer);
             match cel {
                 Ready::Link { frame } => {
-                    let Some(Ready::Image { x, y, opacity, .. }) = cels.get(&(*frame, layer)) else { continue };
-                    o.u16(*x as u16).u16(*y as u16).u8(*opacity).u16(1).zeros(7).u16(*frame);
+                    let (x, y, opacity) = match cels.get(&(*frame, layer)) {
+                        Some(Ready::Image { x, y, opacity, .. }) => (*x, *y, *opacity),
+                        Some(Ready::Tiles { opacity, .. }) => (0, 0, *opacity),
+                        _ => continue,
+                    };
+                    o.u16(x as u16).u16(y as u16).u8(opacity).u16(1).zeros(7).u16(*frame);
                 }
                 Ready::Image { x, y, opacity, image } => {
                     o.u16(*x as u16).u16(*y as u16).u8(*opacity).u16(2).zeros(7).u16(image.width as u16).u16(image.height as u16);
-                    let px = image.data.chunks_exact(4);
-                    let data: Vec<u8> = match (&table, sp.color_mode) {
-                        (Some(t), _) => px.map(|p| if p[3] == 0 { t.clear } else { t.index[&[p[0], p[1], p[2], p[3]]] }).collect(),
-                        (None, ColorMode::Grayscale) => px.flat_map(|p| [p[0], p[3]]).collect(),
-                        _ => image.data.clone(),
-                    };
-                    let mut z = ZlibEncoder::new(&mut o.0, Compression::default());
-                    z.write_all(&data).and_then(|_| z.finish().map(|_| ())).map_err(|e| FormatError(format!("No se pudo comprimir: {e}")))?;
+                    o.bytes(&zip(&pixel_bytes(&image.data, table.as_ref(), sp.color_mode))?);
+                }
+                Ready::Tiles { opacity, cols, rows, cells } => {
+                    o.u16(0).u16(0).u8(*opacity).u16(3).zeros(7).u16(*cols as u16).u16(*rows as u16).u16(32);
+                    o.u32(TILE_INDEX).u32(TILE_FLIP_X).u32(TILE_FLIP_Y).u32(TILE_FLIP_D).zeros(10);
+                    let raw: Vec<u8> = cells.iter().flat_map(|c| c.to_le_bytes()).collect();
+                    o.bytes(&zip(&raw)?);
                 }
             }
             chunks.push((chunk::CEL, o));
@@ -944,7 +1141,7 @@ pub fn save(sp: &Sprite, pixel_resolution: bool) -> Res<Vec<u8>> {
 }
 
 /// Lo que va una vez, en el primer frame: color, paleta, capas y etiquetas.
-fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], chunks: &mut Vec<(u16, Out)>) {
+fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], sets: &[OutSet], pixels: &dyn Fn(&[u8]) -> Vec<u8>, chunks: &mut Vec<(u16, Out)>) -> Res<()> {
     let mut add = |kind: u16, f: &dyn Fn(&mut Out)| {
         let mut o = Out::default();
         f(&mut o);
@@ -962,7 +1159,22 @@ fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], chu
             }
         });
     }
+    // Los tilesets van antes de las capas que los usan; su número es su puesto.
+    for (n, set) in sets.iter().enumerate() {
+        let mut data = Vec::new();
+        for t in &set.tiles {
+            data.extend(pixels(&t.data));
+        }
+        let zipped = zip(&data)?;
+        add(chunk::TILESET, &|o| {
+            // Con los tiles dentro (2) y el 0 como vacío (4).
+            o.u32(n as u32).u32(2 | 4).u32(set.tiles.len() as u32).u16(set.w as u16).u16(set.h as u16);
+            o.u16(set.ts.base_index.clamp(i16::MIN as i32, i16::MAX as i32) as i16 as u16).zeros(14).text(&set.ts.name);
+            o.u32(zipped.len() as u32).bytes(&zipped);
+        });
+    }
     for &(l, level) in layers {
+        let tiles = w.as_tiles(l).then(|| sets.iter().position(|s| Some(s.ts.id) == l.tileset)).flatten();
         let shown = l.visible && w.clip_base(l).is_none_or(|b| b.visible);
         let marks = [
             (shown, flag::VISIBLE),
@@ -974,8 +1186,16 @@ fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], chu
         ];
         add(chunk::LAYER, &|o| {
             o.u16(marks.iter().filter(|m| m.0).map(|m| m.1).sum());
-            o.u16((l.kind == LayerKind::Group) as u16).u16(level).zeros(4);
+            o.u16(match (l.kind, tiles) {
+                (LayerKind::Group, _) => 1,
+                (_, Some(_)) => 2,
+                _ => 0,
+            });
+            o.u16(level).zeros(4);
             o.u16(BLENDS.iter().position(|&b| b == l.blend).unwrap_or(0) as u16).u8(l.opacity).zeros(3).text(&l.name);
+            if let Some(n) = tiles {
+                o.u32(n as u32);
+            }
         });
     }
     if !sp.s.tags.is_empty() {
@@ -992,6 +1212,7 @@ fn head(sp: &Sprite, layers: &[(&Layer, u16)], w: &Writer, palette: &[Rgba], chu
             });
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1231,36 +1452,335 @@ mod tests {
         assert_eq!(d.lost, ["las zonas con nombre (slices)", "las demás imágenes de las capas de referencia"]);
     }
 
-    #[test]
-    fn tilemaps_become_images() {
-        // Tiles de 2×2: el 0, vacío; el 1, con rojo arriba a la izquierda y azul a su derecha.
-        let mut px = vec![0u8; 16];
-        for c in [RED, BLUE, NONE, NONE] {
-            px.extend(c);
-        }
-        let set = chunk(chunk::TILESET, |o| {
+    const FLIP_X: u32 = 0x8000_0000;
+    const FLIP_Y: u32 = 0x4000_0000;
+    const FLIP_D: u32 = 0x2000_0000;
+
+    /// Un tileset de `w`×`h` con estos tiles (cada uno, sus píxeles), con el 0 vacío (o no, según `flags`).
+    fn tileset(id: u32, flags: u32, base: i16, name: &str, w: u16, h: u16, tiles: &[Vec<Rgba>]) -> Vec<u8> {
+        let px: Vec<u8> = tiles.iter().flatten().flatten().copied().collect();
+        chunk(chunk::TILESET, |o| {
             let z = zip(&px);
-            o.u32(5).u32(2 | 4).u32(2).u16(2).u16(2).zeros(16).text("").u32(z.len() as u32).bytes(&z);
-        });
-        let (x, y, g) = (0x8000_0000u32, 0x4000_0000u32, 0x2000_0000u32);
-        let map = chunk(chunk::CEL, |o| {
-            o.u16(0).u16(0).u16(0).u8(255).u16(3).zeros(7).u16(2).u16(2).u16(32).u32(0x1FFF_FFFF).u32(x).u32(y).u32(g).zeros(10);
-            let tiles: Vec<u8> = [1, 1 | x, 1 | y, 1 | g].iter().flat_map(|t| t.to_le_bytes()).collect();
-            o.bytes(&zip(&tiles));
-        });
-        let d = open_bytes(&file(32, 1, 0, &[vec![set, layer(3, 2, 0, 0, 255, "Suelo"), map]]), 3).unwrap();
+            o.u32(id).u32(flags | 2).u32(tiles.len() as u32).u16(w).u16(h).u16(base as u16).zeros(14).text(name).u32(z.len() as u32).bytes(&z);
+        })
+    }
+    /// Un mapa de tiles de `w`×`h` celdas con la esquina en (x, y).
+    fn map(layer: u16, x: i16, y: i16, w: u16, h: u16, cells: &[u32]) -> Vec<u8> {
+        chunk(chunk::CEL, |o| {
+            o.u16(layer).u16(x as u16).u16(y as u16).u8(255).u16(3).zeros(7).u16(w).u16(h).u16(32);
+            o.u32(0x1FFF_FFFF).u32(FLIP_X).u32(FLIP_Y).u32(FLIP_D).zeros(10);
+            o.bytes(&zip(&cells.iter().flat_map(|t| t.to_le_bytes()).collect::<Vec<u8>>()));
+        })
+    }
+    /// Un tile de 2×2: rojo arriba a la izquierda y azul a su derecha.
+    fn rb() -> Vec<Rgba> {
+        vec![RED, BLUE, NONE, NONE]
+    }
+    fn open_map(frames: &[Vec<Vec<u8>>]) -> Document {
+        let d = open_bytes(&file(32, 1, 0, frames), 3).unwrap();
+        d.sprite.validate().unwrap();
+        d
+    }
+    fn tile_layers(d: &Document) -> Vec<&Layer> {
+        d.sprite.s.layers.iter().filter(|l| l.kind == LayerKind::Tilemap).collect()
+    }
+    fn cells(d: &Document, layer: &Layer, f: FrameIdx) -> Vec<u32> {
+        d.sprite.s.grids[&d.sprite.s.cels[&(layer.id, f)].image].cells.clone()
+    }
+
+    #[test]
+    fn tilemaps_open_as_tilemaps() {
+        let set = tileset(5, 4, 3, "Suelo", 2, 2, &[vec![NONE; 4], rb()]);
+        let cel = map(0, 0, 0, 2, 2, &[1, 1 | FLIP_X, 1 | FLIP_Y, 1 | FLIP_D]);
+        let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "Suelo"), cel]]);
+        let layers = tile_layers(&d);
+        assert_eq!(layers.len(), 1);
+        let ts = &d.sprite.s.tilesets[0];
+        assert_eq!((ts.name.as_str(), ts.tile_w, ts.tile_h, ts.base_index, ts.tiles.len()), ("Suelo", 2, 2, 3, 2));
+        assert_eq!(layers[0].tileset, Some(ts.id));
+        assert_eq!(d.sprite.images[&ts.tiles[1]].data, rb().concat());
+        assert!(d.sprite.images[&ts.tiles[0]].is_empty());
+        assert_eq!(cells(&d, layers[0], 0), [1, 1 | FLIP_X, 1 | FLIP_Y, 1 | FLIP_D]);
         let p = |x, y| d.pick(0, x, y);
         assert_eq!([p(0, 0), p(1, 0), p(0, 1)], [RED, BLUE, NONE]);
         assert_eq!([p(2, 0), p(3, 0)], [BLUE, RED]);
         assert_eq!([p(0, 2), p(0, 3), p(1, 3)], [NONE, RED, BLUE]);
         assert_eq!([p(2, 2), p(2, 3), p(3, 2)], [RED, BLUE, NONE]);
-        assert_eq!(d.lost, ["los mapas de tiles (quedan como imágenes)"]);
-        // Sin el tileset, la capa queda vacía y se dice.
-        let map = chunk(chunk::CEL, |o| {
+        assert!(d.lost.is_empty(), "{:?}", d.lost);
+        // Sin el tileset (está en otro archivo), la capa queda vacía y se dice.
+        let cel = chunk(chunk::CEL, |o| {
             o.u16(0).zeros(4).u8(255).u16(3).zeros(7).u16(0).u16(0).u16(32).zeros(26).bytes(&zip(&[]));
         });
-        let d = open_bytes(&file(32, 1, 0, &[vec![layer(3, 2, 0, 0, 255, "Suelo"), map]]), 3).unwrap();
+        let d = open_map(&[vec![layer(3, 2, 0, 0, 255, "Suelo"), cel]]);
         assert_eq!(d.lost, ["los tiles que están en otro archivo"]);
+        assert!(tile_layers(&d).is_empty() && d.sprite.s.tilesets.is_empty());
+    }
+
+    #[test]
+    fn a_tileset_with_a_real_tile_zero_gets_an_empty_one_in_front() {
+        let set = tileset(5, 0, 1, "", 2, 2, &[rb()]);
+        let cel = map(0, 0, 0, 2, 2, &[0, 0 | FLIP_X, 7, u32::MAX]);
+        let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "Suelo"), cel]]);
+        let ts = &d.sprite.s.tilesets[0];
+        assert_eq!((ts.name.as_str(), ts.tiles.len()), ("Tileset 1", 2));
+        // Los que no existen, o que son «nada», quedan vacíos.
+        assert_eq!(cells(&d, tile_layers(&d)[0], 0), [1, 1 | FLIP_X, 0, 0]);
+        assert_eq!(d.pick(0, 0, 0), RED);
+    }
+
+    #[test]
+    fn tilemaps_that_move_by_whole_tiles_move_their_grid() {
+        let set = tileset(5, 4, 1, "t", 2, 2, &[vec![NONE; 4], rb(), vec![BLUE; 4]]);
+        // Un mapa de una columna y dos filas, una celda a la derecha.
+        let a = open_map(&[vec![set.clone(), layer(3, 2, 0, 0, 255, "a"), map(0, 2, 0, 1, 2, &[1, 2])]]);
+        assert_eq!(cells(&a, tile_layers(&a)[0], 0), [0, 1, 0, 2]);
+        // Uno de dos columnas, medio fuera por la izquierda y con celdas fuera por abajo.
+        let b = open_map(&[vec![set.clone(), layer(3, 2, 0, 0, 255, "b"), map(0, -2, 2, 2, 2, &[1, 2, 2, 1])]]);
+        assert_eq!(cells(&b, tile_layers(&b)[0], 0), [0, 0, 2, 0]);
+        assert_eq!(b.pick(0, 0, 2), BLUE);
+        let l = tile_layers(&b)[0];
+        assert_eq!(b.sprite.s.cels[&(l.id, 0)].x, 0);
+        // Del todo fuera: la capa se queda vacía.
+        let c = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "c"), map(0, 40, 0, 1, 1, &[1])]]);
+        assert_eq!(cells(&c, tile_layers(&c)[0], 0), [0; 4]);
+    }
+
+    #[test]
+    fn tilemaps_that_do_not_fall_on_the_grid_are_cut_again() {
+        let set = tileset(5, 4, 1, "t", 2, 2, &[vec![NONE; 4], rb()]);
+        let mut d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, 1, 0, 2, 2, &[1, 1, 1, 1])]]);
+        let l = tile_layers(&d)[0].clone();
+        let p = |x, y| d.pick(0, x, y);
+        // Lo mismo que habría dibujado el mapa en (1, 0), recortado al lienzo.
+        assert_eq!([p(0, 0), p(1, 0), p(2, 0), p(3, 0)], [NONE, RED, BLUE, RED]);
+        assert_eq!([p(1, 2), p(2, 2), p(3, 2), p(1, 1)], [RED, BLUE, RED, NONE]);
+        let cel = d.sprite.s.cels[&(l.id, 0)];
+        assert_eq!((cel.x, cel.y), (0, 0));
+        assert_eq!(cells(&d, &l, 0).len(), 4);
+        assert!(d.sprite.s.tilesets[0].tiles.len() > 2, "salen tiles nuevos");
+        assert!(d.history.undo.is_empty(), "abrir no deja pasos que deshacer");
+        // Y se puede seguir editando.
+        d.tiles_begin(l.id, 0, 1, 0, 0, (false, false)).unwrap();
+        d.tiles_end();
+        d.sprite.validate().unwrap();
+        assert!(d.undo().is_some());
+        d.sprite.validate().unwrap();
+    }
+
+    #[test]
+    fn tiles_that_do_not_divide_the_canvas_or_are_not_square() {
+        // Tiles de 3×3 en un lienzo de 4×4: la cuadrícula es de 2×2.
+        let red = vec![RED; 9];
+        let set = tileset(5, 4, 1, "t", 3, 3, &[vec![NONE; 9], red.clone()]);
+        let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, 0, 0, 2, 2, &[1, 0, 0, 1])]]);
+        assert_eq!(cells(&d, tile_layers(&d)[0], 0), [1, 0, 0, 1]);
+        assert_eq!((d.pick(0, 2, 2), d.pick(0, 3, 0), d.pick(0, 3, 3)), (RED, NONE, RED));
+        // Con tiles de 3×2 la diagonal no vale: se pierde y se dice, sin romper nada.
+        let set = tileset(5, 4, 1, "t", 3, 2, &[vec![NONE; 6], vec![RED; 6]]);
+        let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, 0, 0, 2, 2, &[1 | FLIP_D, 1 | FLIP_X, 0, 1])]]);
+        assert_eq!(cells(&d, tile_layers(&d)[0], 0), [1, 1 | FLIP_X, 0, 1]);
+        assert_eq!(d.lost, ["el volteo por la diagonal en tiles que no son cuadrados"]);
+        // Un tile más grande de lo que admite SpriteFox queda como imagen.
+        let set = tileset(5, 4, 1, "t", 2000, 1, &[vec![NONE; 2000], vec![RED; 2000]]);
+        let d = open_map(&[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, 0, 0, 1, 4, &[1, 0, 1, 0])]]);
+        assert!(tile_layers(&d).is_empty() && d.sprite.s.tilesets.is_empty());
+        assert_eq!((d.pick(0, 0, 0), d.pick(0, 0, 1), d.pick(0, 3, 2)), (RED, NONE, RED));
+        assert_eq!(d.lost, ["los tiles de más de 1024 píxeles (quedan como imágenes)"]);
+    }
+
+    #[test]
+    fn layers_share_tilesets_and_frames_share_grids() {
+        let set = tileset(5, 4, 1, "t", 2, 2, &[vec![NONE; 4], rb()]);
+        let second = layer(3, 2, 0, 0, 255, "b");
+        let link = chunk(chunk::CEL, |o| {
+            o.u16(0).zeros(4).u8(255).u16(1).zeros(7).u16(0);
+        });
+        let d = open_map(&[
+            vec![set, layer(3, 2, 0, 0, 255, "a"), second, map(0, 0, 0, 2, 2, &[1, 0, 0, 1]), map(1, 0, 0, 2, 2, &[0, 1, 1, 0])],
+            vec![link],
+        ]);
+        assert_eq!(d.sprite.s.tilesets.len(), 1);
+        let l = tile_layers(&d);
+        assert!(l.len() == 2 && l[0].tileset.is_some() && l[0].tileset == l[1].tileset);
+        assert_eq!(cells(&d, l[0], 0), cells(&d, l[0], 1));
+        assert_eq!(d.sprite.s.cels[&(l[0].id, 0)].image, d.sprite.s.cels[&(l[0].id, 1)].image);
+        assert_ne!(cells(&d, l[0], 0), cells(&d, l[1], 0));
+    }
+
+    #[test]
+    fn damaged_tilemaps_never_panic() {
+        let set = tileset(5, 4, 1, "Suelo", 2, 2, &[vec![NONE; 4], rb()]);
+        let files = [
+            file(32, 1, 0, &[vec![set.clone(), layer(3, 2, 0, 0, 255, "a"), map(0, 0, 0, 2, 2, &[1, 1 | FLIP_X, 1 | FLIP_D, 9])]]),
+            file(32, 1, 0, &[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, -3, 1, 2, 2, &[1, 1, 1, 1])]]),
+        ];
+        for good in files {
+            assert!(open_bytes(&good, 1).is_ok());
+            for n in 0..good.len() {
+                assert!(open_bytes(&good[..n], 1).is_err(), "cortado en {n}");
+            }
+            for i in 0..good.len() {
+                for v in [0, 1, 0x7F, 0x80, 0xFF] {
+                    let mut b = good.clone();
+                    b[i] = v;
+                    if let Ok(d) = open_bytes(&b, 1) {
+                        d.sprite.validate().unwrap();
+                    }
+                }
+            }
+        }
+        // Mapas y tiles que dicen medir una barbaridad, o nada.
+        let huge = |tw: u16, th: u16, count: u32, w: u16, h: u16| {
+            let set = chunk(chunk::TILESET, |o| {
+                let z = zip(&[0; 64]);
+                o.u32(5).u32(2 | 4).u32(count).u16(tw).u16(th).zeros(16).text("x").u32(z.len() as u32).bytes(&z);
+            });
+            file(32, 1, 0, &[vec![set, layer(3, 2, 0, 0, 255, "a"), map(0, 0, 0, w, h, &[1; 4])]])
+        };
+        for (tw, th, count, w, h) in [(65535, 65535, 65535, 2, 2), (0, 0, 1, 2, 2), (2, 2, 0, 2, 2), (2, 2, u32::MAX, 2, 2), (1024, 1024, 2, 65535, 65535), (2, 2, 4, 65535, 65535)] {
+            let _ = open_bytes(&huge(tw, th, count, w, h), 1);
+        }
+    }
+
+    /* ── Exportar capas de tiles ── */
+
+    /// Un sprite con una capa de tiles de 2×2 en dos frames (el segundo, con el
+    /// mismo cel vinculado) y otra capa que usa el mismo tileset.
+    fn with_tiles(mode: ColorMode, sub: u8) -> Document {
+        // En grises, los colores de las pruebas ya son grises.
+        let (c1, c2) = if mode == ColorMode::Grayscale { ([200, 200, 200, 255], [50, 50, 50, 255]) } else { (RED, BLUE) };
+        let mut d = Document::new(8, 8, mode, Background::Transparent, sub, 7).unwrap();
+        let a = d.layer_add_tilemap(None, None, 2, 2).unwrap();
+        d.layer_set(a, LayerProps { name: Some("Suelo".into()), ..Default::default() }).unwrap();
+        let ts = d.sprite.layer(a).unwrap().tileset.unwrap();
+        d.tileset_set(ts, crate::tilemap::TilesetProps { name: Some("Hierba".into()), base_index: Some(4) }).unwrap();
+        // Dos tiles distintos, pintados en modo píxeles.
+        let n = sub as i32;
+        for (x, y, c) in [(0, 0, c1), (1, 0, c2), (2, 0, c2), (3, 1, c1)] {
+            let st = crate::document::StrokeSettings { color: c, unit: crate::document::BrushUnit::Pixel, ..Default::default() };
+            d.stroke_begin(a, 0, st, x * n, y * n).unwrap();
+            d.stroke_end();
+        }
+        // Y el primero, repetido con volteos.
+        for (x, y, t) in [(2, 2, 1 | FLIP_X), (3, 2, 1 | FLIP_Y), (2, 3, 1 | FLIP_D), (3, 3, 2 | FLIP_X | FLIP_Y)] {
+            d.tiles_begin(a, 0, t, x * 2 * n, y * 2 * n, (false, false)).unwrap();
+            d.tiles_end();
+        }
+        // El segundo frame repite el cel; la otra capa usa el mismo tileset.
+        d.frame_add(0, true);
+        let b = d.layer_add_tilemap(None, Some(ts), 2, 2).unwrap();
+        d.tiles_begin(b, 1, 2, 0, 0, (false, false)).unwrap();
+        d.tiles_end();
+        d.layer_set(b, LayerProps { opacity: Some(128), ..Default::default() }).unwrap();
+        d.sprite.validate().unwrap();
+        d
+    }
+
+    /// Lo que debe conservarse: tilesets, y por capa y frame, su cuadrícula.
+    fn tiles_of(d: &Document) -> (Vec<(String, u32, u32, i32, Vec<Vec<u8>>)>, Vec<(String, u8, Vec<Option<Vec<u32>>>)>) {
+        let sets = d.sprite.s.tilesets.iter().map(|t| (t.name.clone(), t.tile_w, t.tile_h, t.base_index, t.tiles.iter().map(|i| d.sprite.images[i].data.clone()).collect())).collect();
+        let layers = d
+            .sprite
+            .s
+            .layers
+            .iter()
+            .filter(|l| l.kind == LayerKind::Tilemap)
+            .map(|l| (l.name.clone(), l.opacity, (0..d.sprite.s.frames.len() as u32).map(|f| d.sprite.s.cels.get(&(l.id, f)).map(|c| d.sprite.s.grids[&c.image].cells.clone())).collect()))
+            .collect();
+        (sets, layers)
+    }
+
+    #[test]
+    fn tilemaps_survive_a_round_trip() {
+        for mode in [ColorMode::Rgba, ColorMode::Indexed, ColorMode::Grayscale] {
+            let d = with_tiles(mode, 1);
+            let r = again(&d);
+            assert_eq!(tiles_of(&r), tiles_of(&d), "{mode:?}");
+            assert_eq!(r.sprite.s.tilesets.len(), 1);
+            assert!(d.lost.is_empty() && r.lost.is_empty());
+            for f in 0..2 {
+                assert_eq!(seen(&r.sprite, f), seen(&d.sprite, f), "{mode:?} frame {f}");
+            }
+            let cels = |d: &Document| d.sprite.s.cels.values().filter(|c| d.sprite.s.grids.contains_key(&c.image)).count();
+            assert_eq!(cels(&r), cels(&d));
+        }
+    }
+
+    #[test]
+    fn tilemaps_are_written_as_tilemaps() {
+        let d = with_tiles(ColorMode::Rgba, 1);
+        let bytes = save(&d.sprite, false).unwrap();
+        // Lo que va en el archivo: una capa de tiles y un tileset con sus tiles dentro.
+        let mut kinds = Vec::new();
+        let mut sets = Vec::new();
+        let mut cel_kinds = Vec::new();
+        let mut body = In(&bytes[128..]);
+        for _ in 0..2 {
+            let size = body.u32().unwrap() as usize;
+            let mut f = In(body.take(size - 4).unwrap());
+            f.skip(2).unwrap();
+            let old = f.u16().unwrap();
+            f.skip(4).unwrap();
+            let new = f.u32().unwrap();
+            for _ in 0..if new == 0 { old as u32 } else { new } {
+                let size = f.u32().unwrap() as usize;
+                let kind = f.u16().unwrap();
+                let mut c = In(f.take(size - 6).unwrap());
+                match kind {
+                    chunk::LAYER => {
+                        c.skip(2).unwrap();
+                        kinds.push(c.u16().unwrap());
+                    }
+                    chunk::TILESET => sets.push((c.u32().unwrap(), c.u32().unwrap(), c.u32().unwrap())),
+                    chunk::CEL => {
+                        c.skip(7).unwrap();
+                        cel_kinds.push(c.u16().unwrap());
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // La de fondo, de imagen, y las dos de tiles.
+        assert_eq!(kinds, [0, 2, 2]);
+        // Un solo tileset, con el 0 vacío (4) y los tiles dentro (2): el vacío y dos más.
+        assert_eq!(sets, [(0, 6, 3)]);
+        assert!(cel_kinds.iter().all(|&k| k == 3 || k == 1), "{cel_kinds:?}");
+    }
+
+    #[test]
+    fn tilemaps_follow_the_subdivision() {
+        let d = with_tiles(ColorMode::Rgba, 2);
+        // A píxeles: los mismos tiles de 2×2 y la misma cuadrícula.
+        let r = open_bytes(&save(&d.sprite, true).unwrap(), 9).unwrap();
+        r.sprite.validate().unwrap();
+        let (sets, layers) = (tiles_of(&r), tiles_of(&d));
+        assert_eq!(sets.1, layers.1);
+        assert_eq!((sets.0[0].1, sets.0[0].2, sets.0[0].4.len()), (2, 2, 3));
+        for f in 0..2 {
+            let out = |sp: &Sprite| crate::export::frame_rgba(sp, f, crate::export::ExportOpts { scale: 1, pixel_resolution: true, apply_ratio: false }).0;
+            assert_eq!(out(&r.sprite), out(&d.sprite), "frame {f}");
+        }
+        // A sub-píxeles: los tiles miden lo que miden sus imágenes y la cuadrícula es la misma.
+        let r = open_bytes(&save(&d.sprite, false).unwrap(), 9).unwrap();
+        r.sprite.validate().unwrap();
+        assert_eq!(tiles_of(&r).1, layers.1);
+        assert_eq!((r.sprite.s.tilesets[0].tile_w, r.sprite.s.tilesets[0].tile_h), (4, 4));
+        assert_eq!(seen(&r.sprite, 0), seen(&d.sprite, 0));
+    }
+
+    #[test]
+    fn a_clipped_tilemap_goes_as_an_image() {
+        let mut d = with_tiles(ColorMode::Rgba, 1);
+        let top = d.sprite.s.layers.last().unwrap().id;
+        d.layer_set(top, LayerProps { clip: Some(true), ..Default::default() }).unwrap();
+        let r = again(&d);
+        // La de abajo sigue siendo de tiles; la recortada, ya recortada, como imagen.
+        assert_eq!(r.sprite.s.layers.iter().filter(|l| l.kind == LayerKind::Tilemap).count(), 1);
+        // La de fondo y la recortada.
+        assert_eq!(r.sprite.s.layers.iter().filter(|l| l.kind == LayerKind::Image).count(), 2);
+        for f in 0..2 {
+            assert_eq!(seen(&r.sprite, f), seen(&d.sprite, f));
+        }
     }
 
     #[test]

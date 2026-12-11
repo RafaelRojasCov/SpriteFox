@@ -21,7 +21,7 @@ pub struct ExportOpts {
 
 impl ExportOpts {
     /// Píxeles de salida por cada píxel: a lo ancho y a lo alto.
-    fn scales(self, sp: &Sprite) -> (u32, u32) {
+    pub(crate) fn scales(self, sp: &Sprite) -> (u32, u32) {
         let k = self.scale.clamp(1, 64);
         let (rx, ry) = if self.apply_ratio { sp.pixel_ratio } else { (1, 1) };
         (k * rx as u32, k * ry as u32)
