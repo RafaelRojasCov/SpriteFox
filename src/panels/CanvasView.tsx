@@ -16,6 +16,7 @@ import { pickTile, tileSettings } from "../state/tiles";
 import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
+import { cellMode, paintTiles, tileBlocked, TILE_BLOCKED } from "./tileOverlay";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
 /** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
@@ -52,6 +53,8 @@ function cssVars() {
     accent: v("--color-focus"),
     onionPrev: v("--px-onion-prev"),
     onionNext: v("--px-onion-next"),
+    tileGrid: v("--px-tile-grid"),
+    tileCell: v("--px-tile-cell"),
   };
 }
 
@@ -122,6 +125,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
   /** La capa de la silueta, si es solo de una. */
   const silhouetteOf = useApp((s) => (s.silhouette && s.silhouetteLayer ? doc.layer : null));
   const tiled = useApp((s) => s.tiled);
+  const tileMode = useApp((s) => s.tileMode);
+  const chosenTile = useApp((s) => s.tile);
   const unitPref = useApp((s) => s.unit);
   const brushSize = useApp((s) => s.brushSize);
   const brushImage = useApp((s) => s.brushImage);
@@ -405,6 +410,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const dx = (x: number) => Math.round(x0 + x * Fx) + 0.5;
     const dy = (y: number) => Math.round(y0 + y * Fy) + 0.5;
     readSelection(d);
+    paintTiles(ctx, d, { x0, y0, W, H, dpr, cvW: cv.width, cvH: cv.height, copies }, { grid: c.tileGrid, cell: c.tileCell, accent: c.accent }, {
+      mode: st.tileMode, tool: st.tool, tile: st.tile, silhouette: st.silhouette, hover: panning.current || spaceDown.current ? null : hover.current,
+    });
     const dashed = (path: () => void) => {
       ctx.save();
       ctx.lineWidth = 1;
@@ -595,7 +603,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     // Vista previa del pincel: contorno negro + blanco, visible sobre cualquier color.
     const hv = hover.current;
     const t2 = st.tool;
-    if (hv && !panning.current && !spaceDown.current && t2 !== "hand" && t2 !== "zoom" && t2 !== "move" && t2 !== "marquee" && t2 !== "lasso") {
+    if (hv && !cellMode(st.tileMode, d) && !panning.current && !spaceDown.current && t2 !== "hand" && t2 !== "zoom" && t2 !== "move" && t2 !== "marquee" && t2 !== "lasso") {
       const u = sub === 1 ? "pixel" : st.unit;
       const n = DRAW.includes(t2) && u === "pixel" ? sub : (t2 === "bucket" || t2 === "wand" || t2 === "gradient") && u === "pixel" ? sub : 1;
       const bs = DRAW.includes(t2) && !SHAPES.includes(t2) ? st.brushSize : 1;
@@ -712,7 +720,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   useEffect(() => {
     schedule();
-  }, [grid, tool, theme, checker, symmetry, tiled, doc.zoom, doc.layer, unit, brushSize, brushImage, schedule]);
+  }, [grid, tool, tileMode, chosenTile, theme, checker, symmetry, tiled, doc.zoom, doc.layer, unit, brushSize, brushImage, schedule]);
 
   /* Al cambiar de documento, el zoom de referencia es el suyo, y el foco va al lienzo si no estaba en otro sitio. */
   useLayoutEffect(() => {
@@ -1307,6 +1315,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
       return;
     }
     if (st.playing) useApp.setState({ playing: false });
+    // En modo tiles, lo que no sirve se dice (salvo mover las referencias).
+    if (tileBlocked(st.tileMode, d, t) && !(t === "move" && guides.cursor(d, toFineF(e)))) {
+      say(TILE_BLOCKED);
+      return;
+    }
     if (isSelectTool(t) && e.button !== 0) return;
     if (e.button === 0 && t === "move" && guides.begin(d, toFineF(e))) {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1438,6 +1451,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
         const ax = axisAt(q.sx, q.sy);
         e.currentTarget.style.cursor = ax === "x" ? "ew-resize" : ax === "y" ? "ns-resize" : e.metaKey && TEMP_MOVE.includes(t) ? "move" : baseCursor(t);
       }
+      if (!guide && !spaceDown.current && tileBlocked(useApp.getState().tileMode, docRef.current, e.metaKey && TEMP_MOVE.includes(t) ? "move" : t)) e.currentTarget.style.cursor = "not-allowed";
     }
     const s = stroke.current;
     if (s) {
@@ -1495,7 +1509,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     refresh(d.id);
   };
 
-  const cursor = baseCursor(tool);
+  const cursor = tileBlocked(tileMode, doc, tool) ? "not-allowed" : baseCursor(tool);
   const pwx = doc.meta.width / sub;
   const phx = doc.meta.height / sub;
 
