@@ -19,6 +19,7 @@ import { PALETTES } from "../engine/palettes";
 import { readText } from "../state/save";
 import { platform, stripExt } from "../platform";
 import { ShortcutsDialog } from "./Shortcuts";
+import { LinkSizeButton, useLinkedSize } from "./LinkedSize";
 import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
 import { ExportProgress, ResolutionField, useExport } from "./exporting";
@@ -37,8 +38,7 @@ const errText = (e: unknown) => String((e as Error)?.message ?? e);
 /* ───────────── S02 Nuevo sprite ───────────── */
 
 function NewSpriteDialog() {
-  const [w, setW] = useState(32);
-  const [h, setH] = useState(32);
+  const { w, h, setW, setH, linked, toggle } = useLinkedSize([32, 32], 4096);
   const [validW, setValidW] = useState(true);
   const [validH, setValidH] = useState(true);
   const [sub, setSub] = useState<Sub>(1);
@@ -54,8 +54,9 @@ function NewSpriteDialog() {
       actions={<><DialogClose asChild><Button>Cancelar</Button></DialogClose><Button type="submit" variant="primary" disabled={!validW || !validH}>Crear</Button></>}
     >
       <div className="flex flex-col gap-4">
-        <div className="flex gap-4">
+        <div className="flex items-start gap-2">
           <NumberField label="Ancho" value={w} min={1} max={4096} unit="px" onChange={setW} onValidityChange={setValidW} />
+          <LinkSizeButton linked={linked} onToggle={toggle} />
           <NumberField label="Alto" value={h} min={1} max={4096} unit="px" onChange={setH} onValidityChange={setValidH} />
         </div>
         <div className="flex flex-col gap-1.5">

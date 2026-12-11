@@ -47,6 +47,13 @@ export function NumberField({
     onValidityChange?.(e === null);
   };
 
+  // Si otro cambia el valor, el nuevo manda sobre lo que no se entendía.
+  useEffect(() => {
+    if (error === null) return;
+    setDraft(null);
+    setError(null);
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /** Devuelve false si el valor no es válido (y entonces Enter no envía el formulario). */
   const commit = (): boolean => {
     if (draft === null) return error === null;

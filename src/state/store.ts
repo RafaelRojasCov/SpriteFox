@@ -150,6 +150,8 @@ export interface AppState {
   uiScale: number;
   /** Modelo del selector de color: HSL (por defecto) o RGB. */
   pickerMode: "hsl" | "rgb";
+  /** «Nuevo sprite»: ancho y alto guardan la proporción. */
+  linkSize: boolean;
   /** Cuál de los dos colores edita el selector. */
   colorTarget: "fg" | "bg";
   /** Mis paletas, y si el gestor está abierto (y por dónde). */
@@ -246,6 +248,7 @@ export const useApp = create<AppState>(() => ({
   tiled: "off",
   uiScale: prefs.uiScale ?? 1,
   pickerMode: prefs.pickerMode ?? "hsl",
+  linkSize: prefs.linkSize ?? false,
   colorTarget: "fg",
   palettes: [],
   paletteManager: null,
@@ -286,7 +289,7 @@ export const useApp = create<AppState>(() => ({
 }));
 
 useApp.subscribe((s, p) => {
-  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure"] as const;
+  const keys = ["theme", "grid", "recent", "wheelZooms", "pixelPerfect", "onionPrev", "onionNext", "onionOpacity", "onionTint", "onionSwap", "checker", "uiScale", "pickerMode", "linkSize", "claudeLive", "claudeMode", "guideSeen", "preview", "keymap", "rotsprite", "cells", "pressure"] as const;
   if (keys.some((k) => s[k] !== p[k])) {
     localStorage.setItem("spritefox.prefs", JSON.stringify(Object.fromEntries(keys.map((k) => [k, s[k]]))));
   }
