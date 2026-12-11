@@ -27,7 +27,7 @@ test.describe("F06 Rellenar", () => {
   test("F06-E2 clic fuera del lienzo no hace nada", async ({ app }) => {
     await app.newSprite(8, 8);
     await app.key("g");
-    await app.click(-3, -3);
+    await app.click(-3, 3);
     expect((await app.meta()).undo_label).toBeNull();
   });
 

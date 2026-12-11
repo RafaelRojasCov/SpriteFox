@@ -352,7 +352,7 @@ function fitZoom(m: Meta) {
   const [pw, ph] = shownSize(m);
   // Hueco del lienzo: la ventana menos barras laterales, timeline y márgenes.
   const vw = Math.max(320, window.innerWidth - 44 - 208 - 64);
-  const vh = Math.max(240, window.innerHeight - 38 - 36 - 176 - 24 - 64);
+  const vh = Math.max(240, window.innerHeight - 38 - 36 - 36 - 176 - 24 - 64);
   const steps = ZOOM_STEPS.filter((z) => pw * z <= vw && ph * z <= vh);
   return steps.length ? steps[steps.length - 1] : ZOOM_STEPS[0];
 }

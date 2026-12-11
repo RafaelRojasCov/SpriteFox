@@ -1,6 +1,6 @@
 /** Timeline (S08): capas × frames, etiquetas, reproducción y papel cebolla (S18). */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, FolderPlus, Image, Pause, Play, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, FolderPlus, Image, Plus, Settings2, Trash2 } from "lucide-react";
 import { IconButton } from "../ui/button";
 import { NumberField, Segmented, Switch } from "../ui/controls";
 import { ContextMenu, Popover } from "../ui/overlays";
@@ -145,7 +145,6 @@ function CellSettings() {
 export function Timeline({ doc }: { doc: Doc }) {
   const k = useShortcuts();
   const layers = useMemo(() => rows(doc), [doc]);
-  const playing = useApp((s) => s.playing);
   const onion = useApp((s) => s.onion);
   usePlayback(doc);
   const cells = useApp((s) => s.cells);
@@ -361,15 +360,6 @@ export function Timeline({ doc }: { doc: Doc }) {
           onTagOpen={(i) => useApp.setState({ dialog: { kind: "tag", index: i } })}
           tagMenu={tagMenu}
         />
-      </div>
-      <div className="flex flex-col items-center gap-0.5 border-l border-border px-1 py-1">
-        <IconButton label="Primer frame" shortcut={k("frame.first")} tooltipSide="left" onClick={() => setFrame(0)}><ChevronFirst size={14} /></IconButton>
-        <IconButton label="Frame anterior" shortcut={k("frame.prev")} tooltipSide="left" onClick={() => setFrame(doc.frame - 1)}><ChevronLeft size={14} /></IconButton>
-        <IconButton label={playing ? "Detener" : "Reproducir"} shortcut={k("frame.play")} tooltipSide="left" toggle active={playing} disabled={n < 2} onClick={() => useApp.setState({ playing: !playing })}>
-          {playing ? <Pause size={14} /> : <Play size={14} />}
-        </IconButton>
-        <IconButton label="Frame siguiente" shortcut={k("frame.next")} tooltipSide="left" onClick={() => setFrame(doc.frame + 1)}><ChevronRight size={14} /></IconButton>
-        <IconButton label="Último frame" shortcut={k("frame.last")} tooltipSide="left" onClick={() => setFrame(n - 1)}><ChevronLast size={14} /></IconButton>
       </div>
     </div>
   );
