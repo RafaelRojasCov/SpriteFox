@@ -18,6 +18,7 @@ export const KEYWORDS: Record<string, string> = {
   "file.close": "close tab pestaña",
   "file.export": "export png gif ase render imagen animación animation",
   "file.exportSheet": "export spritesheet atlas json texture hoja unity godot",
+  "file.exportTileset": "export tileset tiles png godot tres atlas tilemap mapa de tiles baldosas exportar",
   "file.openSequence": "image sequence animation frames import secuencia numeradas importar cuadros fotogramas",
   "file.importSheet": "import spritesheet atlas slice cut grid tiles animation cortar hoja rejilla",
   "file.openAsLayers": "import images layers psd importar stack",
@@ -184,7 +185,7 @@ export const KEYWORDS: Record<string, string> = {
 export const MENU: Record<string, string> = Object.fromEntries(
   Object.entries({
     SpriteFox: "app.preferences app.quit",
-    Archivo: "file.new file.newFromClipboard file.newFromSelection file.open file.openAsLayers file.openSequence file.importSheet file.recovery file.close file.save file.saveAs file.export file.exportSheet",
+    Archivo: "file.new file.newFromClipboard file.newFromSelection file.open file.openAsLayers file.openSequence file.importSheet file.recovery file.close file.save file.saveAs file.export file.exportSheet file.exportTileset",
     Edición: "edit.undo edit.redo edit.history edit.cut edit.copy edit.paste edit.clear edit.transform edit.invertColors brush.fromSelection cel.flipH cel.flipV",
     Seleccionar: "select.all select.none select.reselect select.invert",
     Sprite: "sprite.size sprite.canvas sprite.trim sprite.center sprite.rotateCW sprite.rotateCCW sprite.rotate180 sprite.flipH sprite.flipV sprite.resolution sprite.colorMode sprite.properties",
@@ -207,6 +208,7 @@ const TILESET = "Panel del tileset, a la derecha, con una capa de tiles";
 
 /** En qué parte de la ventana está. */
 const PLACE: Record<string, string> = {
+  "file.exportTileset": "Archivo, junto a Exportar sprite sheet",
   "file.close": "Cruz de la pestaña",
   "edit.swapColors": "Flechas junto a los dos colores, a la derecha",
   "edit.invertColors": `${OPTIONS}, con algo seleccionado`,

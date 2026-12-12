@@ -3,8 +3,9 @@
 //! altos (0x80000000 horizontal, 0x40000000 vertical, 0x20000000 diagonal).
 //! Las coordenadas van en píxeles finos, como las de los trazos.
 
-use crate::{js, Engine, Thumbnail};
+use crate::{js, opts, Engine, Thumbnail};
 use spritefox_core::tilemap::TilesetProps;
+use spritefox_core::tileset_export::{self, TilesetLayout};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -94,5 +95,27 @@ impl Engine {
     /// Todos los tiles del tileset en una fila, el vacío el primero (RGBA, resolución fina).
     pub fn tileset_image(&self, tileset: u32) -> Option<Thumbnail> {
         self.doc.tileset_strip(tileset).map(Thumbnail)
+    }
+
+    /// El PNG con los tiles del tileset. `columns` 0 los pone en una fila; con
+    /// `include_empty` va también el tile 0, el vacío. La escala y la resolución
+    /// son las de las demás exportaciones.
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_tileset_png(&self, tileset: u32, columns: u32, include_empty: bool, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Vec<u8>, JsError> {
+        tileset_export::png(&self.doc.sprite, tileset, TilesetLayout { columns, include_empty }, opts(scale, pixel_resolution, apply_ratio)).map_err(js)
+    }
+
+    /// El `TileSet` de Godot 4 (`.tres`) para ese PNG, que va en su misma carpeta
+    /// con el nombre `image_name`. `old`: el `.tres` anterior, para conservar su uid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_tileset_godot(&self, tileset: u32, columns: u32, include_empty: bool, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>, image_name: &str, old: Option<String>) -> Result<String, JsError> {
+        tileset_export::godot(&self.doc.sprite, tileset, TilesetLayout { columns, include_empty }, opts(scale, pixel_resolution, apply_ratio), image_name, old.as_deref()).map_err(js)
+    }
+
+    /// Cuánto mide el PNG del tileset y cada tile en él, `[ancho, alto, ancho del tile, alto del tile]`, o error si no cabe.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tileset_export_size(&self, tileset: u32, columns: u32, include_empty: bool, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Vec<u32>, JsError> {
+        let (w, h, tw, th) = tileset_export::size(&self.doc.sprite, tileset, TilesetLayout { columns, include_empty }, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
+        Ok(vec![w, h, tw, th])
     }
 }

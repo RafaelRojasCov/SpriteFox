@@ -88,6 +88,8 @@
   --px-grid: rgba(255,255,255,0.34);
   --px-pixel-grid: rgba(255,255,255,0.18);
   --px-subpixel-grid: rgba(255,255,255,0.12);
+  --px-tile-grid: rgba(255,170,64,0.85);
+  --px-tile-cell: rgba(255,170,64,0.28);
   --px-onion-prev: #e5484d;
   --px-onion-next: #3e8ed0;
   color-scheme: dark;
@@ -120,6 +122,8 @@
   --px-grid: rgba(0,0,0,0.32);
   --px-pixel-grid: rgba(0,0,0,0.15);
   --px-subpixel-grid: rgba(0,0,0,0.10);
+  --px-tile-grid: rgba(176,84,0,0.85);
+  --px-tile-cell: rgba(176,84,0,0.24);
   --px-onion-prev: #e5484d;
   --px-onion-next: #3e8ed0;
   color-scheme: light;
@@ -153,6 +157,8 @@
     --px-grid: rgba(0,0,0,0.32);
     --px-pixel-grid: rgba(0,0,0,0.15);
     --px-subpixel-grid: rgba(0,0,0,0.10);
+    --px-tile-grid: rgba(176,84,0,0.85);
+    --px-tile-cell: rgba(176,84,0,0.24);
     --px-onion-prev: #e5484d;
     --px-onion-next: #3e8ed0;
     color-scheme: light;

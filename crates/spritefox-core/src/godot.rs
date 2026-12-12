@@ -111,12 +111,12 @@ fn unique(name: &str, used: &mut HashSet<String>) -> String {
 }
 
 /// Un texto entre comillas, como lo lee Godot.
-fn quoted(s: &str) -> String {
+pub(crate) fn quoted(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// El identificador que Godot le puso a un recurso, si lo tiene.
-fn uid_of(tres: &str) -> Option<&str> {
+pub(crate) fn uid_of(tres: &str) -> Option<&str> {
     let head = tres.lines().next().filter(|l| l.starts_with("[gd_resource"))?;
     let uid = head.split_once(" uid=\"")?.1.split('"').next()?;
     let id = uid.strip_prefix("uid://")?;

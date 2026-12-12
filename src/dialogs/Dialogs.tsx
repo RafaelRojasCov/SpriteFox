@@ -26,6 +26,7 @@ import { NewTilemapDialog, TilesetDialog, ToTilemapDialog } from "./TileDialogs"
 import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
 import { ExportProgress, ResolutionField, useExport } from "./exporting";
+import { TilesetExportDialog } from "./TilesetExport";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -1357,7 +1358,7 @@ export function DialogHost() {
   const dialog = useApp((s) => s.dialog);
   const doc = useApp((s) => s.docs.find((d) => d.id === s.activeId) ?? null);
   if (!dialog) return null;
-  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "layer", "frame", "tag", "spriteInfo", "palette"];
+  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "layer", "frame", "tag", "spriteInfo", "palette"];
   if (needsDoc.includes(dialog.kind) && !doc) return null;
   switch (dialog.kind) {
     case "new": return <NewSpriteDialog />;
@@ -1366,6 +1367,7 @@ export function DialogHost() {
     case "canvasSize": return <CanvasSizeDialog doc={doc!} />;
     case "export": return <ExportDialog doc={doc!} />;
     case "sheet": return <SheetDialog doc={doc!} />;
+    case "tileset": return <TilesetExportDialog doc={doc!} />;
     case "sequence": return <SequenceDialog {...dialog} />;
     case "importSheet": return <ImportSheetDialog name={dialog.name} sheet={dialog.sheet} />;
     case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} discard={dialog.discard} />;

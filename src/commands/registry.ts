@@ -86,6 +86,7 @@ export const commands: Command[] = [
   { id: "file.close", label: "Cerrar documento", keys: "mod+w", group: "Archivo", run: () => { const d = activeDoc(); if (d) closeDoc(d.id); }, enabled: hasDoc, native: true },
   { id: "file.export", label: "Exportar…", keys: "alt+shift+mod+s", group: "Archivo", run: dialog({ kind: "export" }), enabled: hasDoc, native: true },
   { id: "file.exportSheet", label: "Exportar sprite sheet…", keys: "mod+e", group: "Archivo", run: dialog({ kind: "sheet" }), enabled: hasDoc, native: true },
+  { id: "file.exportTileset", label: "Exportar tileset…", group: "Archivo", run: dialog({ kind: "tileset" }), enabled: () => (activeDoc()?.meta.tilesets.length ?? 0) > 0, needs: "crea antes una capa de tiles", native: true },
   { id: "file.openSequence", label: "Abrir imágenes como animación…", group: "Archivo", run: () => void openSequence() },
   { id: "file.importSheet", label: "Importar sprite sheet…", group: "Archivo", run: () => void importSheet() },
   { id: "file.openAsLayers", label: "Abrir imágenes como capas…", group: "Archivo", run: () => void openAsLayers() },

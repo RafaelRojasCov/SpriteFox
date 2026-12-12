@@ -21,6 +21,7 @@ pub mod export;
 pub mod format;
 pub mod history;
 pub mod mcp;
+mod mcp_tiles;
 pub mod model;
 mod objects;
 mod palette_groups;
@@ -37,6 +38,7 @@ pub mod sample;
 pub mod selection;
 mod shade;
 pub mod tilemap;
+pub mod tileset_export;
 
 pub use document::{brush_offsets, Background, BrushShape, BrushUnit, Document, FillOpts, Ink, StrokeSettings, TagProps, Tool};
 pub use model::{ColorMode, Ids, Mask, SelectMode};

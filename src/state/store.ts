@@ -67,6 +67,7 @@ export type DialogState =
   | { kind: "canvasSize" }
   | { kind: "export" }
   | { kind: "sheet" }
+  | { kind: "tileset" }
   | { kind: "importSheet"; name: string; sheet: Engine }
   /** `apart`: también se pueden abrir por separado. */
   | { kind: "sequence"; name: string; files: OpenedFile[]; sprite: Engine; mixed: boolean; apart: boolean }
