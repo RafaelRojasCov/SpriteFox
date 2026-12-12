@@ -74,6 +74,8 @@ export type DialogState =
   | { kind: "unsaved"; docId: string; then: "close" | "quit"; discard?: string[] }
   | { kind: "saveError"; docId: string; message: string }
   | { kind: "layer"; layerId: number }
+  | { kind: "tilemap"; convert?: boolean }
+  | { kind: "tilesetProps" }
   | { kind: "frame" }
   | { kind: "cel" }
   | { kind: "tag"; index?: number }

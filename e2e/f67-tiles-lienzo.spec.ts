@@ -16,9 +16,14 @@ const tilesApi = (app: App, fn: string, ...args: unknown[]) =>
     return (m as any)[fn as string](...(args as unknown[]));
   }, [fn, args] as const);
 
-/** Capa de tiles nueva encima de la activa, de w×h píxeles por tile. */
+/**
+ * Capa de tiles nueva encima de la activa, de w×h píxeles por tile. La interfaz
+ * le pone un tile vacío para empezar; aquí se quita, para que el primer tile
+ * que se pinta sea el 1.
+ */
 const tileLayer = async (app: App, w = 4, h = 4) => {
   await tilesApi(app, "addTilemapLayer", w, h);
+  await tilesApi(app, "removeUnusedTiles");
   await app.page.waitForTimeout(80);
 };
 

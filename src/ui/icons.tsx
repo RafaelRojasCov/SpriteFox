@@ -112,3 +112,14 @@ export function LineBrush(p: P) {
     </Base>
   );
 }
+
+/** Voltear por la diagonal: el eje de arriba a la izquierda a abajo a la derecha, con una mitad llena y su reflejo. */
+export function FlipDiagonal(p: P) {
+  return (
+    <Base {...p}>
+      <path d="M4 4 20 20" strokeDasharray="2 3" />
+      <path d="M4 9v11h11Z" fill="currentColor" />
+      <path d="M9 4h11v11Z" />
+    </Base>
+  );
+}

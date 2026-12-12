@@ -132,6 +132,20 @@ export const KEYWORDS: Record<string, string> = {
   "layer.onionIgnore": "onion skin ignore",
   "layer.solo": "solo isolate hide others aislar ocultar",
   "layer.background": "background layer convert",
+  "layer.newTilemap": "new tilemap tile map layer tileset grid cells mosaic level map nueva capa mapa nivel cuadrícula celdas mosaico baldosas azulejos",
+  "layer.toTilemap": "convert to tilemap tile map layer tileset grid cells cut slice convertir mapa cuadrícula celdas trocear baldosas",
+  "layer.toImage": "convert tilemap to image layer normal flatten raster convertir quitar tiles imagen",
+  "tiles.mode": "tile mode pixel mode tilemap draw stamp place modo píxeles tiles poner estampar dibujar",
+  "tiles.flipH": "flip tile horizontal mirror voltear espejo invertir",
+  "tiles.flipV": "flip tile vertical mirror voltear espejo invertir",
+  "tiles.flipD": "flip tile diagonal transpose voltear trasponer",
+  "tiles.rotateCW": "rotate tile clockwise right turn rotar girar derecha",
+  "tiles.rotateCCW": "rotate tile counterclockwise left turn rotar girar izquierda",
+  "tiles.add": "add new empty tile tileset nuevo vacío añadir",
+  "tiles.duplicate": "duplicate copy clone tile tileset duplicar copiar",
+  "tiles.remove": "delete remove tile tileset eliminar quitar borrar",
+  "tiles.removeUnused": "delete remove unused tiles clean purge tileset limpiar eliminar sin usar sobrantes",
+  "tiles.properties": "tileset properties name rename first index base number propiedades nombre renombrar número índice",
   "cel.copy": "copy paste cel pegar celda",
   "cel.copyNext": "duplicate copy cel next frame",
   "cel.link": "link linked cels clone",
@@ -175,7 +189,7 @@ export const MENU: Record<string, string> = Object.fromEntries(
     Edición: "edit.undo edit.redo edit.history edit.cut edit.copy edit.paste edit.clear edit.transform edit.invertColors brush.fromSelection cel.flipH cel.flipV",
     Seleccionar: "select.all select.none select.reselect select.invert",
     Sprite: "sprite.size sprite.canvas sprite.trim sprite.center sprite.rotateCW sprite.rotateCCW sprite.rotate180 sprite.flipH sprite.flipV sprite.resolution sprite.colorMode sprite.properties",
-    Capa: "layer.new layer.addReference layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip",
+    Capa: "layer.new layer.newTilemap layer.addReference layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip",
     Frame: "frame.new frame.newEmpty frame.copy frame.delete frame.properties tag.loop tag.new frame.play",
     Ver: "view.grids view.snap view.onion view.thumbnails view.silhouette view.preview view.tiled view.flip view.zoomIn view.zoomOut view.zoomFit",
     Ayuda: "help.shortcuts help.guide help.claude view.palette",
@@ -190,6 +204,7 @@ const CEL_MENU = "Clic derecho en una celda de la timeline";
 const FRAME_MENU = "Clic derecho en el número del frame";
 const PLAYER = "Barra de reproducción, debajo del lienzo";
 const STATUS = "Barra de estado, abajo del todo";
+const TILESET = "Panel del tileset, a la derecha, con una capa de tiles";
 
 /** En qué parte de la ventana está. */
 const PLACE: Record<string, string> = {
@@ -262,6 +277,20 @@ const PLACE: Record<string, string> = {
   "layer.onionIgnore": LAYER_MENU,
   "layer.solo": LAYER_MENU,
   "layer.background": LAYER_MENU,
+  "layer.newTilemap": LAYERS,
+  "layer.toTilemap": LAYER_MENU,
+  "layer.toImage": LAYER_MENU,
+  "tiles.mode": TILESET,
+  "tiles.flipH": TILESET,
+  "tiles.flipV": TILESET,
+  "tiles.flipD": TILESET,
+  "tiles.rotateCW": TILESET,
+  "tiles.rotateCCW": TILESET,
+  "tiles.add": TILESET,
+  "tiles.duplicate": TILESET,
+  "tiles.remove": TILESET,
+  "tiles.removeUnused": TILESET,
+  "tiles.properties": TILESET,
   "cel.copy": CEL_MENU,
   "cel.properties": CEL_MENU,
   "cel.copyNext": FRAME_MENU,

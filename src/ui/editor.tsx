@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeftRight, Blend, ChevronDown, ChevronRight, CornerLeftDown, Eye, EyeOff, Folder, Image as ImageIcon, Link, Lock, LockOpen, Plus, Unlink, X } from "lucide-react";
+import { ArrowLeftRight, Blend, ChevronDown, ChevronRight, CornerLeftDown, Eye, EyeOff, Folder, Grid2x2, Image as ImageIcon, Link, Lock, LockOpen, Plus, Unlink, X } from "lucide-react";
 import { ContextMenu, Popover } from "./overlays";
 import { ColorPicker, swatchBackground } from "./color";
 import { contextMenuKey, roving } from "./roving";
@@ -285,7 +285,7 @@ const COL = 24;
 export interface DemoLayer {
   id: string;
   name: string;
-  kind: "image" | "group" | "background" | "reference";
+  kind: "image" | "group" | "background" | "reference" | "tilemap";
   depth?: number;
   visible: boolean;
   locked: boolean;
@@ -370,7 +370,7 @@ export function LayerRow({
         offIcon={<Lock size={13} />}
         onClick={() => onChange({ ...layer, locked: !layer.locked })}
       />
-      {layer.kind === "image" ? (
+      {layer.kind === "image" || layer.kind === "tilemap" ? (
         <RowToggle
           on={!!layer.continuous}
           label={`${layer.continuous ? "Desactivar" : "Activar"} capa continua en ${layer.name}`}
@@ -399,7 +399,7 @@ export function LayerRow({
         data-roving
         tabIndex={active ? 0 : -1}
         aria-current={active || undefined}
-        aria-description={[!layer.visible && "oculta", chosen && !active && "elegida", layer.kind === "group" && (layer.collapsed ? "grupo plegado" : "grupo"), layer.kind === "reference" && "imagen de referencia", layer.clip && "recortada a la capa de abajo", layer.blend && `modo ${layer.blend}`, layer.onionIgnore && "fuera del papel cebolla"].filter(Boolean).join(", ") || undefined}
+        aria-description={[!layer.visible && "oculta", chosen && !active && "elegida", layer.kind === "group" && (layer.collapsed ? "grupo plegado" : "grupo"), layer.kind === "reference" && "imagen de referencia", layer.kind === "tilemap" && "capa de tiles", layer.clip && "recortada a la capa de abajo", layer.blend && `modo ${layer.blend}`, layer.onionIgnore && "fuera del papel cebolla"].filter(Boolean).join(", ") || undefined}
         aria-selected={chosen || undefined}
         onClick={(e) => (onToggleChoice && e.shiftKey ? onToggleChoice() : onSelectPixels && (e.metaKey || e.ctrlKey) ? onSelectPixels() : onSelect())}
         onDoubleClick={onOpenProperties}
@@ -416,6 +416,7 @@ export function LayerRow({
       >
         {layer.kind === "group" && <Folder size={13} className="shrink-0 text-text-muted" />}
         {layer.kind === "reference" && <ImageIcon size={13} aria-hidden className="shrink-0 text-text-muted" />}
+        {layer.kind === "tilemap" && <Grid2x2 size={13} aria-hidden className="shrink-0 text-text-muted" />}
         {layer.clip && <CornerLeftDown size={12} aria-hidden className="shrink-0 text-text-muted" />}
         <span className={clsx("truncate text-sm", layer.kind === "background" && "italic")}>{layer.name}</span>
         {layer.blend && <Blend size={12} aria-hidden className="ml-auto shrink-0 text-text-muted" />}
