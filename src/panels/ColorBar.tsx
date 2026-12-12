@@ -3,6 +3,8 @@ import { ColorPair } from "../ui/editor";
 import { ColorPicker } from "../ui/color";
 import { PaletteSections } from "./PaletteSections";
 import { setColor, useApp, type Doc } from "../state/store";
+import { activeTileset } from "../state/tiles";
+import clsx from "clsx";
 
 export function ColorBar({ doc }: { doc: Doc }) {
   const fg = useApp((s) => s.fg);
@@ -10,7 +12,8 @@ export function ColorBar({ doc }: { doc: Doc }) {
   const pickerMode = useApp((s) => s.pickerMode);
   const target = useApp((s) => s.colorTarget);
   return (
-    <aside aria-label="Color" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-2">
+    // Con el panel de tileset debajo, un mínimo: el selector de color y la paleta no desaparecen.
+    <aside aria-label="Color" className={clsx("flex flex-1 flex-col gap-3 overflow-y-auto border-l border-border bg-surface p-2", activeTileset(doc) ? "min-h-52" : "min-h-0")}>
       <ColorPicker
         lead={<ColorPair fg={fg} bg={bg} target={target} onTarget={(t) => useApp.setState({ colorTarget: t })} onSwap={() => useApp.setState({ fg: bg, bg: fg })} />}
         caption={target === "fg" ? "Frontal" : "Fondo"}

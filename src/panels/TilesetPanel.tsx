@@ -157,8 +157,9 @@ function Tileset({ doc, ts }: { doc: Doc; ts: TilesetMeta }) {
   const bar = drop && drop.gap !== drop.from && drop.gap !== drop.from + 1 ? drop.bar : null;
 
   return (
-        // Como mucho, algo más de la mitad del panel: los colores siguen a la vista. Si no cabe, se encoge el mosaico.
-    <section aria-label="Tileset" className="flex max-h-[55%] min-h-0 shrink-0 flex-col gap-2 border-t border-l border-border bg-surface p-2 *:shrink-0">
+        // Como mucho, algo más de la mitad del panel. Si no cabe (con la vista previa anclada, en una ventana baja), cede
+        // él y se encoge el mosaico, que se desplaza: los colores tienen su mínimo (ver ColorBar).
+    <section aria-label="Tileset" className="flex max-h-[55%] shrink flex-col gap-2 border-t border-l border-border bg-surface p-2 *:shrink-0">
       <header className="flex h-6 items-center gap-1.5">
         <Grid2x2 size={14} aria-hidden className="shrink-0 text-text-muted" />
         <h2 className="min-w-0 truncate text-sm font-medium" title={ts.name}>{ts.name}</h2>

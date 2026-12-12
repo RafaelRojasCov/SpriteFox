@@ -288,4 +288,21 @@ test.describe("F66 Capas de tiles (interfaz)", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect((await layers(app)).every((l) => l.kind !== "tilemap")).toBe(true);
   });
+  test("F66-E2 en una ventana baja y con la vista previa anclada, los colores siguen a la vista", async ({ app, page }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await app.newSprite(32, 32, { bg: "Transparente" });
+    await page.evaluate(() => {
+      const s = (window as any).__spritefox.useApp;
+      s.setState({ preview: { ...s.getState().preview, open: true, docked: true } });
+    });
+    await newTileLayer(app, 16, 16);
+    const color = page.getByRole("complementary", { name: "Color" });
+    const c = (await color.boundingBox())!;
+    const t = (await panel(page).boundingBox())!;
+    // El selector de color tiene su sitio y el tileset empieza donde acaba, sin taparlo.
+    expect(c.height).toBeGreaterThanOrEqual(200);
+    expect(t.y).toBeGreaterThanOrEqual(c.y + c.height - 1);
+    await expect(page.getByRole("slider").first()).toBeInViewport();
+    await expect(tilesList(page)).toBeVisible();
+  });
 });
