@@ -217,6 +217,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::separator(app)?,
             &item(app, "file.export", "Exportar…", Some("CmdOrCtrl+Alt+Shift+S"))?,
             &item(app, "file.exportSheet", "Exportar sprite sheet…", Some("CmdOrCtrl+E"))?,
+            &item(app, "file.exportTileset", "Exportar tileset…", None)?,
         ],
     )?;
     let edit = Submenu::with_items(

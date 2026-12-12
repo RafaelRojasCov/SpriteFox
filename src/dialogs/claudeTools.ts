@@ -54,6 +54,7 @@ export const GROUPS: { title: string; tools: string[] }[] = [
   { title: "Mirar", tools: ["get_document", "read_pixels", "render_png"] },
   { title: "Dibujar", tools: ["set_pixels", "draw", "fill", "set_palette"] },
   { title: "Capas", tools: ["add_layer", "set_layer", "remove_layer", "merge_layers"] },
+  { title: "Tiles", tools: ["list_tilesets", "get_tile_grid", "set_tiles", "add_tilemap_layer"] },
   { title: "Animar", tools: ["add_frame", "remove_frame", "set_frame_duration"] },
   { title: "Archivos", tools: ["new_sprite", "open_file", "save_file", "export_png"] },
   { title: "Deshacer y elegir", tools: ["undo", "redo", "set_active"] },
@@ -162,6 +163,42 @@ export const TOOLS: Record<string, ToolText> = {
       layers: "Las capas que se juntan, por su nombre o su número.",
       mode: "Si no se dice qué capas: down junta una con la de abajo, y visible, todas las que se ven. Si falta, down.",
       layer: "Con down, qué capa se junta con la de abajo. Si falta, la activa; con archivos, la más alta en la que se pueda dibujar.",
+    },
+  },
+  list_tilesets: {
+    title: "Ver los tilesets",
+    text: "Los tilesets del sprite: cómo se llaman, cuánto miden sus tiles, cuántos tienen y qué capas de tiles los usan.",
+  },
+  get_tile_grid: {
+    title: "Leer los tiles de una capa",
+    text: "Qué tile hay en cada celda de una capa de tiles, con sus volteos. Como mucho, 128×128 celdas cada vez.",
+    params: {
+      x: "En qué columna de celdas empieza la zona. Si falta, en 0.",
+      y: "En qué fila de celdas empieza la zona. Si falta, en 0.",
+      width: "Cuántas columnas de celdas. Si falta, hasta el borde.",
+      height: "Cuántas filas de celdas. Si falta, hasta el borde.",
+    },
+  },
+  set_tiles: {
+    title: "Poner tiles en las celdas",
+    text: "Pone un tile, volteado o no, en cada celda que se diga de una capa de tiles. Los tiles tienen que existir ya: se crean dibujando en la capa. Se deshace de una vez.",
+    params: {
+      tiles: "Las celdas, una a una: su columna, su fila, el número del tile y si va volteado.",
+      rows: "Las celdas hechas con números: un texto por fila, con los números separados por espacios. Un punto no toca la celda y el 0 la vacía. Una h, una v o una d detrás del número lo voltean.",
+      x: "En qué columna empieza rows. Si falta, en 0.",
+      y: "En qué fila empieza rows. Si falta, en 0.",
+    },
+  },
+  add_tilemap_layer: {
+    title: "Añadir una capa de tiles",
+    text: "Crea una capa de tiles vacía, con un tileset que ya existe o con uno nuevo.",
+    params: {
+      name: "Cómo se llama la capa.",
+      above: "Encima de qué capa va. Si falta, de la activa; con archivos, arriba del todo.",
+      tileset: "Qué tileset usa, por su nombre o su número. Si falta, se crea uno nuevo.",
+      tile_width: "El ancho de los tiles del tileset nuevo, en píxeles. Si falta, 16.",
+      tile_height: "El alto de los tiles del tileset nuevo, en píxeles. Si falta, 16.",
+      tileset_name: "Cómo se llama el tileset nuevo.",
     },
   },
   add_frame: {

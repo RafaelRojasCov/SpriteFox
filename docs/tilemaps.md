@@ -153,10 +153,31 @@ coordenadas `x`, `y` son píxeles finos (sub-píxeles) del lienzo. En wasm
   con la de antes. Al abrir, las cachés se vuelven a pintar desde las
   cuadrículas. Ver `docs/project-format.schema.json`.
 - **`.ase`**: al abrir, las capas de tiles quedan como capas de tiles (ya no
-  se aplanan) y los tilesets se conservan. Al exportar, se escriben como capas
-  de tiles con sus tilesets.
-- **Exportar tileset**: PNG con los tiles en una fila o en rejilla, y para
-  Godot 4 un `TileSet` (`.tres`) con su PNG.
+  se aplanan), con sus tilesets (nombre, tamaño, número base y tiles), sus
+  cuadrículas y sus volteos. Los tilesets que viven en otro archivo siguen
+  anotándose como perdidos y su capa queda vacía.
+  - Si el mapa de un cel no empieza en (0, 0) o no cubre el lienzo, se adapta a
+    la regla de arriba: si el desplazamiento es múltiplo del tile, se mueve la
+    cuadrícula (lo que cae fuera del lienzo se pierde y lo que falta son celdas
+    vacías); si no, se pinta la imagen y el motor la vuelve a teselar en modo
+    automático.
+  - Si en el archivo el tile 0 no es el vacío, SpriteFox pone un vacío delante y
+    todos los números suben uno. El volteo por la diagonal en un tile que no es
+    cuadrado se pierde (y se dice). Un tile de más de 1024 píxeles deja la capa
+    como imagen.
+  - Al exportar, las capas de tiles se escriben como capas de tiles, con su
+    chunk de tileset (tiles incrustados, el 0 como vacío) y sus cels de
+    tilemap (32 bits por celda, con los mismos bits de volteo que `TileRef`).
+    Como con las imágenes, con «a píxel» los tiles bajan a píxeles. Una capa de
+    tiles recortada o de fondo se escribe como imagen.
+- **Exportar tileset** (`tileset_export.rs`): PNG con los tiles en una fila o
+  en una rejilla de N columnas, con o sin el tile 0, a escala de píxel o de
+  sub-píxel como las demás exportaciones; y para Godot 4 un `TileSet` (`.tres`)
+  con ese PNG. En el `.tres` cada tile (el 0 no) es una casilla del atlas.
+  Wasm: `export_tileset_png`, `export_tileset_godot` y `tileset_export_size`.
+- **MCP**: `list_tilesets`, `get_tile_grid`, `set_tiles` y `add_tilemap_layer`
+  (`mcp_tiles.rs`). Las celdas se cuentan en celdas y se escriben como el número
+  del tile con las letras `h`, `v` y `d` de sus volteos.
 
 ## Interfaz
 
