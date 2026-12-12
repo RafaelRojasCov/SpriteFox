@@ -55,5 +55,5 @@ export const tileCommands: Command[] = [
     const n = removeUnusedTiles();
     if (n !== undefined) say(n === 0 ? "Todos los tiles se usan en alguna celda" : n === 1 ? "Borrado 1 tile que no se usaba" : `Borrados ${n} tiles que no se usaban`);
   } },
-  { id: "tiles.properties", label: "Propiedades del tileset…", group: "Tiles", run: () => set({ dialog: { kind: "tileset" } }), enabled: tilemap, needs: ON_TILES },
+  { id: "tiles.properties", label: "Propiedades del tileset…", group: "Tiles", run: () => set({ dialog: { kind: "tilesetProps" } }), enabled: tilemap, needs: ON_TILES },
 ];

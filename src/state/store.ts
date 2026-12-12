@@ -75,7 +75,7 @@ export type DialogState =
   | { kind: "saveError"; docId: string; message: string }
   | { kind: "layer"; layerId: number }
   | { kind: "tilemap"; convert?: boolean }
-  | { kind: "tileset" }
+  | { kind: "tilesetProps" }
   | { kind: "frame" }
   | { kind: "cel" }
   | { kind: "tag"; index?: number }

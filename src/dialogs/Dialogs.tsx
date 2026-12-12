@@ -1374,7 +1374,7 @@ export function DialogHost() {
     case "saveError": return <SaveErrorDialog docId={dialog.docId} message={dialog.message} />;
     case "layer": return <LayerDialog key={dialog.layerId} doc={doc!} layerId={dialog.layerId} />;
     case "tilemap": return doc && (dialog.convert ? <ToTilemapDialog doc={doc} /> : <NewTilemapDialog doc={doc} />);
-    case "tileset": return doc && <TilesetDialog doc={doc} />;
+    case "tilesetProps": return doc && <TilesetDialog doc={doc} />;
     case "frame": return <FrameDialog doc={doc!} />;
     case "tag": return <TagDialog key={dialog.index ?? "new"} doc={doc!} index={dialog.index} />;
     case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;
