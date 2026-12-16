@@ -1,6 +1,6 @@
 use crate::document::{Background, BrushUnit, Document, FillOpts, StrokeSettings, Tool};
 use crate::model::*;
-use crate::tilemap::{TileMode, TilePixelMode, TilesetProps};
+use crate::tilemap::{PatternMirror, TileMode, TilePixelMode, TilesetProps};
 
 const RED: Rgba = [255, 0, 0, 255];
 const BLUE: Rgba = [0, 0, 255, 255];
@@ -789,4 +789,38 @@ fn cost_of_a_stroke() {
         }
         eprintln!("{mode:?}: {:.2} ms por trazo, {} tiles, pasos: {}", t.elapsed().as_secs_f64() * 1000.0 / 20.0, count(&d, ts), d.history.undo.len());
     }
+}
+
+#[test]
+fn pattern_layer_fills_the_canvas_with_mirrored_tile_one() {
+    let mut d = doc(8, 4, 1);
+    let l = d.layer_add_pattern(None, 0, 2, 2, PatternMirror::Xy).unwrap();
+    ok(&mut d);
+    let ts = d.sprite.layer(l).unwrap().tileset.unwrap();
+    assert_eq!(count(&d, ts), 2, "el vacío y el tile 1");
+    let (x, y) = (TILE_FLIP_X, TILE_FLIP_Y);
+    assert_eq!(grid(&d, l, 0), vec![1, 1 | x, 1, 1 | x, 1 | y, 1 | x | y, 1 | y, 1 | x | y]);
+    // Los tiles pintados en modo manual se repiten, espejados, por todas las celdas.
+    draw(&mut d, l, 0, &[(0, 0)], RED, TilePixelMode::Manual);
+    ok(&mut d);
+    let c = d.sprite.s.cels[&(l, 0)];
+    let img = &d.sprite.images[&c.image];
+    let red: Vec<(u32, u32)> = (0..4).flat_map(|y| (0..8).map(move |x| (x, y))).filter(|&(x, y)| img.get(x as i32, y as i32) == Some(RED)).collect();
+    assert_eq!(red, vec![(0, 0), (3, 0), (4, 0), (7, 0), (0, 3), (3, 3), (4, 3), (7, 3)]);
+}
+
+#[test]
+fn pattern_layer_is_one_undo_step() {
+    let mut d = doc(8, 8, 1);
+    let steps = d.history.undo.len();
+    let before = d.sprite.s.clone();
+    let l = d.layer_add_pattern(None, 0, 4, 4, PatternMirror::None).unwrap();
+    assert_eq!(d.history.undo.len(), steps + 1);
+    assert!(grid(&d, l, 0).iter().all(|&r| r == 1));
+    assert_eq!(d.undo().as_deref(), Some("nuevo patrón de tiles"));
+    assert_eq!(d.sprite.s, before);
+    d.redo();
+    d.sprite.validate().unwrap();
+    assert_eq!(grid(&d, l, 0).len(), 4);
+    assert!(d.layer_add_pattern(None, 5, 4, 4, PatternMirror::None).is_err());
 }

@@ -19,6 +19,16 @@ use crate::model::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+/// Espejado de una capa de patrón: qué columnas o filas impares se voltean.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PatternMirror {
+    #[default]
+    None,
+    X,
+    Y,
+    Xy,
+}
+
 /// Cómo trabajan las herramientas en una capa de tiles.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -764,6 +774,59 @@ impl Document {
     /// Usa el tileset `tileset` o, sin él, uno nuevo con tiles de
     /// `tile_w`×`tile_h` píxeles. Devuelve la capa.
     pub fn layer_add_tilemap(&mut self, above: Option<LayerId>, tileset: Option<TilesetId>, tile_w: u32, tile_h: u32) -> Result<LayerId, Error> {
+        self.add_tilemap_layer("nueva capa de tiles", above, tileset, tile_w, tile_h, |_, _, _| Vec::new())
+    }
+
+    /// Una capa de patrón: tileset nuevo de `tile_w`×`tile_h` píxeles con un
+    /// único tile (el 1, vacío) y, en `frame`, una cuadrícula que cubre el
+    /// lienzo con ese tile en todas las celdas. Con `mirror`, las columnas
+    /// impares se voltean en horizontal y las filas impares en vertical:
+    /// dibujar en el tile 1 repite el dibujo, espejado, por todo el lienzo.
+    /// Todo en un solo paso de deshacer. Devuelve la capa.
+    pub fn layer_add_pattern(&mut self, above: Option<LayerId>, frame: FrameIdx, tile_w: u32, tile_h: u32, mirror: PatternMirror) -> Result<LayerId, Error> {
+        if frame as usize >= self.sprite.s.frames.len() {
+            return Err(bad("Ese frame no existe."));
+        }
+        self.add_tilemap_layer("nuevo patrón de tiles", above, None, tile_w, tile_h, |d, layer, ts| {
+            let tile = d.ids.next_id();
+            let t = d.sprite.s.tilesets.iter_mut().find(|t| t.id == ts).unwrap();
+            t.tiles.push(tile);
+            let t = d.sprite.s.tilesets.iter().find(|t| t.id == ts).unwrap();
+            let (w, h) = tile_size(&d.sprite, t);
+            let (cols, rows) = grid_size(&d.sprite, t);
+            let mut ops = Vec::new();
+            d.sprite.images.insert(tile, Image::new(w, h));
+            ops.push(Op::AddImage { id: tile, image: d.sprite.images[&tile].clone() });
+            let (fx, fy) = (matches!(mirror, PatternMirror::X | PatternMirror::Xy), matches!(mirror, PatternMirror::Y | PatternMirror::Xy));
+            let cells = (0..rows * cols)
+                .map(|i| {
+                    let (c, r) = (i % cols, i / cols);
+                    1 | if fx && c % 2 == 1 { TILE_FLIP_X } else { 0 } | if fy && r % 2 == 1 { TILE_FLIP_Y } else { 0 }
+                })
+                .collect();
+            let grid = TileGrid { cols, rows, cells };
+            let img = paint(&d.sprite, t, &grid);
+            let image = d.ids.next_id();
+            d.sprite.images.insert(image, img.clone());
+            d.sprite.s.cels.insert((layer, frame), Cel { image, x: 0, y: 0, opacity: 255 });
+            d.sprite.s.grids.insert(image, grid);
+            ops.push(Op::AddImage { id: image, image: img });
+            ops
+        })
+    }
+
+    /// Lo común de las capas de tiles nuevas: valida, crea el tileset si hace
+    /// falta y la capa; `extra` añade lo suyo (devuelve las imágenes nuevas)
+    /// antes de guardar la estructura. Un solo paso de deshacer.
+    fn add_tilemap_layer(
+        &mut self,
+        label: &str,
+        above: Option<LayerId>,
+        tileset: Option<TilesetId>,
+        tile_w: u32,
+        tile_h: u32,
+        extra: impl FnOnce(&mut Document, LayerId, TilesetId) -> Vec<Op>,
+    ) -> Result<LayerId, Error> {
         self.idle()?;
         match tileset {
             Some(t) => {
@@ -788,8 +851,9 @@ impl Document {
         let l = self.sprite.s.layers.iter_mut().find(|l| l.id == id).unwrap();
         l.kind = LayerKind::Tilemap;
         l.tileset = Some(ts);
+        news.extend(extra(self, id, ts));
         news.push(Op::Structure { before: s_before, after: Box::new(self.sprite.s.clone()) });
-        self.history.push(Entry { label: "nueva capa de tiles".into(), ops: news });
+        self.history.push(Entry { label: label.into(), ops: news });
         self.changed();
         Ok(id)
     }

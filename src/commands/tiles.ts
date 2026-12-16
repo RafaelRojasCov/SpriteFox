@@ -39,7 +39,8 @@ export function toggleTileMode() {
 }
 
 export const tileCommands: Command[] = [
-  { id: "layer.newTilemap", label: "Nueva capa de tiles…", group: "Capa", run: () => set({ dialog: { kind: "tilemap" } }), enabled: hasDoc, native: true },
+  { id: "layer.newTilemap", label: "Crear tileset…", group: "Capa", run: () => set({ dialog: { kind: "tilemap" } }), enabled: hasDoc, native: true },
+  { id: "layer.newPattern", label: "Crear tileset automático…", group: "Capa", run: () => set({ dialog: { kind: "pattern" } }), enabled: hasDoc, native: true },
   { id: "layer.toTilemap", label: "Convertir en capa de tiles…", group: "Capa", run: () => set({ dialog: { kind: "tilemap", convert: true } }), enabled: imageLayer, needs: "elige una capa de imagen que no sea el fondo" },
   { id: "layer.toImage", label: "Convertir la capa de tiles en capa normal", group: "Capa", run: toImageLayer, enabled: tilemap, needs: ON_TILES },
   { id: "tiles.mode", label: "Cambiar entre píxeles y tiles", keys: "alt+t", group: "Tiles", run: toggleTileMode, enabled: tilemap, needs: ON_TILES },

@@ -4,7 +4,7 @@
 //! Las coordenadas van en píxeles finos, como las de los trazos.
 
 use crate::{js, opts, Engine, Thumbnail};
-use spritefox_core::tilemap::TilesetProps;
+use spritefox_core::tilemap::{PatternMirror, TilesetProps};
 use spritefox_core::tileset_export::{self, TilesetLayout};
 use wasm_bindgen::prelude::*;
 
@@ -30,6 +30,19 @@ impl Engine {
     /// si no, crea uno con tiles de `tile_w`×`tile_h` píxeles. Devuelve la capa.
     pub fn layer_add_tilemap(&mut self, above: Option<u32>, tileset: Option<u32>, tile_w: u32, tile_h: u32) -> Result<u32, JsError> {
         self.doc.layer_add_tilemap(above, tileset, tile_w, tile_h).map_err(js)
+    }
+
+    /// Capa de patrón en `frame`: tile 1 repetido por todo el lienzo; `mirror`
+    /// es "none", "x", "y" o "xy".
+    pub fn layer_add_pattern(&mut self, above: Option<u32>, frame: u32, tile_w: u32, tile_h: u32, mirror: &str) -> Result<u32, JsError> {
+        let mirror = match mirror {
+            "none" => PatternMirror::None,
+            "x" => PatternMirror::X,
+            "y" => PatternMirror::Y,
+            "xy" => PatternMirror::Xy,
+            _ => return Err(JsError::new("Espejado no válido: usa none, x, y o xy.")),
+        };
+        self.doc.layer_add_pattern(above, frame, tile_w, tile_h, mirror).map_err(js)
     }
 
     /// Convierte una capa de imagen en una de tiles con un tileset nuevo. Devuelve el tileset.
