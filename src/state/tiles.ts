@@ -41,6 +41,44 @@ export function addTilemapLayer(w: number, h: number, tileset?: number) {
   if (i) chooseTile(i);
 }
 
+export type PatternMirror = "none" | "x" | "y" | "xy";
+
+/**
+ * Cómo se puede partir un lienzo de w×h px en cols×rows celdas iguales
+ * (cols y rows entre 1, 2, 3, 4, 6 y 8; no 1×1; ninguna más del doble que
+ * la otra, para no ofrecer tiras). La recomendada, 2×2 si cabe, va primero;
+ * el resto, de menos a más partes, hasta 6 en total: lo demás, con «Otra».
+ */
+export function patternDivisions(w: number, h: number): { cols: number; rows: number }[] {
+  const steps = [1, 2, 3, 4, 6, 8];
+  const out: { cols: number; rows: number }[] = [];
+  for (const cols of steps) for (const rows of steps) {
+    const even = Math.max(cols, rows) <= 2 * Math.min(cols, rows);
+    if (cols * rows > 1 && even && w % cols === 0 && h % rows === 0) out.push({ cols, rows });
+  }
+  const rank = (d: { cols: number; rows: number }) => (d.cols === 2 && d.rows === 2 ? -1 : d.cols * d.rows);
+  return out.sort((a, b) => rank(a) - rank(b) || b.cols - a.cols).slice(0, 6);
+}
+
+/**
+ * Capa de tiles con un tileset nuevo de un solo tile vacío, repetido en
+ * cols×rows celdas (con espejos si se piden). El tile 1 queda elegido en modo
+ * píxeles manual: lo que se dibuje en una celda aparece en todas.
+ */
+export function addPatternLayer(cols: number, rows: number, mirror: PatternMirror) {
+  const d = activeDoc();
+  if (!d) return;
+  // Las medidas del motor van en sub-píxeles.
+  const [pw, ph] = [d.meta.width / d.meta.subdivision, d.meta.height / d.meta.subdivision];
+  const [tw, th] = [Math.max(1, Math.ceil(pw / cols)), Math.max(1, Math.ceil(ph / rows))];
+  const id = run((x) => x.engine.layer_add_pattern(x.layer, x.frame, tw, th, mirror));
+  if (id === undefined) return;
+  patchDoc(d.id, { layer: id });
+  chooseTile(1);
+  setTileMode("pixels");
+  setTilePixelMode("manual");
+}
+
 /** La capa activa pasa a ser de tiles de w×h píxeles. */
 export const toTilemap = (w: number, h: number) => run((d) => d.engine.layer_to_tilemap(d.layer, w, h));
 /** La capa activa (de tiles) pasa a ser de imagen. */

@@ -103,6 +103,7 @@ coordenadas `x`, `y` son píxeles finos (sub-píxeles) del lienzo. En wasm
 | `tileset_set(id, TilesetProps { name, base_index })` | `tileset_set(id, json)` | `setTileset(id, props)` |
 | `tileset_remove(id)`: error si alguna capa lo usa | igual | `removeTileset(id)` |
 | `layer_add_tilemap(above, tileset, tile_w, tile_h) -> LayerId`: con `tileset = None` crea uno de `tile_w×tile_h` en el mismo paso | igual | `addTilemapLayer(w, h, tileset?)` |
+| `layer_add_pattern(above, frame, tile_w, tile_h, mirror) -> LayerId`: capa con tileset nuevo y el tile 1 vacío repetido en todas las celdas del frame; `mirror` (`None`, `X`, `Y`, `Xy`; en wasm `"none"`, `"x"`, `"y"`, `"xy"`) voltea las columnas o filas impares; un solo paso | igual | `addPatternLayer(cols, rows, mirror)` |
 | `layer_to_tilemap(layer, tile_w, tile_h) -> TilesetId`: tileset nuevo con los tiles distintos de todos sus frames | igual | `toTilemap(w, h)` |
 | `layer_to_image(layer)`: se queda con la caché | igual | `toImageLayer()` |
 | `tile_add(ts, after) -> usize`: tile vacío detrás de `after` | igual | `addTile()` (tras el elegido) |

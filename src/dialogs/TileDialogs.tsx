@@ -2,12 +2,12 @@
  * Diálogos de las capas de tiles (ver docs/tilemaps.md): capa de tiles nueva,
  * convertir una capa de imagen y propiedades del tileset.
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../ui/button";
 import { NumberField, Segmented, Select, TextField } from "../ui/controls";
 import { Dialog, DialogClose } from "../ui/overlays";
 import { LinkSizeButton, useLinkedSize } from "./LinkedSize";
-import { activeTileset, addTilemapLayer, setTileset, toTilemap } from "../state/tiles";
+import { activeTileset, addPatternLayer, addTilemapLayer, patternDivisions, setTileset, toTilemap, type PatternMirror } from "../state/tiles";
 import { useApp, type Doc } from "../state/store";
 import type { TilesetMeta } from "../engine/engine";
 
@@ -137,6 +137,153 @@ export function TilesetDialog({ doc }: { doc: Doc }) {
           <NumberField label="Número del primer tile" value={base} min={-65536} max={65536} width="w-20" onChange={setBase} onValidityChange={setValid} />
           <p className="text-sm text-text-muted">Con qué número se enseña el primer tile después del vacío. Solo cambia cómo se ven los números.</p>
         </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Un grupo de opciones con una sola elegida, con radios nativos (teclado y lectores de pantalla sin más). */
+function Choices<T extends string>({ label, name, value, onChange, items }: {
+  label: string;
+  name: string;
+  value: T;
+  onChange: (v: T) => void;
+  items: { value: T; label: string; recommended?: boolean; extra?: ReactNode }[];
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="mb-1.5 text-base">{label}</legend>
+      {items.map((it) => (
+        <label key={it.value} className={`flex cursor-pointer items-start gap-2 rounded-sm border px-2.5 py-1.5 text-base ${value === it.value ? "border-border-input bg-surface-selected" : "border-border hover:bg-surface-hover"}`}>
+          <input type="radio" name={name} value={it.value} checked={value === it.value} onChange={() => onChange(it.value)} className="mt-1 accent-accent" />
+          <span className="flex flex-1 flex-col gap-1">
+            <span>{it.label}{it.recommended && <span className="ml-2 text-sm text-text-muted">Recomendado</span>}</span>
+            {it.extra}
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+const MIRRORS: Record<PatternMirror, string> = {
+  none: "Igual en todas",
+  x: "Espejado de izquierda a derecha",
+  y: "Espejado de arriba abajo",
+  xy: "Espejado en las cuatro direcciones",
+};
+
+/** Las celdas con una «F» volteada como quedaría en cada una; se enseñan hasta 8×8. */
+function MirrorPreview({ cols, rows, mirror, tw, th }: { cols: number; rows: number; mirror: PatternMirror; tw: number; th: number }) {
+  const [c, r] = [Math.min(cols, 8), Math.min(rows, 8)];
+  // Las celdas con la forma del tile: el lado largo, 1.75rem; el corto, al menos 1rem.
+  const side = (a: number, b: number) => `${Math.max(1, (1.75 * a) / Math.max(a, b))}rem`;
+  return (
+    <div aria-hidden className="grid w-fit gap-px rounded-sm bg-border p-px" style={{ gridTemplateColumns: `repeat(${c}, ${side(tw, th)})`, gridAutoRows: side(th, tw) }}>
+      {Array.from({ length: c * r }, (_, i) => {
+        const [x, y] = [i % c, Math.floor(i / c)];
+        const flip = `scale(${(mirror === "x" || mirror === "xy") && x % 2 ? -1 : 1}, ${(mirror === "y" || mirror === "xy") && y % 2 ? -1 : 1})`;
+        return (
+          <span key={i} className="flex items-center justify-center bg-surface text-sm font-semibold text-text">
+            <span style={{ transform: flip }}>F</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Tileset automático en tres pasos: en cuántas celdas se parte el lienzo, si
+ * se repiten iguales o espejadas, y a dibujar (lo de una celda sale en todas).
+ */
+export function AutoTilemapDialog({ doc }: { doc: Doc }) {
+  const [pw, ph] = [doc.meta.width / doc.meta.subdivision, doc.meta.height / doc.meta.subdivision];
+  const divisions = patternDivisions(pw, ph);
+  const key = (d: { cols: number; rows: number }) => `${d.cols}x${d.rows}`;
+  const [step, setStep] = useState(1);
+  const [split, setSplit] = useState(divisions[0] ? key(divisions[0]) : "other");
+  const [other, setOther] = useState([2, 2]);
+  const [otherOk, setOtherOk] = useState([true, true]);
+  const [mirrorChoice, setMirrorChoice] = useState<PatternMirror>("none");
+
+  const picked = divisions.find((d) => key(d) === split);
+  const [cols, rows] = picked ? [picked.cols, picked.rows] : other;
+  const [tw, th] = [Math.ceil(pw / cols), Math.ceil(ph / rows)];
+  const splitOk = !!picked || (otherOk[0] && otherOk[1]);
+  const mirrors: PatternMirror[] = ["none", ...(cols >= 2 ? ["x" as const] : []), ...(rows >= 2 ? ["y" as const] : []), ...(cols >= 2 && rows >= 2 ? ["xy" as const] : [])];
+  // Si al volver atrás la opción ya no existe, vale «igual en todas».
+  const mirror = mirrors.includes(mirrorChoice) ? mirrorChoice : "none";
+  const cells = cols * rows;
+
+  const next = () => {
+    if (step < 3) { setStep(step + 1); return; }
+    addPatternLayer(cols, rows, mirror);
+    close();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={onOpenChange}
+      title="Crear tileset automático"
+      description="Un solo dibujo que se repite por todo el lienzo."
+      size="sm"
+      onSubmit={() => { if (splitOk) next(); }}
+      actions={
+        <>
+          <span className="mr-auto self-center whitespace-nowrap text-sm text-text-muted">Paso {step} de 3</span>
+          <DialogClose asChild><Button>Cancelar</Button></DialogClose>
+          {step > 1 && <Button onClick={() => setStep(step - 1)}>Atrás</Button>}
+          {step < 3
+            ? <Button key="next" type="submit" variant="primary" disabled={!splitOk}>Siguiente</Button>
+            : <Button key="create" type="submit" variant="primary">Crear y dibujar</Button>}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {step === 1 && (
+          <>
+            <Choices
+              label="¿En cuántas partes divides el lienzo?"
+              name="pattern-split"
+              value={split}
+              onChange={setSplit}
+              items={[
+                ...divisions.map((d, i) => ({ value: key(d), label: `${d.cols * d.rows} partes · ${d.cols}×${d.rows} · tiles de ${pw / d.cols}×${ph / d.rows}`, recommended: i === 0 })),
+                { value: "other", label: "Otra", recommended: divisions.length === 0 },
+              ]}
+            />
+            {split === "other" && (
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-start gap-2">
+                  <NumberField label="Columnas" value={other[0]} min={1} max={64} onChange={(v) => setOther((o) => [v, o[1]])} onValidityChange={(v) => setOtherOk((o) => [v, o[1]])} />
+                  <NumberField label="Filas" value={other[1]} min={1} max={64} onChange={(v) => setOther((o) => [o[0], v])} onValidityChange={(v) => setOtherOk((o) => [o[0], v])} />
+                </div>
+                <p className="min-h-8 text-sm text-text-muted">{otherOk[0] && otherOk[1] && gridText(doc, tw, th)}</p>
+              </div>
+            )}
+          </>
+        )}
+        {step === 2 && (
+          <>
+            <Choices
+              label="¿Cómo se repite el dibujo?"
+              name="pattern-mirror"
+              value={mirror}
+              onChange={setMirrorChoice}
+              items={mirrors.map((m) => ({ value: m, label: MIRRORS[m], recommended: m === "none" }))}
+            />
+            <MirrorPreview cols={cols} rows={rows} mirror={mirror} tw={tw} th={th} />
+          </>
+        )}
+        {step === 3 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-base font-medium">Listo para dibujar</h3>
+            <p className="text-base">{cells} {cells === 1 ? "celda" : "celdas"} de {tw}×{th}. Lo que dibujes en una celda aparece en todas.</p>
+            {mirror !== "none" && <p className="text-sm text-text-muted">{MIRRORS[mirror]}: las celdas vecinas salen volteadas.</p>}
+            <p className="text-sm text-text-muted">Más adelante, cada celda se puede cambiar desde el panel del tileset, en modo Tiles.</p>
+          </div>
+        )}
       </div>
     </Dialog>
   );
