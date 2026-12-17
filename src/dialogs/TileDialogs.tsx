@@ -231,7 +231,6 @@ export function AutoTilemapDialog({ doc }: { doc: Doc }) {
       onSubmit={() => { if (splitOk) next(); }}
       actions={
         <>
-          <span className="mr-auto self-center whitespace-nowrap text-sm text-text-muted">Paso {step} de 3</span>
           <DialogClose asChild><Button>Cancelar</Button></DialogClose>
           {step > 1 && <Button onClick={() => setStep(step - 1)}>Atrás</Button>}
           {step < 3
@@ -241,6 +240,8 @@ export function AutoTilemapDialog({ doc }: { doc: Doc }) {
       }
     >
       <div className="flex flex-col gap-4">
+        {/* Arriba y no en el pie: con los tres botones del último paso no cabe. */}
+        <p className="-mb-2 text-sm text-text-muted">Paso {step} de 3</p>
         {step === 1 && (
           <>
             <Choices
