@@ -824,3 +824,26 @@ fn pattern_layer_is_one_undo_step() {
     assert_eq!(grid(&d, l, 0).len(), 4);
     assert!(d.layer_add_pattern(None, 5, 4, 4, PatternMirror::None).is_err());
 }
+
+#[test]
+fn manual_mode_repeats_the_stroke_live() {
+    let mut d = doc(8, 4, 1);
+    let l = d.layer_add_pattern(None, 0, 4, 4, PatternMirror::X).unwrap();
+    let at = |d: &Document, x: i32, y: i32| d.sprite.images[&d.sprite.s.cels[&(l, 0)].image].get(x, y);
+    // Mientras dura el trazo, lo pintado ya sale espejado en la otra celda.
+    let dirty = d.stroke_begin(l, 0, pen(RED, TilePixelMode::Manual), 0, 0).unwrap();
+    assert_eq!((at(&d, 0, 0), at(&d, 7, 0)), (Some(RED), Some(RED)));
+    assert!(dirty.contains(7, 0), "lo repetido también se redibuja");
+    d.stroke_move(&[(5, 1)]);
+    assert_eq!((at(&d, 5, 1), at(&d, 2, 1)), (Some(RED), Some(RED)), "pintar en la otra celda también se repite");
+    d.stroke_end();
+    ok(&mut d);
+    let ts = d.sprite.layer(l).unwrap().tileset.unwrap();
+    assert_eq!(count(&d, ts), 2, "sigue habiendo un solo tile");
+    assert_eq!(at(&d, 7, 0), Some(RED));
+    // Cancelar no deja nada, ni lo repetido.
+    d.stroke_begin(l, 0, pen(BLUE, TilePixelMode::Manual), 1, 3).unwrap();
+    assert_eq!(at(&d, 6, 3), Some(BLUE));
+    d.stroke_cancel();
+    assert_eq!((at(&d, 1, 3), at(&d, 6, 3)), (Some(NONE), Some(NONE)));
+}

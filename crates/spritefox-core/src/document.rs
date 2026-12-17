@@ -473,6 +473,8 @@ struct Stroke {
     moving: Option<(Vec<CelAt>, Box<Structure>)>,
     /// Presión de la tableta, si el trazo es de un lápiz.
     pen: Option<crate::pen::Live>,
+    /// Modo píxeles manual en una capa de tiles: lo pintado se repite en vivo.
+    echo: Option<crate::tilemap::Echo>,
 }
 
 /// Capas, el frame a la vista y el tramo de frames (ambos incluidos).
@@ -968,7 +970,9 @@ impl Document {
             crate::pen::Live::new(p, (self.sprite.width, self.sprite.height))
         });
         self.tiles.mode = settings.tile_pixel_mode;
+        let echo = (settings.tile_pixel_mode == crate::tilemap::TilePixelMode::Manual).then(|| crate::tilemap::Echo::new(&self.sprite, layer, image)).flatten();
         self.stroke = Some(Stroke {
+            echo,
             pen,
             settings,
             brush,
@@ -995,7 +999,19 @@ impl Document {
             moving: None,
         });
         // Un clic con el degradado no pinta nada: hace falta arrastrar.
-        Ok(if settings.tool == Tool::Gradient { Rect::default() } else { self.dab(u) })
+        if settings.tool == Tool::Gradient {
+            return Ok(Rect::default());
+        }
+        let dirty = self.dab(u);
+        Ok(self.echoed(dirty))
+    }
+
+    /// Repite en vivo lo pintado, si el trazo lo pide (ver `tilemap::Echo`).
+    fn echoed(&mut self, dirty: Rect) -> Rect {
+        let Some(st) = self.stroke.as_mut() else { return dirty };
+        let Some(echo) = st.echo.as_mut() else { return dirty };
+        let Some(img) = self.sprite.images.get_mut(&st.image) else { return dirty };
+        echo.apply(img, &st.before, dirty)
     }
 
     /// Mover los cels de `layers`: cambia su posición; los píxeles no se tocan
@@ -1026,6 +1042,7 @@ impl Document {
             hits: HashMap::new(),
             label: "mover cel",
             pen: None,
+            echo: None,
             moving: Some((from, Box::new(self.sprite.s.clone()))),
         });
         Ok(())
@@ -1035,6 +1052,11 @@ impl Document {
         if self.tiles_stroke_active() {
             return self.tiles_move(points);
         }
+        let dirty = self.stroke_move_inner(points);
+        self.echoed(dirty)
+    }
+
+    fn stroke_move_inner(&mut self, points: &[(i32, i32)]) -> Rect {
         let Some(st) = &self.stroke else { return Rect::default() };
         let n = self.unit_size(&st.settings);
         if st.settings.tool.is_shape() {
@@ -1093,7 +1115,7 @@ impl Document {
             }
             self.stroke.as_mut().unwrap().last = to;
         }
-        dirty
+        self.echoed(dirty)
     }
 
     /// Cambia dónde empieza la forma que se está dibujando (píxeles finos). Se
@@ -1108,7 +1130,8 @@ impl Document {
     pub fn stroke_path(&mut self, points: &[(i32, i32)]) -> Rect {
         let Some(n) = self.stroke.as_ref().map(|st| self.unit_size(&st.settings)) else { return Rect::default() };
         self.stroke.as_mut().unwrap().path = points.iter().map(|&(x, y)| (x.div_euclid(n), y.div_euclid(n))).collect();
-        self.draw_path()
+        let dirty = self.draw_path();
+        self.echoed(dirty)
     }
 
     /// Vuelve a la imagen de antes y pinta la forma que cierran los puntos, o la curva.
