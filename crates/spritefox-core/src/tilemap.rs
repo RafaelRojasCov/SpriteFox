@@ -109,6 +109,89 @@ struct TileStroke {
     label: &'static str,
 }
 
+/// El eco en vivo del modo píxeles manual: mientras dura el trazo, lo pintado
+/// en una celda se copia a las demás celdas de la misma imagen que enseñan el
+/// mismo tile (con sus volteos). Al acabar, el re-teselado lo pasa al tile y
+/// sale igual. Solo toca la imagen del trazo, que vuelve entera al deshacer.
+pub(crate) struct Echo {
+    w: i32,
+    h: i32,
+    cols: i32,
+    cells: Vec<TileRef>,
+    /// Para cada tile, las celdas que lo enseñan.
+    mates: HashMap<usize, Vec<usize>>,
+    /// Lo que escribió el eco la última vez, por píxel de la imagen.
+    wrote: HashMap<(i32, i32), Rgba>,
+    /// Hasta dónde ha pintado el trazo.
+    area: Rect,
+}
+
+impl Echo {
+    pub(crate) fn new(sp: &Sprite, layer: LayerId, image: ImageId) -> Option<Echo> {
+        let ts = layer_tileset(sp, layer)?;
+        let (cols, rows) = grid_size(sp, ts);
+        let grid = sp.s.grids.get(&image).filter(|g| (g.cols, g.rows) == (cols, rows) && g.cells.len() == (cols * rows) as usize)?;
+        let mut mates: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (j, &r) in grid.cells.iter().enumerate() {
+            if index(r) != 0 {
+                mates.entry(index(r)).or_default().push(j);
+            }
+        }
+        // Sin dos celdas con el mismo tile no hay nada que repetir.
+        if mates.values().all(|m| m.len() < 2) {
+            return None;
+        }
+        let (w, h) = tile_size(sp, ts);
+        Some(Echo { w: w as i32, h: h as i32, cols: cols as i32, cells: grid.cells.clone(), mates, wrote: HashMap::new(), area: Rect::default() })
+    }
+
+    /// Rehace el eco después de que el trazo pintara en `dirty`: quita el de
+    /// antes (donde el trazo no pintó encima) y copia todo lo que el trazo
+    /// lleva cambiado. Devuelve lo que cambió en la imagen.
+    pub(crate) fn apply(&mut self, img: &mut Image, before: &Image, dirty: Rect) -> Rect {
+        let px = |x: i32, y: i32| Rect { x, y, w: 1, h: 1 };
+        let mut out = dirty;
+        for ((x, y), c) in std::mem::take(&mut self.wrote) {
+            if img.get(x, y) == Some(c) {
+                img.set(x, y, before.get(x, y).unwrap_or(TRANSPARENT));
+                out = out.union(px(x, y));
+            }
+        }
+        self.area = self.area.union(dirty);
+        let a = self.area;
+        let (x0, y0) = (a.x.max(0), a.y.max(0));
+        let (x1, y1) = ((a.x + a.w).min(img.width as i32), (a.y + a.h).min(img.height as i32));
+        let mut drawn: HashMap<(i32, i32), Rgba> = HashMap::new();
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let c = img.get(x, y).unwrap();
+                if Some(c) != before.get(x, y) {
+                    drawn.insert((x, y), c);
+                }
+            }
+        }
+        let (w, h) = (self.w, self.h);
+        for (&(x, y), &c) in &drawn {
+            let own = ((y / h) * self.cols + x / w) as usize;
+            let Some(&r) = self.cells.get(own) else { continue };
+            let Some(mates) = self.mates.get(&index(r)) else { continue };
+            let (sx, sy) = source(r, x % w, y % h, w, h);
+            for &j in mates.iter().filter(|&&j| j != own) {
+                let (lx, ly) = shown_at(self.cells[j], sx, sy, w, h);
+                let at = ((j as i32 % self.cols) * w + lx, (j as i32 / self.cols) * h + ly);
+                // Lo que el trazo pintó en la otra celda manda sobre el eco.
+                if img.get(at.0, at.1).is_none() || drawn.contains_key(&at) {
+                    continue;
+                }
+                img.set(at.0, at.1, c);
+                self.wrote.insert(at, c);
+                out = out.union(px(at.0, at.1));
+            }
+        }
+        out
+    }
+}
+
 /* ───────────── Geometría ───────────── */
 
 pub(crate) fn index(r: TileRef) -> usize {
@@ -158,6 +241,21 @@ fn source(r: TileRef, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
     }
     if r & TILE_FLIP_D != 0 {
         std::mem::swap(&mut x, &mut y);
+    }
+    (x, y)
+}
+
+/// Al revés que `source`: en qué píxel de la celda se ve el (x, y) del tile.
+fn shown_at(r: TileRef, x: i32, y: i32, w: i32, h: i32) -> (i32, i32) {
+    let (mut x, mut y) = (x, y);
+    if r & TILE_FLIP_D != 0 {
+        std::mem::swap(&mut x, &mut y);
+    }
+    if r & TILE_FLIP_X != 0 {
+        x = w - 1 - x;
+    }
+    if r & TILE_FLIP_Y != 0 {
+        y = h - 1 - y;
     }
     (x, y)
 }

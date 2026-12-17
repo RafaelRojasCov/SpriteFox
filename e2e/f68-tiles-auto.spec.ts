@@ -47,6 +47,31 @@ test.describe("F68 Tileset automático", () => {
     expect(await app.pick(57, 5)).not.toBe(FG);
   });
 
+  test("F68-H3 lo dibujado se repite en vivo, sin soltar el lápiz", async ({ app, page }) => {
+    await app.newSprite(128, 128, { bg: "Transparente" });
+    await app.command("Crear tileset automático");
+    const dlg = page.getByRole("dialog", { name: "Crear tileset automático" });
+    // Lo recomendado: 2×2 e igual en todas.
+    await dlg.getByRole("button", { name: "Siguiente" }).click();
+    await dlg.getByRole("button", { name: "Siguiente" }).click();
+    await dlg.getByRole("button", { name: "Crear y dibujar" }).click();
+    await expect(dlg).toBeHidden();
+
+    const a = await app.screen(5, 5);
+    const b = await app.screen(12, 5);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    // Con el lápiz todavía apoyado, el trazo ya está en las otras tres celdas, y en pantalla.
+    for (const [x, y] of [[69, 5], [5, 69], [76, 69]]) expect(await app.pick(x, y)).toBe(FG);
+    // Lejos del cursor, que dibuja su contorno encima del último píxel.
+    const drawn = await app.screenPixel(8, 5);
+    expect(await app.screenPixel(72, 69)).toEqual(drawn);
+    expect(await app.screenPixel(30, 30)).not.toEqual(drawn);
+    await page.mouse.up();
+    expect(await app.pick(76, 5)).toBe(FG);
+  });
+
   test("F68-H2 cancelar no crea nada", async ({ app, page }) => {
     await app.newSprite(64, 64, { bg: "Transparente" });
     await app.command("Crear tileset automático");
