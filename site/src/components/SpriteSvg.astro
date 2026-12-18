@@ -1,0 +1,9 @@
+---
+import { pixels, POT_SHINE, SPROUT_SHINE } from "../data/sprite";
+const { class: cls = "" } = Astro.props;
+---
+<svg viewBox="0 0 16 16" class={cls} aria-hidden="true" shape-rendering="crispEdges">
+  {pixels(0).map(([x, y, c]) => <rect x={x} y={y} width="1" height="1" fill={c} />)}
+  {POT_SHINE.at.map(([x, y]) => <rect x={x} y={y} width="0.5" height="0.5" fill={POT_SHINE.color} />)}
+  <rect x={SPROUT_SHINE.at[0]} y={SPROUT_SHINE.at[1]} width="0.5" height="0.5" fill={SPROUT_SHINE.color} />
+</svg>

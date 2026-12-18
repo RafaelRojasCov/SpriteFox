@@ -1,0 +1,21 @@
+---
+import { bitmap } from "../data/masthead";
+
+const { cells, width, height } = bitmap("SPRITEFOX");
+// A few pixels split in 2×2 sub-pixels, the way SpriteFox draws fine detail.
+const sub = new Set(["1,0", "7,0", "13,0", "26,0", "37,0", "52,0"]);
+---
+<svg viewBox={`0 0 ${width} ${height}`} class="block h-auto w-full" aria-hidden="true" shape-rendering="crispEdges">
+  {cells.map(([x, y]) =>
+    sub.has(`${x},${y}`) ? (
+      <g>
+        <rect x={x} y={y} width="0.5" height="0.5" fill="#ffd400" />
+        <rect x={x + 0.5} y={y} width="0.5" height="0.5" fill="#d7261e" />
+        <rect x={x} y={y + 0.5} width="0.5" height="0.5" fill="#d7261e" />
+        <rect x={x + 0.5} y={y + 0.5} width="0.5" height="0.5" fill="#d7261e" />
+      </g>
+    ) : (
+      <rect x={x} y={y} width="1" height="1" fill="#d7261e" />
+    ),
+  )}
+</svg>

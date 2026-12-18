@@ -1,0 +1,17 @@
+---
+// A cover barcode built from the issue text: bars are decoration, the digits are real.
+const { text } = Astro.props as { text: string };
+const bars: [number, number][] = [];
+let x = 0;
+for (const ch of `*${text}*`) {
+  const code = ch.charCodeAt(0);
+  for (let i = 0; i < 3; i++) {
+    const w = ((code >> (i * 2)) & 3) % 3 + 1;
+    bars.push([x, w]);
+    x += w + (((code >> (i + 1)) & 1) + 1);
+  }
+}
+---
+<svg viewBox={`0 0 ${x} 24`} class="block h-12 w-auto" aria-hidden="true" shape-rendering="crispEdges">
+  {bars.map(([bx, w]) => <rect x={bx} y="0" width={w} height="24" fill="#111111" />)}
+</svg>
