@@ -3,6 +3,7 @@ import { ArrowUpRight, Download, Eraser, Heart, Play, RotateCcw } from "@lucide/
 import Base from "../layouts/Base.astro";
 import Masthead from "./Masthead.astro";
 import SpriteSvg from "./SpriteSvg.astro";
+import FoxSvg from "./FoxSvg.astro";
 import Barcode from "./Barcode.astro";
 import GitHubMark from "./GitHubMark.astro";
 import { t, type Lang } from "../data/i18n";
@@ -99,7 +100,7 @@ const marks = [
 
         <figure class="relative order-last md:order-none md:col-span-7 md:col-start-6 md:row-span-2 md:row-start-1 lg:col-span-8 lg:col-start-5">
           <div data-cover class="relative aspect-[4/3] max-h-[44svh] w-full md:aspect-auto md:h-full md:max-h-none md:min-h-[400px]">
-            <SpriteSvg class="pixelated absolute inset-[12%] m-auto size-[76%] [[data-webgl=on]_&]:hidden" />
+            <FoxSvg class="pixelated absolute inset-[12%] m-auto size-[76%] [[data-webgl=on]_&]:hidden" />
           </div>
           <figcaption class="sr-only">{s.coverStar}</figcaption>
           <div class="absolute bottom-0 left-0 hidden items-end gap-3 lg:flex" aria-hidden="true">
