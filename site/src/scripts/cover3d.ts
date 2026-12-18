@@ -1,11 +1,17 @@
 /**
- * Cover star: the app's sample pot as voxels, turning and swaying in steps at
- * 12 fps like a sprite animation. Without WebGL the static SVG stays in place.
+ * Cover star: the site's pixel-art fox as voxels, turning in steps at 12 fps
+ * like a sprite animation, wagging its tail and blinking now and then.
+ * Without WebGL the static SVG stays in place.
  */
 import * as THREE from "three";
-import { pixels, POT_SHINE, SPROUT_SHINE, SWAY, FRAME_MS, POT_TOP } from "../data/sprite";
+import { foxPixels, FOX_COLORS, FOX_GLINTS, GLINT, type Part } from "../data/fox";
 
 const STEP_MS = 1000 / 12;
+
+// Voxel depth per part: a chunky head and body, thinner ears and tail.
+const DEPTH: Record<Part, number> = { ears: 1, head: 3, body: 3, tail: 2, paws: 2 };
+// The tail swings around where it meets the body.
+const TAIL_PIVOT = new THREE.Vector3(11 - 7.5, 7.5 - 12, 0);
 
 export function mountCover(host: HTMLElement) {
   let renderer: THREE.WebGLRenderer;
@@ -29,20 +35,21 @@ export function mountCover(host: HTMLElement) {
   scene.add(sun);
 
   const box = new THREE.BoxGeometry(1, 1, 1);
-  const material = new THREE.MeshLambertMaterial();
   const sprite = new THREE.Group();
   scene.add(sprite);
 
-  // Pot: 3 voxels deep. Sprout: 1 voxel, so its flat leaves read as pixel art when it turns.
-  const cells = pixels(0);
-  const potCells = cells.filter(([, y]) => y >= POT_TOP);
-  const sproutCells = cells.filter(([, y]) => y < POT_TOP);
-  const voxels = (list: [number, number, string][], depth: number) => {
-    const mesh = new THREE.InstancedMesh(box, material, list.length * depth);
+  const cells = foxPixels();
+  const eyeColor = FOX_COLORS.K;
+  const isEye = (x: number, y: number) => FOX_GLINTS.some(([gx, gy]) => gx === x && gy === y);
+
+  const voxels = (list: typeof cells, material: THREE.Material) => {
+    const count = list.reduce((n, [, , , p]) => n + DEPTH[p], 0);
+    const mesh = new THREE.InstancedMesh(box, material, count);
     const m = new THREE.Matrix4();
     const c = new THREE.Color();
     let i = 0;
-    for (const [x, y, color] of list) {
+    for (const [x, y, color, p] of list) {
+      const depth = DEPTH[p];
       for (let z = 0; z < depth; z++) {
         m.makeTranslation(x - 7.5, 7.5 - y, z - (depth - 1) / 2);
         mesh.setMatrixAt(i, m);
@@ -51,22 +58,30 @@ export function mountCover(host: HTMLElement) {
     }
     return mesh;
   };
-  // Sub-pixel highlights: half-size voxels on the front face.
-  const shine = (at: [number, number][], color: string, front: number) => {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color });
-    for (const [x, y] of at) {
-      const v = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat);
-      v.position.set(x - 7.75, 7.75 - y, front);
-      g.add(v);
-    }
-    return g;
-  };
-  const pot = voxels(potCells, 3);
-  const sprout = new THREE.Group();
-  sprout.add(voxels(sproutCells, 1));
-  sprout.add(shine([SPROUT_SHINE.at], SPROUT_SHINE.color, 0.5));
-  sprite.add(pot, shine(POT_SHINE.at, POT_SHINE.color, 1.5), sprout);
+
+  const shared = new THREE.MeshLambertMaterial();
+  const eyeMaterial = new THREE.MeshLambertMaterial({ color: eyeColor });
+  const eyeCells = cells.filter(([x, y]) => isEye(x, y)).map(([x, y, , p]) => [x, y, "#ffffff", p] as (typeof cells)[number]);
+  const tailCells = cells.filter(([, , , p]) => p === "tail");
+  const restCells = cells.filter(([x, y, , p]) => p !== "tail" && !isEye(x, y));
+
+  // Eyes are their own mesh so a blink only recolours them; glints are half-size voxels on the face.
+  const eyes = new THREE.Group();
+  eyes.add(voxels(eyeCells, eyeMaterial));
+  const glintMaterial = new THREE.MeshLambertMaterial({ color: GLINT });
+  for (const [x, y] of FOX_GLINTS) {
+    const g = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), glintMaterial);
+    g.position.set(x - 7.75, 7.75 - y, 1.5);
+    eyes.add(g);
+  }
+
+  const tail = new THREE.Group();
+  tail.position.copy(TAIL_PIVOT);
+  const tailMesh = voxels(tailCells, shared);
+  tailMesh.position.copy(TAIL_PIVOT).negate();
+  tail.add(tailMesh);
+
+  sprite.add(voxels(restCells, shared), eyes, tail);
 
   const fit = () => {
     const { width, height } = host.getBoundingClientRect();
@@ -84,15 +99,18 @@ export function mountCover(host: HTMLElement) {
     draw();
   };
 
-  // Ping-pong over the tag's four frames, like the app's preview.
-  const order = [0, 1, 2, 3, 2, 1];
+  // Tail frames, played ping-pong like a tag in the app.
+  const WAG = [0, 0.12, 0.24, 0.12];
   let tick = 0;
   const draw = () => {
     const swing = reduce ? -0.45 : Math.sin((tick / 48) * Math.PI * 2) * 0.6;
     sprite.rotation.y = Math.round(swing * 24) / 24;
     sprite.rotation.x = 0.12;
-    const frame = reduce ? 0 : order[Math.floor((tick * STEP_MS) / FRAME_MS) % order.length];
-    sprout.position.x = SWAY[frame];
+    tail.rotation.z = reduce ? 0 : WAG[Math.floor(tick / 2) % WAG.length];
+    // Blink for two frames every three seconds.
+    const blink = !reduce && tick % 36 >= 34;
+    eyeMaterial.color.set(blink ? FOX_COLORS.o : eyeColor);
+    glintMaterial.visible = !blink;
     renderer.render(scene, camera);
   };
 

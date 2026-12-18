@@ -1,0 +1,8 @@
+---
+import { foxPixels, FOX_GLINTS, GLINT } from "../data/fox";
+const { class: cls = "" } = Astro.props;
+---
+<svg viewBox="0 0 16 16" class={cls} aria-hidden="true" shape-rendering="crispEdges">
+  {foxPixels().map(([x, y, c]) => <rect x={x} y={y} width="1" height="1" fill={c} />)}
+  {FOX_GLINTS.map(([x, y]) => <rect x={x} y={y} width="0.5" height="0.5" fill={GLINT} />)}
+</svg>
