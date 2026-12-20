@@ -127,12 +127,13 @@ fn looks_round(front: &View) -> bool {
     both as f64 / either as f64 >= ROUND_AT
 }
 
-/// Para cada (x, y): el grosor de lo automático, como una lista de intervalos z (inicio, fin) o un disco.
+/// El grosor automático: el tramo de profundidad permitido y, si es redondo, el disco de cada tramo de fila.
 struct Auto {
-    /// Por celda (x, y): cuántas celdas de fondo, y el centro del disco.
-    round: Vec<Option<(f64, f64)>>, // (semiancho a, centro cx) por celda, para mirar z
+    /// Por celda (x, y): semiancho del tramo de su fila y el centro x del tramo.
+    round: Vec<Option<(f64, f64)>>,
     z_lo: usize,
     z_hi: usize,
+    /// Por celda (x, y): semiprofundidad del disco.
     b: Vec<f64>,
 }
 

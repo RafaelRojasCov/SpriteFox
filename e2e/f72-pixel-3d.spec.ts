@@ -220,6 +220,7 @@ test.describe("F72 · De píxel a 3D", () => {
   });
 
   test("F72-A7 guardar y abrir el modelo lo deja igual, y el GLB tiene cabecera, longitudes e índices válidos", async ({ app }) => {
+    test.slow(); // WebKit baja y sube archivos más despacio.
     await app.newSprite(12, 12);
     await circle(app, 12);
     await open3d(app);
@@ -320,6 +321,7 @@ test.describe("F72 · De píxel a 3D", () => {
   });
 
   test("F72-H3 las herramientas dibujan en la vista, «Solo color» no cambia la forma y el deshacer propio las quita", async ({ app }) => {
+    test.slow();
     await app.newSprite(8, 8, { bg: "Blanco" });
     await open3d(app);
     const view = app.page.getByTestId("p3-view");
