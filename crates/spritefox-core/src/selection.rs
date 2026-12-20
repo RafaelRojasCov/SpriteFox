@@ -791,6 +791,18 @@ impl Document {
     /// rectángulo. Devuelve dónde estaba y sus píxeles.
     pub fn copy_selection(&mut self, layer: LayerId, frame: FrameIdx) -> (Rect, Image) {
         self.float_drop();
+        self.copy_cel(layer, frame)
+    }
+
+    /// Lo mismo del mapa de normales de `layer`, con el mismo rectángulo.
+    /// None si la capa no tiene mapa.
+    pub fn copy_selection_map(&mut self, layer: LayerId, frame: FrameIdx) -> Option<Image> {
+        self.float_drop();
+        let map = self.sprite.normals_of(layer)?;
+        Some(self.copy_cel(map, frame).1)
+    }
+
+    fn copy_cel(&self, layer: LayerId, frame: FrameIdx) -> (Rect, Image) {
         let m = self.sprite.selection.clone().unwrap_or_else(|| self.canvas_mask());
         let cel = self.sprite.s.cels.get(&(layer, frame)).and_then(|c| self.sprite.images.get(&c.image).map(|i| (i, *c)));
         let out = Image::from_fn_rgba(m.w, m.h, |lx, ly| {
@@ -842,25 +854,55 @@ impl Document {
     /// sprite con `src_sub` sub-píxeles por lado) en (x, y) como contenido
     /// flotante, listo para moverlo antes de soltarlo.
     pub fn paste(&mut self, parts: Vec<(LayerId, Image)>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<(), Error> {
+        self.paste_with_maps(parts, Vec::new(), frame, src_sub, x, y)
+    }
+
+    /// Como `paste`, y el trozo de mapa de cada capa (si lo trae) va al mapa
+    /// de esa capa, si lo tiene; si no, solo se pega el dibujo.
+    pub fn paste_with_maps(&mut self, mut parts: Vec<(LayerId, Image)>, maps: Vec<Option<Image>>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<(), Error> {
         self.float_drop();
         for (l, _) in &parts {
             self.drawable(*l)?;
         }
+        let extra: Vec<(LayerId, Image)> = parts
+            .iter()
+            .zip(maps)
+            .filter_map(|((l, _), m)| Some((self.sprite.normals_of(*l)?, m?)))
+            .filter(|(m, _)| self.drawable(*m).is_ok())
+            .collect();
+        parts.extend(extra);
         self.paste_floating(parts, None, frame, src_sub, x, y)
     }
 
     /// Como `paste`, pero cada imagen va a una capa nueva encima de `above`.
     /// Devuelve las capas nuevas, de abajo arriba.
     pub fn paste_as_layers(&mut self, above: LayerId, parts: Vec<(String, Image)>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<Vec<LayerId>, Error> {
+        self.paste_as_layers_with_maps(above, parts, Vec::new(), frame, src_sub, x, y)
+    }
+
+    /// Como `paste_as_layers`; la capa nueva que trae un trozo de mapa recibe
+    /// también su mapa de normales.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paste_as_layers_with_maps(&mut self, above: LayerId, parts: Vec<(String, Image)>, maps: Vec<Option<Image>>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<Vec<LayerId>, Error> {
         self.float_drop();
         let s_before = Box::new(self.sprite.s.clone());
         let mut top = above;
         let mut placed = Vec::new();
+        let mut extra = Vec::new();
+        let mut maps = maps.into_iter();
         for (name, img) in parts {
-            top = self.insert_layer(Some(top), false, name);
+            top = self.insert_layer(Some(top), false, name.clone());
             placed.push((top, img));
+            if let Some(map) = maps.next().flatten() {
+                let base = top;
+                let label: String = format!("Normales de {name}").chars().take(256).collect();
+                top = self.insert_layer(Some(base), false, label);
+                self.sprite.s.layers.iter_mut().find(|l| l.id == top).unwrap().normal_of = Some(base);
+                extra.push((top, map));
+            }
         }
-        let ids = placed.iter().map(|p| p.0).collect();
+        let ids: Vec<LayerId> = placed.iter().map(|p| p.0).collect();
+        placed.extend(extra);
         let hidden = placed.iter().find_map(|p| self.drawable(p.0).err());
         let r = match hidden {
             // Dentro de un grupo oculto no se vería lo pegado.

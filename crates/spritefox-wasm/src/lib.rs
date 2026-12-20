@@ -1018,7 +1018,7 @@ pub fn palette_file(colors: &str, format: &str, name: &str) -> Result<String, Js
 }
 
 /// Parte `data` en `n` imágenes de `w`×`h`.
-fn split_images(n: usize, w: u32, h: u32, data: &[u8]) -> Result<Vec<Image>, JsError> {
+pub(crate) fn split_images(n: usize, w: u32, h: u32, data: &[u8]) -> Result<Vec<Image>, JsError> {
     let size = (w as usize) * (h as usize) * 4;
     if n == 0 || size == 0 || data.len() != size * n {
         return Err(JsError::new("El portapapeles no tiene el tamaño esperado."));

@@ -13,8 +13,38 @@ fn params(json: &str) -> Result<Params, JsError> {
     serde_json::from_str(json).map_err(js)
 }
 
+/// Los trozos de mapa de `data` (uno por capa, seguidos): None donde no hay nada dibujado.
+fn map_parts(n: usize, w: u32, h: u32, data: &[u8]) -> Result<Vec<Option<spritefox_core::model::Image>>, JsError> {
+    if data.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(crate::split_images(n, w, h, data)?.into_iter().map(|i| i.data.chunks_exact(4).any(|p| p[3] > 0).then_some(i)).collect())
+}
+
 #[wasm_bindgen]
 impl Engine {
+    /// Lo seleccionado del mapa de normales de `layer`, con el rectángulo de `copy_selection`. Vacío si no tiene mapa.
+    pub fn copy_selection_map(&mut self, layer: u32, frame: u32) -> Vec<u8> {
+        self.doc.copy_selection_map(layer, frame).map(|i| i.data).unwrap_or_default()
+    }
+
+    /// Como `paste`, con los trozos de mapa de `maps` (uno por capa, seguidos; vacío si no hay).
+    #[allow(clippy::too_many_arguments)]
+    pub fn paste_with_maps(&mut self, layers: &[u32], frame: u32, w: u32, h: u32, data: &[u8], maps: &[u8], src_sub: u8, x: i32, y: i32) -> Result<(), JsError> {
+        let imgs = crate::split_images(layers.len(), w, h, data)?;
+        let maps = map_parts(layers.len(), w, h, maps)?;
+        self.doc.paste_with_maps(layers.iter().copied().zip(imgs).collect(), maps, frame, src_sub, x, y).map_err(js)
+    }
+
+    /// Como `paste_as_layers`, con los trozos de mapa de `maps`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paste_as_layers_with_maps(&mut self, above: u32, names: &str, frame: u32, w: u32, h: u32, data: &[u8], maps: &[u8], src_sub: u8, x: i32, y: i32) -> Result<Vec<u32>, JsError> {
+        let names: Vec<String> = serde_json::from_str(names).map_err(js)?;
+        let imgs = crate::split_images(names.len(), w, h, data)?;
+        let maps = map_parts(names.len(), w, h, maps)?;
+        self.doc.paste_as_layers_with_maps(above, names.into_iter().zip(imgs).collect(), maps, frame, src_sub, x, y).map_err(js)
+    }
+
     /// Los ajustes preparados: [{ id, name, params }].
     pub fn normals_presets() -> String {
         let list: Vec<_> = Preset::ALL
