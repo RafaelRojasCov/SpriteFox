@@ -455,4 +455,21 @@ mod tests {
         d.undo();
         assert_eq!((d.sprite.width, d.sprite.s.frames.len()), (16, 1));
     }
+
+    #[test]
+    fn the_free_transform_accepts_the_new_methods_and_keeps_the_colors() {
+        for m in [Method::Shear, Method::Dominant] {
+            let (mut d, l) = picture();
+            let input = colors(&d, l, 0);
+            d.select_rect(4, 6, 16, 12, SelectMode::Replace);
+            d.float_begin(&[l], 0, false).unwrap();
+            let t = d.floating().unwrap();
+            d.float_set(crate::Transform { angle: 33.0, hq: Some(m), ..t }).unwrap();
+            let out = colors(&d, l, 0);
+            assert!(!out.is_empty() && out.is_subset(&input), "{m:?}");
+            let steps = d.history.undo.len();
+            d.float_drop();
+            assert_eq!(d.history.undo.len(), steps + 1);
+        }
+    }
 }

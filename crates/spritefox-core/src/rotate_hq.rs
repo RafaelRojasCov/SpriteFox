@@ -399,8 +399,8 @@ mod tests {
         // Líneas de 1 px a 45° y a ~26°, giradas unos grados: el vecino más
         // cercano las corta en trozos.
         let lines = [
-            Image::from_fn_rgba(48, 48, |x, y| if x == y && x >= 4 && x < 44 { RED } else { [0; 4] }),
-            Image::from_fn_rgba(48, 48, |x, y| if y == (x - 4) / 2 + 4 && x >= 4 && x < 44 { RED } else { [0; 4] }),
+            Image::from_fn_rgba(48, 48, |x, y| if x == y && (4..44).contains(&x) { RED } else { [0; 4] }),
+            Image::from_fn_rgba(48, 48, |x, y| if y == (x - 4) / 2 + 4 && (4..44).contains(&x) { RED } else { [0; 4] }),
         ];
         let (mut nearest_t, mut rotsprite_t, mut dominant_t) = (0, 0, 0);
         for line in &lines {

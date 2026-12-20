@@ -9,6 +9,7 @@ use spritefox_core::model::Image;
 use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
+mod rotate;
 mod tiles;
 
 fn js<E: std::fmt::Display>(e: E) -> JsError {

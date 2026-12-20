@@ -36,7 +36,7 @@ pub mod render;
 pub mod silhouette;
 mod rotsprite;
 pub mod rotate_hq;
-mod rotate_apply;
+pub mod rotate_apply;
 pub mod sample;
 pub mod selection;
 mod shade;
