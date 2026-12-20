@@ -10,6 +10,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 
+mod ai;
 mod clipboard;
 mod folders;
 pub mod mcp;
@@ -235,6 +236,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "edit.clear", "Borrar", None)?,
             &item(app, "edit.transform", "Transformar", Some("CmdOrCtrl+T"))?,
             &item(app, "edit.invertColors", "Invertir los colores", Some("CmdOrCtrl+I"))?,
+            &item(app, "tool.light", "Luz sobre el lienzo", None)?,
+            &item(app, "light.apply", "Aplicar la luz", None)?,
             &item(app, "brush.fromSelection", "Pincel con lo seleccionado", None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, "cel.flipH", "Voltear en horizontal", None)?,
@@ -265,12 +268,15 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "sprite.rotateCW", "Girar 90° a la derecha", None)?,
             &item(app, "sprite.rotateCCW", "Girar 90° a la izquierda", None)?,
             &item(app, "sprite.rotate180", "Girar 180°", None)?,
+            &item(app, "sprite.rotateHq", "Girar sin perder calidad…", None)?,
             &item(app, "sprite.flipH", "Voltear en horizontal", None)?,
             &item(app, "sprite.flipV", "Voltear en vertical", None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, "sprite.resolution", "Resolución…", None)?,
             &item(app, "sprite.colorMode", "Modo de color…", None)?,
             &item(app, "sprite.properties", "Propiedades…", None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "sprite.to3d", "De píxel a 3D…", None)?,
         ],
     )?;
     let layer = Submenu::with_items(
@@ -292,6 +298,12 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "layer.merge", "Combinar capas", Some("Shift+CmdOrCtrl+E"))?,
             &item(app, "layer.mergeVisible", "Combinar las visibles", Some("Alt+Shift+CmdOrCtrl+E"))?,
             &item(app, "layer.clip", "Recortar a la capa de abajo", Some("Alt+CmdOrCtrl+G"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "layer.normalsCreate", "Crear mapa de normales…", None)?,
+            &item(app, "layer.normalsImport", "Importar mapa de normales…", None)?,
+            &item(app, "view.normals", "Ver normales", None)?,
+            &item(app, "layer.normalsInvertY", "Invertir Y del mapa de normales", None)?,
+            &item(app, "layer.normalsClear", "Borrar mapa de normales", None)?,
         ],
     )?;
     let frame = Submenu::with_items(
@@ -307,6 +319,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::separator(app)?,
             &item(app, "tag.loop", "Sección de loop", None)?,
             &item(app, "tag.new", "Nueva etiqueta…", None)?,
+            &item(app, "motion.open", "Movimiento…", None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, "frame.play", "Reproducir", None)?,
         ],
@@ -332,6 +345,17 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::fullscreen(app, Some("Pantalla completa"))?,
         ],
     )?;
+    let ai = Submenu::with_items(
+        app,
+        "IA",
+        true,
+        &[
+            &item(app, "ai.generate", "Generar con IA…", None)?,
+            &item(app, "ai.chat", "Asistente de dibujo…", None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "ai.settings", "Proveedores de IA…", None)?,
+        ],
+    )?;
     let window = Submenu::with_items(app, "Ventana", true, &[&PredefinedMenuItem::minimize(app, Some("Minimizar"))?, &PredefinedMenuItem::maximize(app, Some("Zoom"))?])?;
     let help = Submenu::with_items(app, "Ayuda", true, &[
             &item(app, "view.palette", "Buscar un comando…", None)?,
@@ -339,7 +363,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "help.claude", "Usar SpriteFox con Claude (MCP)", None)?,
             &item(app, "help.shortcuts", "Atajos de teclado", Some("CmdOrCtrl+Alt+Shift+K"))?,
         ])?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &window, &help])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &ai, &window, &help])
 }
 
 /// Lo que macOS ha pedido abrir (doble clic en el Finder, «Abrir con»…) y el
@@ -400,7 +424,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, opened_take, file_sequence, file_write_atomic, folders::folder_places, folders::folder_list, folders::folder_create, folders::folder_check, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
+        .invoke_handler(tauri::generate_handler![ai::ai_status, ai::ai_key_set, ai::ai_key_delete, ai::ai_consent_set, ai::ai_models, ai::ai_chat, ai::ai_image, ai::ai_cancel, clipboard::clipboard_image, clipboard::clipboard_copied, file_read, opened_take, file_sequence, file_write_atomic, folders::folder_places, folders::folder_list, folders::folder_create, folders::folder_check, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
         .build(tauri::generate_context!())
         .expect("no se pudo arrancar SpriteFox")
         .run(|app, e| match e {

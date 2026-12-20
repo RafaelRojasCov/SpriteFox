@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Trash2 } from "lucide-react";
 import { claudeCommands, claudeSetup } from "../state/claude";
+import { openAiSettings } from "../ai";
 import { ClaudeHelpDialog } from "./ClaudeHelp";
 import { CopyBlock } from "./CopyBlock";
 import { ReferenceFields } from "./ReferenceFields";
@@ -27,6 +28,10 @@ import { SkipEmptyField, useEmptyFrames } from "./SkipEmpty";
 import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpriteProperties";
 import { ExportProgress, ResolutionField, useExport } from "./exporting";
 import { TilesetExportDialog } from "./TilesetExport";
+import { NormalsDialog } from "./NormalsDialog";
+import { MotionPanel } from "../motion/MotionPanel";
+import { hasMaps } from "../state/normals";
+import { RotateHqDialog } from "./RotateHq";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -329,6 +334,7 @@ function ExportDialog({ doc }: { doc: Doc }) {
   const base = stripExt(doc.name);
   const px = res === "pixel";
   const [skip, setSkip] = useState(false);
+  const [withN, setWithN] = useState(hasMaps(doc));
   const animated = format === "gif" || format === "sequence";
   const span = framesOf(doc, format === "png" ? "current" : range);
   const empty = useEmptyFrames(skip && animated, doc.engine, doc.meta.revision, span, px, format === "gif");
@@ -341,8 +347,9 @@ function ExportDialog({ doc }: { doc: Doc }) {
       const t = await platform.pickSave(`${base}.png`, "png");
       if (!t) return;
       await platform.write(t, doc.engine.export_png(doc.frame, scale, px, ratio));
+      if (withN && hasMaps(doc)) await platform.write(platform.sibling(t, Engine.normal_name(t.name)), doc.engine.export_png_normals(doc.frame, scale, px, ratio));
       close();
-      await finish("PNG exportado", t.path);
+      await finish(withN && hasMaps(doc) ? "PNG y mapa de normales exportados" : "PNG exportado", t.path);
     } else if (format === "gif") {
       const t = await platform.pickSave(`${base}.gif`, "gif");
       if (!t) return;
@@ -396,6 +403,7 @@ function ExportDialog({ doc }: { doc: Doc }) {
             { value: "png", label: "PNG (un frame)" }, { value: "gif", label: "GIF animado" }, { value: "sequence", label: "Secuencia PNG" }, { value: "ase", label: ".ase" },
           ]} />
         </div>
+        {format === "png" && hasMaps(doc) && <Checkbox label="Guardar también el mapa de normales (nombre_n.png)" checked={withN} onChange={setWithN} />}
         {animated && <RangeField doc={doc} value={range} onChange={setRange} />}
         {animated && <SkipEmptyField checked={skip} onChange={setSkip} skipped={empty.length} of={span.length} />}
         {format !== "ase" && <div className="flex items-end gap-4">
@@ -430,6 +438,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
   const [scale, setScale] = useState(1);
   const [res, setRes] = useState<"pixel" | "subpixel">("subpixel");
   const [ratio, setRatio] = useState(true);
+  const [withN, setWithN] = useState(hasMaps(doc));
   const [rx, ry] = exportRatio(doc, ratio);
   const { busy, at, start, onOpenChange } = useExport(close);
   const sub = doc.meta.subdivision;
@@ -461,6 +470,19 @@ function SheetDialog({ doc }: { doc: Doc }) {
       const png = out.finish(doc.engine, t.name);
       await check();
       await platform.write(t, png);
+      if (withN && hasMaps(doc)) {
+        // Las normales, con la misma disposición y el mismo orden de frames.
+        const nName = Engine.normal_name(t.name);
+        const nOut = doc.engine.start_sheet_normals(n, layout, padding, pow2, scale, res === "pixel", ratio);
+        try {
+          nOut.skip(new Uint32Array(empty));
+          await each(frames, (f) => nOut.add(doc.engine, f));
+          await platform.write(platform.sibling(t, nName), nOut.finish(doc.engine, nName));
+        } finally {
+          nOut.free();
+        }
+        if (godot) await platform.write(platform.sibling(t, `${stripExt(t.name)}_canvas.tres`), new TextEncoder().encode(Engine.canvas_texture(t.name, nName)));
+      }
       if (resource !== null) await platform.write(tres, new TextEncoder().encode(resource));
       await platform.write(platform.sibling(t, `${stripExt(t.name)}.json`), new TextEncoder().encode(out.json()));
     } finally {
@@ -492,6 +514,7 @@ function SheetDialog({ doc }: { doc: Doc }) {
         </div>
         <Checkbox label="Tamaño en potencia de dos (64, 128, 256…)" checked={pow2} onChange={(v) => setPow2(v === true)} />
         <Checkbox label="Añadir el recurso para Godot (.tres)" checked={godot} onChange={setGodot} />
+        {hasMaps(doc) && <Checkbox label={godot ? "Guardar también el mapa de normales (nombre_n.png) y su CanvasTexture" : "Guardar también el mapa de normales (nombre_n.png)"} checked={withN} onChange={setWithN} />}
         <ResolutionField doc={doc} value={res} onChange={setRes} />
         <RatioField doc={doc} value={ratio} onChange={setRatio} />
         {/* Alto fijo: si el texto crece al salir de un campo, el botón se mueve y el clic se pierde. */}
@@ -1304,9 +1327,24 @@ function PrefsDialog() {
         <div className="h-px bg-border" />
         <ClaudeSettings />
         <div className="h-px bg-border" />
+        <AiSettingsEntry />
+        <div className="h-px bg-border" />
         <p className="text-sm text-text-muted">SpriteFox {Engine.version()} · motor en Rust (wasm) · código abierto bajo AGPL-3.0 o posterior · código fuente en <span className="select-text">github.com/RafaelRojasCov/SpriteFox</span></p>
       </div>
     </Dialog>
+  );
+}
+
+/** Ajustes › IA: la entrada a la ventana de proveedores. */
+function AiSettingsEntry() {
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <p className="text-base">Proveedores de IA</p>
+        <p className="text-sm text-text-muted">Opcional: generar sprites y un asistente de dibujo con tu propia cuenta. La clave se guarda en el Llavero de macOS.</p>
+      </div>
+      <Button size="sm" className="self-start" onClick={() => { useApp.setState({ dialog: null }); openAiSettings(); }}>Proveedores de IA…</Button>
+    </div>
   );
 }
 
@@ -1358,7 +1396,7 @@ export function DialogHost() {
   const dialog = useApp((s) => s.dialog);
   const doc = useApp((s) => s.docs.find((d) => d.id === s.activeId) ?? null);
   if (!dialog) return null;
-  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "layer", "frame", "tag", "spriteInfo", "palette"];
+  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "motion", "layer", "frame", "tag", "spriteInfo", "palette", "normals"];
   if (needsDoc.includes(dialog.kind) && !doc) return null;
   switch (dialog.kind) {
     case "new": return <NewSpriteDialog />;
@@ -1368,6 +1406,7 @@ export function DialogHost() {
     case "export": return <ExportDialog doc={doc!} />;
     case "sheet": return <SheetDialog doc={doc!} />;
     case "tileset": return <TilesetExportDialog doc={doc!} />;
+    case "normals": return <NormalsDialog doc={doc!} />;
     case "sequence": return <SequenceDialog {...dialog} />;
     case "importSheet": return <ImportSheetDialog name={dialog.name} sheet={dialog.sheet} />;
     case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} discard={dialog.discard} />;
@@ -1376,11 +1415,13 @@ export function DialogHost() {
     case "tilemap": return doc && (dialog.convert ? <ToTilemapDialog doc={doc} /> : <NewTilemapDialog doc={doc} />);
     case "pattern": return doc && <AutoTilemapDialog doc={doc} />;
     case "tilesetProps": return doc && <TilesetDialog doc={doc} />;
+    case "motion": return <MotionPanel doc={doc!} />;
     case "frame": return <FrameDialog doc={doc!} />;
     case "tag": return <TagDialog key={dialog.index ?? "new"} doc={doc!} index={dialog.index} />;
     case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;
     case "palette": return <PaletteDialog doc={doc!} />;
     case "colorMode": return <ColorModeDialog doc={doc!} />;
+    case "rotateHq": return doc && <RotateHqDialog doc={doc} />;
     case "recovery": return <RecoveryDialog />;
     case "history": return <HistoryDialog doc={doc!} />;
     case "prefs": return <PrefsDialog />;

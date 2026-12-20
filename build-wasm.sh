@@ -3,4 +3,4 @@
 set -e
 cd "$(dirname "$0")"
 cargo build -p spritefox-wasm --target wasm32-unknown-unknown --release
-wasm-bindgen target/wasm32-unknown-unknown/release/spritefox_wasm.wasm --out-dir src/engine/pkg --target web --typescript
+wasm-bindgen "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/spritefox_wasm.wasm" --out-dir src/engine/pkg --target web --typescript

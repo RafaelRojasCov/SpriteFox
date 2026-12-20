@@ -131,6 +131,11 @@ export class App {
 
   /** Punto de pantalla del centro del píxel (x, y) del sprite, en píxeles (no sub-píxeles). */
   async screen(x: number, y: number) {
+    // El lienzo se coloca al pintar su primer frame: en una máquina lenta tarda más que la pausa de `newSprite`.
+    await this.page.waitForFunction(() => {
+      const w = (window as any).__spritefox;
+      return w.pans.get(w.useApp.getState().activeId);
+    });
     const box = (await this.page.getByRole("img", { name: /lienzo/i }).boundingBox())!;
     const { pan, zoom } = await this.page.evaluate(() => {
       const w = window as any;

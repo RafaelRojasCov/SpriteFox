@@ -15,18 +15,24 @@ import { ContextBar } from "../panels/ContextBar";
 import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
 import { SilhouetteBar } from "../panels/Silhouette";
+import { NormalsBar, NormalsPanel } from "../panels/NormalsPanel";
+import { mapActive } from "../state/normals";
 import { ColorBar } from "../panels/ColorBar";
 import { Playback } from "../panels/Playback";
 import { SidePanel } from "../panels/SidePanel";
+import { LightPanel } from "../panels/LightPanel";
 import { TilesetPanel } from "../panels/TilesetPanel";
 import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
 import { Home } from "../screens/Home";
 import { DialogHost } from "../dialogs/Dialogs";
+import { AiHost } from "../ai/AiHost";
+import { devHook as aiDevHook } from "../ai/dev";
 import { OpenDialog } from "../dialogs/OpenDialog";
 import { SaveDialog } from "../dialogs/SaveDialog";
 import { CommandPalette } from "./CommandPalette";
 import { Guide } from "./Guide";
+import { Workspace as Pixel3D } from "../pixel3d/Workspace";
 import { Engine } from "../engine/engine";
 import { claudeCall, installClaudeBridge } from "../state/claude";
 import { backupDocs, installRecovery, recoveryIdle } from "../state/recovery";
@@ -84,13 +90,15 @@ function Editor({ doc }: { doc: Doc }) {
           <div className="relative flex min-h-0 flex-1 flex-col">
             <CanvasView doc={doc} />
             <SilhouetteBar />
+            <NormalsBar doc={doc} />
             {preview === "floating" && <Preview doc={doc} />}
           </div>
           <Playback doc={doc} />
         </div>
         <SidePanel>
-          <ColorBar doc={doc} />
+          {mapActive(doc) ? <NormalsPanel doc={doc} /> : <ColorBar doc={doc} />}
           <TilesetPanel doc={doc} />
+          <LightPanel doc={doc} />
           {preview === "docked" && <Preview doc={doc} />}
         </SidePanel>
       </div>
@@ -108,7 +116,7 @@ function AppToast() {
 }
 
 /* En desarrollo, el estado queda a mano para depurar y para los tests de flujo. */
-if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, penSample, backup: () => { backupDocs(true); return recoveryIdle(); } } });
+if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, penSample, backup: () => { backupDocs(true); return recoveryIdle(); }, ai: aiDevHook } });
 
 export function App() {
   const doc = useDoc();
@@ -142,7 +150,9 @@ export function App() {
           <TitleBar />
           {doc ? <Editor key={doc.id} doc={doc} /> : <Home />}
         </div>
+        <Pixel3D />
         <DialogHost />
+        <AiHost />
         <SaveDialog />
         <OpenDialog />
         <CommandPalette />

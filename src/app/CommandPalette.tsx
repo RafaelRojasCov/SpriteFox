@@ -1,5 +1,6 @@
 /** Paleta de comandos (S32): busca cualquier cosa, la hace y dice dónde está. */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AiBadge } from "../ui/aiBadge";
 import { Dialog } from "../ui/overlays";
 import { commands, execute, shortcut, type Command } from "../commands/registry";
 import { search, whereIs } from "../commands/search";
@@ -73,6 +74,7 @@ function Palette() {
               <span className={`block truncate text-base ${missing(c) ? "text-text-muted" : ""}`}>{c.label}</span>
               <span className="block truncate text-xs text-text-muted">{missing(c) ?? whereIs(c, platform.native)}</span>
             </span>
+            {c.ai && <AiBadge className="ml-auto" />}
             {shortcut(c.id) && <kbd className="shrink-0 font-sans text-sm text-text-muted">{shortcut(c.id)}</kbd>}
           </li>
         ))}

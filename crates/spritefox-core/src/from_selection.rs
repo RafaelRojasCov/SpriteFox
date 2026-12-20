@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 fn seen(sp: &Sprite) -> HashSet<LayerId> {
     // La base de las recortadas que vengan encima, por grupo: ¿se ve?
     let mut base: HashMap<Option<LayerId>, bool> = HashMap::new();
-    let images = sp.s.layers.iter().filter(|l| l.kind.has_pixels());
+    let images = sp.s.layers.iter().filter(|l| l.kind.has_pixels() && l.normal_of.is_none());
     images
         .filter(|l| {
             let visible = sp.effectively_visible(l.id);
@@ -41,7 +41,9 @@ impl Document {
         let Some(m) = sp.selection.as_ref().and_then(|m| m.normalized(sp.width, sp.height)) else {
             return Err(Error::Invalid("No hay nada seleccionado.".into()));
         };
-        let images = seen(sp);
+        let mut images = seen(sp);
+        let maps: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.normal_of.is_some_and(|b| images.contains(&b))).map(|l| l.id).collect();
+        images.extend(maps);
         if images.is_empty() {
             return Err(Error::Invalid("No hay ninguna capa visible.".into()));
         }

@@ -19,6 +19,7 @@ const titles: Record<OpenKind, [one: string, several: string]> = {
   sprite: ["Elegir un sprite", "Abrir"],
   image: ["Elegir una imagen", "Elegir imágenes"],
   palette: ["Elegir una paleta", "Elegir paletas"],
+  model3d: ["Elegir un modelo 3D", "Elegir modelos 3D"],
 };
 
 const fits = (kind: OpenKind, name: string) =>

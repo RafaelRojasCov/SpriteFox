@@ -2,6 +2,7 @@
  * Selección y portapapeles desde la interfaz: lo usan los comandos, el menú
  * nativo, los eventos de copiar y pegar del sistema y el lienzo.
  */
+import { floatTurn } from "./floatTurn";
 import { copyFrames, cutFrames, pasteTimeline, tellSystem } from "./clip";
 import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type SelectMode, type ToolId } from "./store";
 import { activeReference, nudgeReference, placeReference } from "./reference";
@@ -33,7 +34,7 @@ export function cancelFloating() {
 
 export function setFloating(d: Doc, t: Transform) {
   try {
-    d.engine.float_set(JSON.stringify({ ...t, rotsprite: get().rotsprite }));
+    d.engine.float_set(JSON.stringify({ ...t, rotsprite: get().rotsprite, hq: floatTurn() }));
   } catch (e) {
     say(String((e as Error).message ?? e));
   }
@@ -157,16 +158,24 @@ export function copy(cut = false) {
   const [a, b] = frameSpan(d);
   if (b > a && !d.meta.selection && !d.meta.floating) return cut ? cutFrames() : copyFrames();
   const chosen = chosenLayers(d);
+  // Con un mapa de normales activo se copia su capa: el mapa va con ella.
   const inside = (l: Meta["layers"][number]): boolean =>
-    chosen.includes(l.id) || d.meta.layers.some((p) => p.id === l.parent && inside(p));
-  const layers = d.meta.layers.filter((l) => l.kind === "image" && inside(l)).map(({ id, name }) => ({ id, name }));
+    chosen.includes(l.id) || d.meta.layers.some((m) => m.normal_of === l.id && chosen.includes(m.id)) || d.meta.layers.some((p) => p.id === l.parent && inside(p));
+  const layers = d.meta.layers.filter((l) => l.kind === "image" && l.normal_of == null && inside(l)).map(({ id, name }) => ({ id, name }));
   if (!layers.length) return;
   const parts = layers.map((l) => d.engine.copy_selection(l.id, d.frame));
   const [x, y, w, h] = d.engine.copied_rect();
   const data = new Uint8Array(parts.length * parts[0].length);
   parts.forEach((p, i) => data.set(p, i * p.length));
+  // Los trozos de mapa, en el mismo orden (a cero donde la capa no tiene).
+  const found = layers.map((l) => d.engine.copy_selection_map(l.id, d.frame));
+  let maps: Uint8Array | undefined;
+  if (found.some((m) => m.length === parts[0].length)) {
+    maps = new Uint8Array(data.length);
+    found.forEach((m, i) => m.length === parts[0].length && maps!.set(m, i * m.length));
+  }
   get().timelineClip?.clip.free();
-  useApp.setState({ clipboard: { w, h, data, layers, doc: d.id, sub: d.meta.subdivision, x, y }, timelineClip: null });
+  useApp.setState({ clipboard: { w, h, data, maps, layers, doc: d.id, sub: d.meta.subdivision, x, y }, timelineClip: null });
   tellSystem(asPng(layers.map((l) => l.name), w, h, data));
   const from = layers.length > 1 ? ` de ${layers.length} capas` : "";
   const sub = d.meta.subdivision;
@@ -271,7 +280,7 @@ function newFrom(c: Clip) {
     const e = new Engine(Math.ceil(c.w / c.sub), Math.ceil(c.h / c.sub), "transparent", c.sub, newSeed(), "rgba");
     const base = readMeta(e).layers[0].id;
     if (c.layers.length > 1) {
-      e.paste_as_layers(base, JSON.stringify(c.layers.map((l) => l.name)), 0, c.w, c.h, c.data, c.sub, 0, 0);
+      e.paste_as_layers_with_maps(base, JSON.stringify(c.layers.map((l) => l.name)), 0, c.w, c.h, c.data, c.maps ?? new Uint8Array(), c.sub, 0, 0);
       e.float_drop();
       e.layer_remove(base);
     } else {
@@ -309,13 +318,13 @@ function pasteClip(d: Doc, c: Clip): boolean {
   try {
     if (several && !own) {
       const names = JSON.stringify(c.layers.map((l) => l.name));
-      const ids = [...d.engine.paste_as_layers(d.layer, names, d.frame, c.w, c.h, c.data, c.sub, x, y)];
+      const ids = [...d.engine.paste_as_layers_with_maps(d.layer, names, d.frame, c.w, c.h, c.data, c.maps ?? new Uint8Array(), c.sub, x, y)];
       // Todo a la vez: cambiar de capa con algo flotando lo soltaría.
       useApp.setState((s) => ({
         docs: s.docs.map((o) => (o.id === d.id ? { ...o, meta: readMeta(o.engine), layer: ids[ids.length - 1], layers: ids } : o)),
       }));
     } else {
-      d.engine.paste(own ? new Uint32Array(c.layers.map((l) => l.id)) : new Uint32Array([d.layer]), d.frame, c.w, c.h, c.data, c.sub, x, y);
+      d.engine.paste_with_maps(own ? new Uint32Array(c.layers.map((l) => l.id)) : new Uint32Array([d.meta.layers.find((o) => o.id === d.layer)?.normal_of ?? d.layer]), d.frame, c.w, c.h, c.data, c.maps ?? new Uint8Array(), c.sub, x, y);
       refresh(d.id);
     }
     say("Pegado. Arrástralo, usa las flechas o pulsa ↩ para dejarlo");

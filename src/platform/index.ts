@@ -9,14 +9,15 @@ import type { Folders } from "./folders";
 
 export type { Backup } from "./recovery";
 
-export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "tres" | "palette";
+export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "tres" | "anim" | "palette" | "glb" | "spritefox3d";
 
 /** Lo que se puede abrir: sprites (y lo que se abre como uno), imágenes sueltas o paletas. */
-export type OpenKind = "sprite" | "image" | "palette";
+export type OpenKind = "sprite" | "image" | "palette" | "model3d";
 export const OPEN_KINDS: Record<OpenKind, { name: string; extensions: string[] }> = {
   sprite: { name: "Sprites", extensions: ["spritefox", "pxed", "png", "gif", "ase"] },
   image: { name: "Imágenes", extensions: ["png"] },
   palette: { name: "Paletas", extensions: ["gpl", "pal", "hex", "png"] },
+  model3d: { name: "Modelos 3D", extensions: ["spritefox3d"] },
 };
 
 /** ¿Se abre como sprite? (lo que se suelta en la ventana) */

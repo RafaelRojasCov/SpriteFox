@@ -104,6 +104,13 @@ pub fn tools(files: bool) -> Value {
         ),
         tool("remove_layer", "Borra una capa (se puede deshacer).", json!({ "layer": layer_prop() }), &["layer"]),
         tool(
+            "generate_normals",
+            "Crea (o rehace) el mapa de normales de una capa a partir de su forma y su luminosidad. Un mapa no sale en el dibujo ni al exportarlo. preset: organic, hard, stone, architecture o beveled_flat; el resto de campos cambian ese ajuste.",
+            json!({ "layer": layer_prop(), "preset": {"type": "string", "enum": ["organic", "hard", "stone", "architecture", "beveled_flat"]}, "shape": {"type": "number", "minimum": 0, "maximum": 2}, "detail": {"type": "number", "minimum": 0, "maximum": 2}, "edge": {"type": "integer", "minimum": 1, "maximum": 16}, "facets": {"type": "integer", "minimum": 0, "maximum": 16}, "join": {"type": "boolean"}, "invert_x": {"type": "boolean"}, "invert_y": {"type": "boolean"}, "all_frames": {"type": "boolean", "description": "Todos los frames de la capa (por defecto, solo el activo)."}, "frame": frame_prop() }),
+            &[],
+        ),
+        tool("clear_normals", "Quita el mapa de normales de una capa.", json!({ "layer": layer_prop() }), &[]),
+        tool(
             "merge_layers",
             "Combina capas en una sin cambiar lo que se ve: las de `layers`, o con mode=down la capa con la de abajo, o con mode=visible todas las visibles.",
             json!({ "layers": { "type": "array", "items": { "type": ["integer", "string"] } }, "mode": { "type": "string", "enum": ["down", "visible"] }, "layer": layer_prop() }),
@@ -143,6 +150,7 @@ pub fn tools(files: bool) -> Value {
         ),
     ];
     list.extend(crate::mcp_tiles::tools());
+    list.extend(crate::mcp_light::tools());
     if files {
         // Cada herramienta trabaja sobre un archivo; los cambios se guardan solos.
         for t in &mut list {
@@ -386,6 +394,36 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             doc.layer_remove(id).map_err(err)?;
             text(format!("Capa {id} borrada."))
         }
+        "generate_normals" => {
+            let layer = target_layer(doc, a, cx)?;
+            let mut p = match a.get("preset").and_then(Value::as_str) {
+                Some("hard") => crate::normals::Preset::Hard,
+                Some("stone") => crate::normals::Preset::Stone,
+                Some("architecture") => crate::normals::Preset::Architecture,
+                Some("beveled_flat") => crate::normals::Preset::BeveledFlat,
+                _ => crate::normals::Preset::Organic,
+            }
+            .params();
+            let num = |k: &str| a.get(k).and_then(Value::as_f64).map(|v| v as f32);
+            p.shape = num("shape").unwrap_or(p.shape).clamp(0.0, 2.0);
+            p.detail = num("detail").unwrap_or(p.detail).clamp(0.0, 2.0);
+            p.edge = int(a, "edge").map_or(p.edge, |v| v.clamp(1, 16) as u32);
+            p.facets = int(a, "facets").map_or(p.facets, |v| v.clamp(0, 16) as u32);
+            for (k, slot) in [("join", &mut p.join), ("invert_x", &mut p.invert_x), ("invert_y", &mut p.invert_y)] {
+                if let Some(v) = a.get(k).and_then(Value::as_bool) {
+                    *slot = v;
+                }
+            }
+            let frame = target_frame(doc, a, "frame", cx)?;
+            let (from, to) = if a.get("all_frames").and_then(Value::as_bool).unwrap_or(false) { (0, doc.sprite.s.frames.len() as u32 - 1) } else { (frame, frame) };
+            let map = doc.normals_create(layer, from, to, &p).map_err(err)?;
+            text(format!("Mapa de normales listo en la capa {map}."))
+        }
+        "clear_normals" => {
+            let layer = target_layer(doc, a, cx)?;
+            doc.normals_clear(layer).map_err(err)?;
+            text("Mapa de normales borrado.")
+        }
         "merge_layers" => {
             let id = if let Some(list) = a.get("layers").and_then(Value::as_array) {
                 let ids = list.iter().map(|v| layer_ref(doc, v)).collect::<Result<Vec<_>, _>>()?;
@@ -442,6 +480,7 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             Ok(json!({ "text": format!("Frame {frame}, ampliado ×{scale}."), "image": base64(&png) }))
         }
         other if crate::mcp_tiles::NAMES.contains(&other) => crate::mcp_tiles::call(doc, other, a, cx),
+        other if crate::mcp_light::NAMES.contains(&other) => crate::mcp_light::call(doc, other, a, cx),
         other if HOST_TOOLS.contains(&other) => Err(format!("«{other}» no se puede usar en esta conexión.")),
         other => Err(format!("No existe la herramienta «{other}».")),
     }
@@ -596,6 +635,19 @@ mod tests {
         let info = info(&d, cx);
         assert_eq!(info["width"], json!(8));
         assert_eq!(info["frames"][1]["duration_ms"], json!(80));
+    }
+
+    #[test]
+    fn normals_can_be_generated_and_cleared() {
+        let mut d = doc();
+        let cx = Ctx::default();
+        let pixels: Vec<Value> = (0..6).flat_map(|y| (0..6).map(move |x| json!({ "x": x, "y": y, "color": "#cc8844" }))).collect();
+        call(&mut d, "set_pixels", &json!({ "pixels": pixels }), cx).unwrap();
+        call(&mut d, "generate_normals", &json!({ "preset": "hard", "facets": 4 }), cx).unwrap();
+        assert_eq!(d.sprite.s.layers.iter().filter(|l| l.normal_of.is_some()).count(), 1);
+        d.sprite.validate().unwrap();
+        call(&mut d, "clear_normals", &json!({}), cx).unwrap();
+        assert_eq!(d.sprite.s.layers.len(), 1);
     }
 
     #[test]

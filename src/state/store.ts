@@ -11,7 +11,7 @@ import { keepThumb, keepThumbsOf, overThumbs } from "./recentThumbs";
 import type { TimelineClip } from "./clip";
 import { baseName, platform, stripExt, type Backup, type OpenedFile, type SaveTarget } from "../platform";
 
-export type ToolId = "pencil" | "eraser" | "line" | "curve" | "rectangle" | "ellipse" | "contour" | "polygon" | "bucket" | "gradient" | "pipette" | "marquee" | "lasso" | "wand" | "move" | "hand" | "zoom";
+export type ToolId = "pencil" | "eraser" | "line" | "curve" | "rectangle" | "ellipse" | "contour" | "polygon" | "bucket" | "gradient" | "light" | "pipette" | "marquee" | "lasso" | "wand" | "move" | "hand" | "zoom";
 /** Las que eligen un área (y mueven lo elegido). */
 export const isSelectTool = (t: ToolId) => t === "marquee" || t === "lasso" || t === "wand";
 export type SelectMode = "replace" | "add" | "subtract" | "intersect";
@@ -22,6 +22,8 @@ export interface Clip {
   h: number;
   /** Los píxeles de cada capa, seguidos, de abajo arriba. */
   data: Uint8Array;
+  /** Lo mismo del mapa de normales de cada capa (vacío donde no tiene); sin esto, solo el dibujo. */
+  maps?: Uint8Array;
   /** De qué capas salió. */
   layers: { id: number; name: string }[];
   /** De qué documento. */
@@ -77,6 +79,7 @@ export type DialogState =
   | { kind: "tilemap"; convert?: boolean }
   | { kind: "pattern" }
   | { kind: "tilesetProps" }
+  | { kind: "motion" }
   | { kind: "frame" }
   | { kind: "cel" }
   | { kind: "tag"; index?: number }
@@ -86,8 +89,10 @@ export type DialogState =
   | { kind: "claudeHelp" }
   | { kind: "palette" }
   | { kind: "colorMode" }
+  | { kind: "rotateHq" }
   | { kind: "history" }
-  | { kind: "recovery" };
+  | { kind: "recovery" }
+  | { kind: "normals" };
 
 export interface ToastState {
   id: number;

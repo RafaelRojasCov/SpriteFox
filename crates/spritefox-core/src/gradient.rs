@@ -4,7 +4,7 @@ use crate::document::{Ink, StrokeSettings};
 use crate::model::*;
 
 /// Posición 0..k² de (x, y) en la matriz de Bayer de lado `k` (2, 4 u 8).
-fn bayer(x: i32, y: i32, k: i32) -> i32 {
+pub(crate) fn bayer(x: i32, y: i32, k: i32) -> i32 {
     let bits = k.trailing_zeros();
     (0..bits).fold(0, |v, i| {
         let cell = match ((x >> i) & 1, (y >> i) & 1) {

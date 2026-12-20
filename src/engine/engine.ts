@@ -2,9 +2,9 @@
  * Carga del motor (spritefox-core compilado a wasm) y tipos de sus metadatos.
  * Los píxeles no se copian a JS: se leen de la memoria del wasm tras render().
  */
-import init, { Clip, Engine, brush_offsets, palette_colors, palette_file } from "./pkg/spritefox_wasm";
+import init, { Clip, Engine, brush_offsets, motion_presets, palette_colors, palette_file } from "./pkg/spritefox_wasm";
 
-export { Clip, Engine, brush_offsets, palette_colors, palette_file };
+export { Clip, Engine, brush_offsets, motion_presets, palette_colors, palette_file };
 
 let memory: WebAssembly.Memory | null = null;
 
@@ -21,6 +21,30 @@ export function framePixels(e: Engine, frame: number, onion = false): Uint8Clamp
 /** Lo dibujado en el frame, en negro; con `layer`, solo lo de esa capa o grupo. */
 export function silhouettePixels(e: Engine, frame: number, layer?: number): Uint8ClampedArray<ArrayBuffer> {
   const ptr = e.silhouette(frame, layer);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** Las normales del frame (RGBA; transparente donde no hay mapa). */
+export function normalsPixels(e: Engine, frame: number): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.render_normals(frame);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** El frame con una luz de prueba sobre las normales. */
+export function litPixels(e: Engine, frame: number, light: string, shading: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.render_lit(frame, light, shading);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** Cómo saldría el mapa de normales de la capa con esos ajustes, sin cambiar nada. */
+export function normalsPreviewPixels(e: Engine, layer: number, frame: number, params: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.normals_preview(layer, frame, params);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** El frame con la luz (`opts`, JSON) puesta en esas capas. No cambia el documento. */
+export function lightPixels(e: Engine, layers: number[], frame: number, opts: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.light_preview(Uint32Array.from(layers), frame, opts);
   return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
 }
 
@@ -53,6 +77,8 @@ export interface LayerMeta {
   reference?: { key: string; image_width: number; image_height: number; x: number; y: number; w: number; h: number; flip: boolean; turn: number };
   /** Solo en las de tiles: el id de su tileset (ver `Meta.tilesets`). */
   tileset?: number;
+  /** Si es un mapa de normales, de qué capa: no sale en el dibujo. */
+  normal_of?: number;
 }
 
 /** Un tileset (ver docs/tilemaps.md). Los tiles se cuentan desde 0, el vacío. */
@@ -156,6 +182,8 @@ export interface Transform {
   flip_y: boolean;
   /** Giro suavizado (RotSprite). Lo pone `setFloating`. */
   rotsprite?: boolean;
+  /** Otro método de giro: «shear» o «dominant». Lo pone `setFloating`. */
+  hq?: string | null;
 }
 
 /** Lo que ocupa el sprite al enseñarlo, en píxeles cuadrados: uno 2:1 cuenta el doble a lo ancho. */

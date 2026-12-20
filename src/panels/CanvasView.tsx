@@ -13,10 +13,13 @@ import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
 import { pickTile, tileSettings } from "../state/tiles";
+import { normalViewPixels, pickDirection, smoothGesture, smoothing, useNormals } from "../state/normals";
 import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
 import { cellMode, paintTiles, tileBlocked, TILE_BLOCKED } from "./tileOverlay";
+import { LightView } from "./lightView";
+import { lightPreview, onLightChange } from "../state/light";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
 /** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
@@ -110,6 +113,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const onionOpacity = useApp((s) => s.onionOpacity);
   const size = useRef({ w: 0, h: 0 });
   const [guides] = useState(() => new ReferenceView());
+  const [lightV] = useState(() => new LightView());
   const lastZoom = useRef(doc.zoom);
   const raf = useRef(0);
   const docRef = useRef(doc);
@@ -122,6 +126,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const checker = useApp((s) => s.checker);
   const symmetry = useApp((s) => s.symmetry);
   const silhouette = useApp((s) => s.silhouette);
+  /** Cambia con lo que decide si se ven las normales o la luz de prueba. */
+  const normalsKey = useNormals((s) => s.key);
   /** La capa de la silueta, si es solo de una. */
   const silhouetteOf = useApp((s) => (s.silhouette && s.silhouetteLayer ? doc.layer : null));
   const tiled = useApp((s) => s.tiled);
@@ -199,9 +205,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       cv.height = h;
     }
     const st = useApp.getState();
-    const px = st.silhouette && !onion
+    const lit = !onion && frame === d.frame ? lightPreview(d) : null;
+    const px = lit || (!onion && normalViewPixels(d, frame)) || (st.silhouette && !onion
       ? silhouettePixels(d.engine, frame, st.silhouetteLayer ? d.layer : undefined)
-      : framePixels(d.engine, frame, onion);
+      : framePixels(d.engine, frame, onion));
     cv.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
   };
 
@@ -510,6 +517,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const selTool = st.tool === "marquee" || st.tool === "move" || (isSelectTool(st.tool) && moving);
     const box = liveT.current ?? m.floating ?? (m.selection ? boxOf(m.selection) : null);
     guides.drawHandles(ctx, d, at, c.accent, dpr);
+    lightV.draw(ctx, d, at, dpr, c.accent);
     if (selTool && box && !guides.placing(d) && dg?.kind !== "select" && dg?.kind !== "lasso") {
       const cs = corners(box);
       ctx.save();
@@ -678,7 +686,24 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (stroke.current) return;
     updateSprite(onion);
     schedule();
-  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, updateSprite, schedule]);
+  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, normalsKey, doc.layer, updateSprite, schedule]);
+
+  /* La luz: cada cambio de los focos o de sus ajustes repone la vista previa (a lo más una vez por frame). */
+  useEffect(() => {
+    let id = 0;
+    const off = onLightChange(() => {
+      if (id) return;
+      id = requestAnimationFrame(() => {
+        id = 0;
+        updateSprite(false);
+        schedule();
+      });
+    });
+    return () => {
+      off();
+      cancelAnimationFrame(id);
+    };
+  }, [updateSprite, schedule]);
 
   /* El polígono a medias se deja si cambia lo que había debajo. */
   useEffect(() => {
@@ -1292,6 +1317,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const which = e.button === 2 ? "bg" : "fg";
     let t = st.tool;
     holdUsed();
+    if (t === "light" && e.button === 0 && lightV.begin(d, toFineF(e), e.altKey)) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      schedule();
+      return;
+    }
     if (e.altKey && (DRAW.includes(t) || t === "gradient")) t = "pipette"; // ⌥ = cuentagotas temporal
     // ⌘ = mover temporal (sin copiar: la copia es ⌘ con Mover o Selección).
     const tempMove = e.metaKey && e.button === 0 && TEMP_MOVE.includes(t);
@@ -1306,6 +1336,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const at = toSprite(q);
       // En modo tiles, sobre una capa de tiles, elige el tile de la celda.
       if (st.tileMode === "tiles" && pickTile(at.x, at.y)) return;
+      if (pickDirection(d, at.x, at.y)) return;
       const hex = d.engine.pick(d.frame, at.x, at.y);
       if (hex.endsWith("00")) {
         say("Ahí no hay color: es transparente");
@@ -1370,6 +1401,17 @@ export function CanvasView({ doc }: { doc: Doc }) {
         start = t === "line" || t === "gradient" ? toCorner(q, cell) : snapped(q, cell);
       }
     }
+    if (t === "pencil" && smoothing(d)) {
+      const add = smoothGesture(d, q);
+      const target = e.currentTarget;
+      target.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => { const p = toFine(ev as unknown as React.PointerEvent); add(p.x, p.y); };
+      const up = () => { target.removeEventListener("pointermove", move); target.removeEventListener("pointerup", up); target.removeEventListener("pointercancel", up); };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+      return;
+    }
     const pressure = t === "pencil" || t === "eraser" ? penBegin(e.nativeEvent) : null;
     try {
       if (e.shiftKey && (t === "pencil" || t === "eraser") && lastPoint.current) {
@@ -1407,6 +1449,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const q = toFine(e);
+    const nv = useNormals.getState();
+    // En la vista iluminada, la luz de prueba sigue al ratón.
+    if (nv.view === "lit" && (nv.light.x !== q.x || nv.light.y !== q.y)) useNormals.setState((s) => ({ light: { ...s.light, x: q.x, y: q.y }, key: s.key + 1 }));
     if (panning.current) {
       const pn = panning.current;
       pans.set(docRef.current.id, { x: pn.px + (docRef.current.flipped ? pn.sx - e.clientX : e.clientX - pn.sx), y: pn.py + e.clientY - pn.sy });
@@ -1425,6 +1470,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       return;
     }
     if (guides.move(docRef.current, toFineF(e), e.shiftKey)) {
+      schedule();
+      return;
+    }
+    if (lightV.move(docRef.current, toFineF(e))) {
       schedule();
       return;
     }
@@ -1453,6 +1502,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       }
       if (!guide && !spaceDown.current && tileBlocked(useApp.getState().tileMode, docRef.current, e.metaKey && TEMP_MOVE.includes(t) ? "move" : t)) e.currentTarget.style.cursor = "not-allowed";
     }
+    if (useApp.getState().tool === "light" && !spaceDown.current) e.currentTarget.style.cursor = lightV.cursor(docRef.current, toFineF(e));
     const s = stroke.current;
     if (s) {
       const raw = s.shape && e.shiftKey ? constrain(s.start, q, useApp.getState().tool) : q;
@@ -1491,7 +1541,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (view.current) view.current.style.cursor = spaceDown.current ? "grab" : "";
       return;
     }
-    if (guides.end()) return;
+    if (guides.end() || lightV.end()) return;
     const dg = drag.current;
     if (dg) {
       drag.current = null;

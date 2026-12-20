@@ -94,6 +94,8 @@ test.describe("F57 Sin el menú emergente del sistema", () => {
     await page.getByRole("button", { name: /^Frame 1\b/ }).click({ button: "right" });
     await expect(ownMenu(page)).toBeVisible();
     await take(page);
+    // El menú empieza a atender los clics de fuera un instante después de abrirse.
+    await page.waitForTimeout(50);
     await noNative(page, "sobre el menú", ownMenu(page), { x: 2, y: 2 });
     await page.mouse.click(400, 300, { button: "right" });
     expect(await take(page), "fuera del menú").toEqual([true]);

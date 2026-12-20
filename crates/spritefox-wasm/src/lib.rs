@@ -9,7 +9,11 @@ use spritefox_core::model::Image;
 use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
+mod normals_api;
+mod motion;
+mod rotate;
 mod tiles;
+mod voxel;
 
 fn js<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
@@ -40,6 +44,8 @@ enum Writer {
 pub struct Exporter {
     writer: Option<Writer>,
     json: String,
+    /// Con mapas de normales: el sprite de normales que se exporta en lugar del dibujo.
+    normals: Option<spritefox_core::model::Sprite>,
 }
 
 #[wasm_bindgen]
@@ -47,7 +53,7 @@ impl Exporter {
     pub fn add(&mut self, e: &Engine, frame: u32) -> Result<(), JsError> {
         match &mut self.writer {
             Some(Writer::Gif(w)) => w.add(&e.doc.sprite, frame).map_err(js),
-            Some(Writer::Sheet(w)) => w.add(&e.doc.sprite, frame).map_err(js),
+            Some(Writer::Sheet(w)) => w.add(self.normals.as_ref().unwrap_or(&e.doc.sprite), frame).map_err(js),
             None => Ok(()),
         }
     }
@@ -64,7 +70,7 @@ impl Exporter {
         match self.writer.take() {
             Some(Writer::Gif(w)) => w.finish().map_err(js),
             Some(Writer::Sheet(w)) => {
-                let (png, json) = w.finish(&e.doc.sprite, name).map_err(js)?;
+                let (png, json) = w.finish(self.normals.as_ref().unwrap_or(&e.doc.sprite), name).map_err(js)?;
                 self.json = json;
                 Ok(png)
             }
@@ -207,6 +213,13 @@ impl Engine {
 
     pub fn version() -> String {
         spritefox_core::version().into()
+    }
+
+    /// Lo que devuelve una IA (una PNG) hecho pixel art: los píxeles RGBA de
+    /// `width × height` (ver `pixelize::Opts`, en JSON).
+    pub fn pixelize(png: &[u8], opts: &str) -> Result<Vec<u8>, JsError> {
+        let o: spritefox_core::pixelize::Opts = serde_json::from_str(opts).map_err(js)?;
+        Ok(spritefox_core::pixelize::pixelize(png, &o).map_err(|e| JsError::new(&e))?.data)
     }
 
     pub fn meta(&self) -> String {
@@ -852,6 +865,24 @@ impl Engine {
         self.doc.invert_colors(layers, (from, to)).map_err(js)
     }
 
+    /// Como `render`, pero con la luz de `opts` (JSON de `LightOpts`) puesta en esas capas. No cambia el documento.
+    pub fn light_preview(&mut self, layers: &[u32], frame: u32, opts: &str) -> Result<*const u8, JsError> {
+        let o: spritefox_core::light::LightOpts = serde_json::from_str(opts).map_err(js)?;
+        self.doc.light_preview(layers, frame, &o, &mut self.frame).map_err(js)?;
+        Ok(self.frame.as_ptr())
+    }
+
+    /// Pone esa luz en las capas y los frames de `from` a `to`; con `as_layer`, en una capa nueva. False si no cambió nada.
+    pub fn light_apply(&mut self, layers: &[u32], from: u32, to: u32, opts: &str, as_layer: bool) -> Result<bool, JsError> {
+        let o: spritefox_core::light::LightOpts = serde_json::from_str(opts).map_err(js)?;
+        self.doc.light_apply(layers, (from, to), &o, as_layer).map_err(js)
+    }
+
+    /// Los ajustes preparados de la luz, en JSON.
+    pub fn light_presets() -> String {
+        serde_json::to_string(&spritefox_core::light::presets()).unwrap()
+    }
+
     /// Pega una imagen en cada capa de `layers`: `data` son sus píxeles, seguidos.
     #[allow(clippy::too_many_arguments)]
     pub fn paste(&mut self, layers: &[u32], frame: u32, w: u32, h: u32, data: &[u8], src_sub: u8, x: i32, y: i32) -> Result<(), JsError> {
@@ -945,7 +976,7 @@ impl Engine {
     /// Empieza un GIF: luego, un `Exporter.add` por frame.
     pub fn start_gif(&self, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Exporter, JsError> {
         let w = export::GifWriter::new(&self.doc.sprite, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
-        Ok(Exporter { writer: Some(Writer::Gif(w)), json: String::new() })
+        Ok(Exporter { writer: Some(Writer::Gif(w)), json: String::new(), normals: None })
     }
 
     /// Empieza un sprite sheet de `count` frames.
@@ -957,7 +988,7 @@ impl Engine {
             _ => SheetLayout::Horizontal,
         };
         let w = export::SheetWriter::new(&self.doc.sprite, count, l, padding, pow2, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
-        Ok(Exporter { writer: Some(Writer::Sheet(w)), json: String::new() })
+        Ok(Exporter { writer: Some(Writer::Sheet(w)), json: String::new(), normals: None })
     }
 
     /// Orden de reproducción de un tramo (dirección: forward, reverse, ping_pong, ping_pong_reverse).
@@ -987,7 +1018,7 @@ pub fn palette_file(colors: &str, format: &str, name: &str) -> Result<String, Js
 }
 
 /// Parte `data` en `n` imágenes de `w`×`h`.
-fn split_images(n: usize, w: u32, h: u32, data: &[u8]) -> Result<Vec<Image>, JsError> {
+pub(crate) fn split_images(n: usize, w: u32, h: u32, data: &[u8]) -> Result<Vec<Image>, JsError> {
     let size = (w as usize) * (h as usize) * 4;
     if n == 0 || size == 0 || data.len() != size * n {
         return Err(JsError::new("El portapapeles no tiene el tamaño esperado."));

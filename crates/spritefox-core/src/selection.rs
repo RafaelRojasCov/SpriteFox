@@ -7,7 +7,8 @@
 
 use crate::document::{flood, wrap, Document, Error, FillOpts, Rect};
 use crate::history::{diff_tiles, Entry, Op};
-use crate::model::{FrameIdx, Image, ImageId, Layer, LayerId, Mask, SelectMode, Structure, TRANSPARENT};
+use crate::model::{FrameIdx, Image, ImageId, Layer, LayerId, Mask, Rgba, SelectMode, Structure, TRANSPARENT};
+use crate::rotate_hq::{self as hq, Cleanup, Method};
 use crate::rotsprite::{self, enlarge, Big};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -28,10 +29,14 @@ pub struct Transform {
     /// Al girar, suavizar los bordes (`rotsprite`) en vez de tomar el píxel más cercano.
     #[serde(default)]
     pub rotsprite: bool,
+    /// Otro método de `rotate_hq` para el giro: la cizalla o el color dominante.
+    #[serde(default)]
+    pub hq: Option<Method>,
 }
 
 /// Lo levantado (o pegado) en un cel.
 struct Part {
+    layer: LayerId,
     image: ImageId,
     /// La imagen vacía, si el cel se creó para esto.
     created: Option<Image>,
@@ -41,6 +46,8 @@ struct Part {
     base: Image,
     /// Lo levantado, del tamaño de la selección.
     src: Image,
+    /// Es un mapa de normales: al transformarlo, sus vectores se transforman con él.
+    map: bool,
     /// `src` ampliada, la primera vez que hace falta para girar.
     big: OnceCell<Option<Big>>,
 }
@@ -63,14 +70,28 @@ pub(crate) struct Floating {
 }
 
 impl Transform {
-    fn at(x: i32, y: i32, w: i32, h: i32) -> Transform {
-        Transform { x, y, w, h, angle: 0.0, px: x as f32 + w as f32 / 2.0, py: y as f32 + h as f32 / 2.0, flip_x: false, flip_y: false, rotsprite: false }
+    pub(crate) fn at(x: i32, y: i32, w: i32, h: i32) -> Transform {
+        Transform { x, y, w, h, angle: 0.0, px: x as f32 + w as f32 / 2.0, py: y as f32 + h as f32 / 2.0, flip_x: false, flip_y: false, rotsprite: false, hq: None }
     }
 
     /// Los giros de 90° son exactos: no hay nada que suavizar.
     fn smooths(&self) -> bool {
+        self.rotsprite && !self.exact() || self.votes()
+    }
+
+    fn exact(&self) -> bool {
         let a = self.angle.rem_euclid(90.0);
-        self.rotsprite && a > 1e-4 && a < 90.0 - 1e-4
+        !(a > 1e-4 && a < 90.0 - 1e-4)
+    }
+
+    /// Cada píxel toma el color de más área de la imagen ampliada.
+    fn votes(&self) -> bool {
+        self.hq == Some(Method::Dominant) && !self.exact()
+    }
+
+    /// Se gira la imagen entera con `rotate_hq` (cizalla o líneas limpias).
+    fn windowed(&self) -> Option<Method> {
+        self.hq.filter(|m| matches!(m, Method::Shear | Method::Edges) && !self.exact())
     }
 }
 
@@ -85,10 +106,67 @@ fn sin_cos(deg: f32) -> (f32, f32) {
     a.to_radians().sin_cos()
 }
 
+/// El vector de un píxel de un mapa tras voltear y girar con `t` (el giro es
+/// horario en pantalla, donde Y baja; en el mapa, Y sube).
+pub(crate) fn turn_vector(p: Rgba, t: &Transform) -> Rgba {
+    // Voltear y girar de 90° en 90° son operaciones exactas sobre los bytes.
+    let [mut r, mut g, z, a] = p;
+    if t.flip_x {
+        r = 255 - r;
+    }
+    if t.flip_y {
+        g = 255 - g;
+    }
+    let q = t.angle.rem_euclid(360.0) / 90.0;
+    if (q - q.round()).abs() < 1e-4 {
+        let (r, g) = match q.round() as u32 % 4 {
+            1 => (g, 255 - r),
+            2 => (255 - r, 255 - g),
+            3 => (255 - g, r),
+            _ => (r, g),
+        };
+        return [r, g, z, a];
+    }
+    let Some([x, y, z]) = crate::lighting::decode([r, g, z, a]) else { return p };
+    let (s, c) = sin_cos(t.angle);
+    let mut out = crate::lighting::encode([c * x + s * y, c * y - s * x, z]);
+    out[3] = a;
+    out
+}
+
+/// Deja el mapa de normales con normal justo donde `base` es opaco (en `rect`, o
+/// en todo): donde falta, la normal opaca más cercana; donde sobra, nada. Sin
+/// ninguna normal, la que mira de frente.
+pub(crate) fn fit_normals(map: &mut Image, base: &Image, rect: Option<Rect>) {
+    let src = map.clone();
+    let r = rect.unwrap_or(Rect { x: 0, y: 0, w: map.width as i32, h: map.height as i32 });
+    let opaque = |img: &Image, x: i32, y: i32| img.get(x, y).filter(|p| p[3] != 0);
+    for y in r.y.max(0)..(r.y + r.h).min(map.height as i32) {
+        for x in r.x.max(0)..(r.x + r.w).min(map.width as i32) {
+            let want = opaque(base, x, y).is_some();
+            match (want, opaque(&src, x, y)) {
+                (false, Some(_)) => map.set(x, y, TRANSPARENT),
+                (true, None) => {
+                    let near = (1..=src.width.max(src.height) as i32).find_map(|d| {
+                        let ring = (-d..=d).flat_map(move |i| [(i, -d), (i, d), (-d, i), (d, i)]);
+                        ring.filter_map(|(dx, dy)| opaque(&src, x + dx, y + dy).map(|p| (dx * dx + dy * dy, p))).min_by_key(|e| e.0).map(|e| e.1)
+                    });
+                    map.set(x, y, near.unwrap_or([128, 128, 255, 255]));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// Dibuja `src` transformado sobre `img` (vecino más próximo; lo transparente
 /// no tapa) y devuelve el rectángulo tocado y la máscara resultante. Con `big`,
 /// los colores salen de la imagen ampliada.
-fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: &Mask, t: &Transform) -> (Rect, Option<Mask>) {
+fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: &Mask, t: &Transform, map: bool) -> (Rect, Option<Mask>) {
+    // El mapa de normales no pasa por ahí: hay que girar también sus vectores.
+    if let (Some(m), true, false) = (t.windowed(), (t.w as i64 * t.h as i64) <= 1 << 22, map) {
+        return paint_sheared(img, src, t, m);
+    }
     let (s, c) = sin_cos(t.angle);
     let rot = |x: f32, y: f32| {
         let (dx, dy) = (x - t.px, y - t.py);
@@ -125,6 +203,7 @@ fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: 
                 sy = sh - 1 - sy;
             }
             let p = match big {
+                Some(b) if t.votes() => vote(b, x, y, t, (s, c)),
                 Some(b) => {
                     let at = |u: f32, n: u32, flip: bool| {
                         let i = ((u * n as f32) as u32).min(n - 1);
@@ -140,11 +219,101 @@ fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: 
             }
             hits[((y - fy0) as u32 * bw + (x - fx0) as u32) as usize] = true;
             if p[3] > 0 {
-                img.set(x, y, p);
+                img.set(x, y, if map { turn_vector(p, t) } else { p });
             }
         }
     }
     let mask = Mask::from_fn(fx0, fy0, bw, bh, |x, y| hits[((y - fy0) as u32 * bw + (x - fx0) as u32) as usize]);
+    (Rect { x: fx0, y: fy0, w: bw as i32, h: bh as i32 }, mask.normalized(img.width, img.height))
+}
+
+/// El color con más área dentro del píxel (x, y) de destino, de la imagen
+/// ampliada (4×4 muestras); nunca mezcla.
+fn vote(b: &Big, x: i32, y: i32, t: &Transform, (s, c): (f32, f32)) -> [u8; 4] {
+    let mut votes: Vec<([u8; 4], u32)> = Vec::new();
+    let mut opaque = 0;
+    for j in 0..4 {
+        for i in 0..4 {
+            let (dx, dy) = (x as f32 + (i as f32 + 0.5) / 4.0 - t.px, y as f32 + (j as f32 + 0.5) / 4.0 - t.py);
+            let (ux, uy) = (t.px + dx * c + dy * s, t.py - dx * s + dy * c);
+            let (u, v) = ((ux - t.x as f32) / t.w as f32, (uy - t.y as f32) / t.h as f32);
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            let at = |u: f32, n: u32, flip: bool| {
+                let i = ((u * n as f32) as u32).min(n - 1);
+                if flip { n - 1 - i } else { i }
+            };
+            let p = b.get(at(u, b.w, t.flip_x), at(v, b.h, t.flip_y));
+            if p[3] == 0 {
+                continue;
+            }
+            opaque += 1;
+            match votes.iter_mut().find(|e| e.0 == p) {
+                Some(e) => e.1 += 1,
+                None => votes.push((p, 1)),
+            }
+        }
+    }
+    if opaque < 9 {
+        return [0; 4];
+    }
+    let best = votes.iter().map(|e| e.1).max().unwrap_or(0);
+    votes.iter().find(|e| e.1 == best).map_or([0; 4], |e| e.0)
+}
+
+/// Gira con la cizalla o con líneas limpias: primero se lleva `src` al tamaño y volteo de la caja,
+/// y se gira esa imagen entera, sin mezclar ni perder píxeles.
+fn paint_sheared(img: &mut Image, src: &Image, t: &Transform, method: Method) -> (Rect, Option<Mask>) {
+    let (sw, sh) = (src.width as i64, src.height as i64);
+    let boxed = Image::from_fn_rgba(t.w as u32, t.h as u32, |x, y| {
+        let mut sx = ((x as i64 * sw) / t.w as i64).min(sw - 1) as i32;
+        let mut sy = ((y as i64 * sh) / t.h as i64).min(sh - 1) as i32;
+        if t.flip_x {
+            sx = sw as i32 - 1 - sx;
+        }
+        if t.flip_y {
+            sy = sh as i32 - 1 - sy;
+        }
+        src.get(sx, sy).unwrap_or(TRANSPARENT)
+    });
+    let far = [(t.x, t.y), (t.x + t.w, t.y), (t.x, t.y + t.h), (t.x + t.w, t.y + t.h)]
+        .iter()
+        .map(|&(x, y)| ((x as f32 - t.px).powi(2) + (y as f32 - t.py).powi(2)).sqrt())
+        .fold(0.0, f32::max);
+    let r = far.ceil() as i32 + 1;
+    let (ox, oy) = (t.px.floor() as i32 - r, t.py.floor() as i32 - r);
+    let side = (2 * r + 1) as u32;
+    if (side as u64).pow(2) > 1 << 24 {
+        return (Rect::default(), None);
+    }
+    let pivot = (t.px - ox as f32, t.py - oy as f32);
+    let mut win = Image::new(side, side);
+    let mut area = Image::new(side, side);
+    for y in 0..t.h {
+        for x in 0..t.w {
+            let at = (t.x - ox + x, t.y - oy + y);
+            win.set(at.0, at.1, boxed.get(x, y).unwrap());
+            area.set(at.0, at.1, [0, 0, 0, 255]);
+        }
+    }
+    let turned = hq::rotate(&win, t.angle, pivot, method, Cleanup::default());
+    let covered = hq::rotate(&area, t.angle, pivot, Method::Nearest, Cleanup::default());
+    let (fx0, fy0) = (ox.max(0), oy.max(0));
+    let (fx1, fy1) = ((ox + side as i32).min(img.width as i32), (oy + side as i32).min(img.height as i32));
+    if fx0 >= fx1 || fy0 >= fy1 {
+        return (Rect::default(), None);
+    }
+    let (bw, bh) = ((fx1 - fx0) as u32, (fy1 - fy0) as u32);
+    for y in fy0..fy1 {
+        for x in fx0..fx1 {
+            let p = turned.get(x - ox, y - oy).unwrap();
+            if p[3] > 0 {
+                img.set(x, y, p);
+            }
+        }
+    }
+    let mask = Mask::from_fn(fx0, fy0, bw, bh, |x, y| covered.get(x - ox, y - oy).is_some_and(|p| p[3] != 0));
     (Rect { x: fx0, y: fy0, w: bw as i32, h: bh as i32 }, mask.normalized(img.width, img.height))
 }
 
@@ -411,7 +580,10 @@ impl Document {
         let Some(sel) = self.sprite.selection.clone() else {
             return Err(Error::Invalid("No hay nada seleccionado.".into()));
         };
-        let mut layers = self.editable(layers)?;
+        // Las operaciones sobre un mapa actúan sobre su capa; el mapa la acompaña.
+        let layers = self.sprite.follow_bases(layers);
+        let mut layers = self.editable(&layers)?;
+        layers = self.with_maps(layers);
         if frame as usize >= self.sprite.s.frames.len() {
             return Err(Error::Invalid("Ese frame no existe.".into()));
         }
@@ -428,10 +600,11 @@ impl Document {
         let s_before = cels.iter().any(|c| c.1.is_some()).then(|| Box::new(s0));
         let parts = cels
             .into_iter()
-            .map(|(image, created)| {
+            .zip(&layers)
+            .map(|((image, created), &l)| {
                 let before = self.sprite.images[&image].clone();
                 let (src, base) = lift(&before, &sel, copy);
-                Part { image, created, before, base, src, big: OnceCell::new() }
+                Part { layer: l, image, created, before, base, src, map: self.sprite.is_normal_map(l), big: OnceCell::new() }
             })
             .collect();
         self.floating = Some(Floating {
@@ -457,8 +630,20 @@ impl Document {
         for p in &f.parts {
             let img = self.sprite.images.get_mut(&p.image).unwrap();
             restore(img, &p.base, f.last);
-            let big = f.t.smooths().then(|| p.big.get_or_init(|| enlarge(&p.src, budget)).as_ref()).flatten();
-            now = paint_transformed(img, &p.src, big, &f.src_mask, &f.t);
+            let big = (f.t.smooths() && !p.map).then(|| p.big.get_or_init(|| enlarge(&p.src, budget)).as_ref()).flatten();
+            let drawn = paint_transformed(img, &p.src, big, &f.src_mask, &f.t, p.map);
+            // La selección es la de la capa de dibujo; el mapa solo la acompaña.
+            if !p.map || now.1.is_none() {
+                now = drawn;
+            }
+        }
+        // Con otro método de giro el dibujo ocupa otros píxeles que el mapa: se ajusta.
+        if f.t.hq.is_some() || f.t.rotsprite {
+            for p in f.parts.iter().filter(|p| p.map) {
+                let Some(base) = self.sprite.layer(p.layer).and_then(|l| l.normal_of).and_then(|b| f.parts.iter().find(|q| q.layer == b)) else { continue };
+                let base = self.sprite.images[&base.image].clone();
+                fit_normals(self.sprite.images.get_mut(&p.image).unwrap(), &base, Some(now.0));
+            }
         }
         f.last = now.0;
         self.sprite.selection = now.1;
@@ -509,14 +694,27 @@ impl Document {
                 pixels.push(Op::Pixels { image: p.image, tiles });
             }
         }
-        // Los otros frames: lo mismo, de una vez.
+        // Los otros frames: lo mismo, de una vez. Primero se pinta todo y luego se
+        // ajustan los mapas de normales a su dibujo.
+        let mut painted: Vec<(LayerId, FrameIdx, ImageId, Image, Image)> = Vec::new();
         for at in f.rest {
             let Some(image) = self.sprite.s.cels.get(&at).map(|c| c.image) else { continue };
             self.window_push(at.0, at.1);
             let before = self.sprite.images[&image].clone();
             let (src, mut img) = lift(&before, &f.src_mask, f.copy);
-            let big = if f.t.smooths() { enlarge(&src, budget) } else { None };
-            paint_transformed(&mut img, &src, big.as_ref(), &f.src_mask, &f.t);
+            let map = self.sprite.is_normal_map(at.0);
+            let big = if f.t.smooths() && !map { enlarge(&src, budget) } else { None };
+            paint_transformed(&mut img, &src, big.as_ref(), &f.src_mask, &f.t, map);
+            painted.push((at.0, at.1, image, before, img));
+        }
+        if f.t.hq.is_some() || f.t.rotsprite {
+            for i in 0..painted.len() {
+                let Some(b) = self.sprite.layer(painted[i].0).and_then(|l| l.normal_of) else { continue };
+                let Some(base) = painted.iter().find(|q| q.0 == b && q.1 == painted[i].1).map(|q| q.4.clone()) else { continue };
+                fit_normals(&mut painted[i].4, &base, None);
+            }
+        }
+        for (_, _, image, before, img) in painted {
             let tiles = diff_tiles(&before, &img);
             if !tiles.is_empty() {
                 self.sprite.images.insert(image, img);
@@ -593,6 +791,18 @@ impl Document {
     /// rectángulo. Devuelve dónde estaba y sus píxeles.
     pub fn copy_selection(&mut self, layer: LayerId, frame: FrameIdx) -> (Rect, Image) {
         self.float_drop();
+        self.copy_cel(layer, frame)
+    }
+
+    /// Lo mismo del mapa de normales de `layer`, con el mismo rectángulo.
+    /// None si la capa no tiene mapa.
+    pub fn copy_selection_map(&mut self, layer: LayerId, frame: FrameIdx) -> Option<Image> {
+        self.float_drop();
+        let map = self.sprite.normals_of(layer)?;
+        Some(self.copy_cel(map, frame).1)
+    }
+
+    fn copy_cel(&self, layer: LayerId, frame: FrameIdx) -> (Rect, Image) {
         let m = self.sprite.selection.clone().unwrap_or_else(|| self.canvas_mask());
         let cel = self.sprite.s.cels.get(&(layer, frame)).and_then(|c| self.sprite.images.get(&c.image).map(|i| (i, *c)));
         let out = Image::from_fn_rgba(m.w, m.h, |lx, ly| {
@@ -611,7 +821,8 @@ impl Document {
     /// Como `clear_selection`, en todos los frames de `span`.
     pub fn clear_selection_in(&mut self, layers: &[LayerId], span: (FrameIdx, FrameIdx), label: &str) -> Result<bool, Error> {
         self.float_drop();
-        let layers = self.editable(layers)?;
+        let layers = self.sprite.follow_bases(layers);
+        let layers = self.with_maps(self.editable(&layers)?);
         let cels = self.cels_in(&layers, span.0, span);
         let m = self.sprite.selection.clone();
         let ops: Vec<Op> = self
@@ -643,25 +854,55 @@ impl Document {
     /// sprite con `src_sub` sub-píxeles por lado) en (x, y) como contenido
     /// flotante, listo para moverlo antes de soltarlo.
     pub fn paste(&mut self, parts: Vec<(LayerId, Image)>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<(), Error> {
+        self.paste_with_maps(parts, Vec::new(), frame, src_sub, x, y)
+    }
+
+    /// Como `paste`, y el trozo de mapa de cada capa (si lo trae) va al mapa
+    /// de esa capa, si lo tiene; si no, solo se pega el dibujo.
+    pub fn paste_with_maps(&mut self, mut parts: Vec<(LayerId, Image)>, maps: Vec<Option<Image>>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<(), Error> {
         self.float_drop();
         for (l, _) in &parts {
             self.drawable(*l)?;
         }
+        let extra: Vec<(LayerId, Image)> = parts
+            .iter()
+            .zip(maps)
+            .filter_map(|((l, _), m)| Some((self.sprite.normals_of(*l)?, m?)))
+            .filter(|(m, _)| self.drawable(*m).is_ok())
+            .collect();
+        parts.extend(extra);
         self.paste_floating(parts, None, frame, src_sub, x, y)
     }
 
     /// Como `paste`, pero cada imagen va a una capa nueva encima de `above`.
     /// Devuelve las capas nuevas, de abajo arriba.
     pub fn paste_as_layers(&mut self, above: LayerId, parts: Vec<(String, Image)>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<Vec<LayerId>, Error> {
+        self.paste_as_layers_with_maps(above, parts, Vec::new(), frame, src_sub, x, y)
+    }
+
+    /// Como `paste_as_layers`; la capa nueva que trae un trozo de mapa recibe
+    /// también su mapa de normales.
+    #[allow(clippy::too_many_arguments)]
+    pub fn paste_as_layers_with_maps(&mut self, above: LayerId, parts: Vec<(String, Image)>, maps: Vec<Option<Image>>, frame: FrameIdx, src_sub: u8, x: i32, y: i32) -> Result<Vec<LayerId>, Error> {
         self.float_drop();
         let s_before = Box::new(self.sprite.s.clone());
         let mut top = above;
         let mut placed = Vec::new();
+        let mut extra = Vec::new();
+        let mut maps = maps.into_iter();
         for (name, img) in parts {
-            top = self.insert_layer(Some(top), false, name);
+            top = self.insert_layer(Some(top), false, name.clone());
             placed.push((top, img));
+            if let Some(map) = maps.next().flatten() {
+                let base = top;
+                let label: String = format!("Normales de {name}").chars().take(256).collect();
+                top = self.insert_layer(Some(base), false, label);
+                self.sprite.s.layers.iter_mut().find(|l| l.id == top).unwrap().normal_of = Some(base);
+                extra.push((top, map));
+            }
         }
-        let ids = placed.iter().map(|p| p.0).collect();
+        let ids: Vec<LayerId> = placed.iter().map(|p| p.0).collect();
+        placed.extend(extra);
         let hidden = placed.iter().find_map(|p| self.drawable(p.0).err());
         let r = match hidden {
             // Dentro de un grupo oculto no se vería lo pegado.
@@ -692,11 +933,15 @@ impl Document {
         let parts = cels
             .into_iter()
             .zip(images)
-            .map(|((image, created), img)| {
+            .zip(&layers)
+            .map(|(((image, created), img), &l)| {
                 let mut src = if (img.width, img.height) == (w, h) { img } else { rescale(&img, w, h) };
-                crate::color_mode::conform_image(&self.sprite, &mut src);
+                let map = self.sprite.is_normal_map(l);
+                if !map {
+                    crate::color_mode::conform_image(&self.sprite, &mut src);
+                }
                 let before = self.sprite.images[&image].clone();
-                Part { image, created, base: before.clone(), before, src, big: OnceCell::new() }
+                Part { layer: l, image, created, base: before.clone(), before, src, map, big: OnceCell::new() }
             })
             .collect();
         self.floating = Some(Floating {

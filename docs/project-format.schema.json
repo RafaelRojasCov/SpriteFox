@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/RafaelRojasCov/SpriteFox/docs/project-format.schema.json",
-  "title": "Manifiesto del proyecto .spritefox (v1 a v3)",
+  "title": "Manifiesto del proyecto .spritefox (v1 a v5)",
   "description": "manifest.json dentro del ZIP .spritefox. Los píxeles viven en images/<image_id>.png.",
   "type": "object",
   "additionalProperties": false,
@@ -21,9 +21,11 @@
       "enum": [
         1,
         2,
-        3
+        3,
+        4,
+        5
       ],
-      "description": "3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
+      "description": "5 si hay algún movimiento con curvas; si no, 4 si hay algún mapa de normales; si no, 3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
     },
     "app": {
       "type": "object",
@@ -303,6 +305,10 @@
           "tileset": {
             "$ref": "#/$defs/uuid",
             "description": "Solo en las capas de tipo tilemap, y obligatorio en ellas: su tileset."
+          },
+          "normal_of": {
+            "$ref": "#/$defs/uuid",
+            "description": "Solo en capas de tipo image: es el mapa de normales de esa otra capa, y no sale en el dibujo. Cada píxel guarda un vector: rojo, X (derecha); verde, Y (arriba); azul, Z (hacia quien mira)."
           },
           "reference": {
             "type": "object",
@@ -626,6 +632,121 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 32
+            }
+          }
+        }
+      }
+    },
+    "motions": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Movimientos con curvas (ver docs/movimiento.md). Solo hay campo si hay alguno; con él, format_version es 5.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "duration",
+          "tracks"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "duration": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 600,
+            "description": "Segundos."
+          },
+          "loop": {
+            "type": "boolean",
+            "default": false
+          },
+          "pivot": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "default": [
+              0.5,
+              1
+            ],
+            "description": "Punto de giro y escala como fracción del sprite: [0.5, 1] son los pies."
+          },
+          "tracks": {
+            "type": "array",
+            "description": "Una pista por propiedad, con las claves por orden de tiempo.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "prop",
+                "keys"
+              ],
+              "properties": {
+                "prop": {
+                  "enum": [
+                    "x",
+                    "y",
+                    "rotation",
+                    "scale_x",
+                    "scale_y",
+                    "opacity"
+                  ],
+                  "description": "x e y en píxeles con Y hacia arriba; rotation en grados en sentido horario; escala como factor; opacidad de 0 a 1."
+                },
+                "keys": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 512,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "t",
+                      "v"
+                    ],
+                    "properties": {
+                      "t": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Segundos desde el principio."
+                      },
+                      "v": {
+                        "type": "number",
+                        "description": "Valor en las unidades de la pista."
+                      },
+                      "in": {
+                        "type": "number",
+                        "default": 0,
+                        "description": "Pendiente con la que llega, en unidades por segundo."
+                      },
+                      "out": {
+                        "type": "number",
+                        "default": 0,
+                        "description": "Pendiente con la que sale."
+                      },
+                      "mode": {
+                        "enum": [
+                          "free",
+                          "linear",
+                          "constant"
+                        ],
+                        "default": "free",
+                        "description": "Cómo va hasta la clave siguiente: con las tangentes, en recta o a saltos."
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }

@@ -30,18 +30,21 @@ export interface NumberFieldProps {
   onValidityChange?: (valid: boolean) => void;
   /** Sin avisos de error (donde no caben): lo que se pase se ajusta y lo que no se entienda se descarta. */
   clamped?: boolean;
+  /** Cifras decimales que acepta y muestra (0 por defecto: enteros). */
+  decimals?: number;
 }
 
 export function NumberField({
   label, value, onChange, min = -Infinity, max = Infinity, unit, size = "md",
-  width = "w-16", disabled, hideLabel, onValidityChange, clamped,
+  width = "w-16", disabled, hideLabel, onValidityChange, clamped, decimals = 0,
 }: NumberFieldProps) {
   const id = useId();
   const errId = `${id}-err`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setErrorState] = useState<string | null>(null);
-  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n)));
+  const unitStep = 10 ** -decimals;
+  const clamp = (n: number) => Math.min(max, Math.max(min, Math.round(n / unitStep) * unitStep));
   const setError = (e: string | null) => {
     setErrorState(e);
     onValidityChange?.(e === null);
@@ -84,7 +87,7 @@ export function NumberField({
     const start = value;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => onChange(clamp(start + Math.round((ev.clientX - startX) / 4)));
+    const move = (ev: PointerEvent) => onChange(clamp(start + Math.round((ev.clientX - startX) / 4) * unitStep));
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -133,7 +136,7 @@ export function NumberField({
               if (e.key === "Escape") { setDraft(null); setError(null); }
               if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                 e.preventDefault();
-                const step = (e.shiftKey ? 10 : 1) * (e.key === "ArrowUp" ? 1 : -1);
+                const step = (e.shiftKey ? 10 : 1) * unitStep * (e.key === "ArrowUp" ? 1 : -1);
                 setDraft(null);
                 setError(null);
                 onChange(clamp(value + step));
@@ -222,15 +225,16 @@ export interface SliderProps {
   variant?: "line" | "bar";
   /** Color de la manija de «bar». */
   thumb?: string;
+  step?: number;
 }
 
-export function Slider({ label, value, onChange, max = 255, track, checker, disabled, variant = "line", thumb }: SliderProps) {
+export function Slider({ label, value, onChange, max = 255, track, checker, disabled, variant = "line", thumb, step = 1 }: SliderProps) {
   const bar = variant === "bar";
   return (
     <RSlider.Root
       value={[value]}
       max={max}
-      step={1}
+      step={step}
       disabled={disabled}
       onValueChange={([v]) => onChange(v)}
       className={clsx("relative flex w-full touch-none items-center select-none data-disabled:opacity-40", bar ? "h-6" : "h-4")}
