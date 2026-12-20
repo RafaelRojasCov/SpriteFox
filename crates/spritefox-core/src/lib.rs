@@ -45,6 +45,7 @@ pub mod selection;
 mod shade;
 pub mod tilemap;
 pub mod tileset_export;
+pub mod voxel;
 
 pub use document::{brush_offsets, Background, BrushShape, BrushUnit, Document, FillOpts, Ink, StrokeSettings, TagProps, Tool};
 pub use model::{ColorMode, Ids, Mask, SelectMode};

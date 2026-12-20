@@ -29,6 +29,7 @@ import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip
 import { tileCommands } from "./tiles";
 import { normalCommands } from "./normals";
 import { lightCommands } from "./light";
+import { pixel3dCommands } from "./pixel3d";
 
 export interface Command {
   id: string;
@@ -222,6 +223,7 @@ export const commands: Command[] = [
   ...tileCommands,
   ...normalCommands,
   ...lightCommands,
+  ...pixel3dCommands,
   { id: "cel.copy", label: "Copiar cel (o los elegidos)", group: "Capa", run: copyCels, enabled: hasDoc },
   { id: "cel.copyNext", label: "Duplicar el cel en el frame siguiente", group: "Capa", enabled: hasDoc, run: () => run((d) => {
     if (d.frame + 1 >= d.meta.frames.length) d.engine.frame_add(d.frame, false);

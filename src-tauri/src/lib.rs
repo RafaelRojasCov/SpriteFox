@@ -273,6 +273,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "sprite.resolution", "Resolución…", None)?,
             &item(app, "sprite.colorMode", "Modo de color…", None)?,
             &item(app, "sprite.properties", "Propiedades…", None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "sprite.to3d", "De píxel a 3D…", None)?,
         ],
     )?;
     let layer = Submenu::with_items(

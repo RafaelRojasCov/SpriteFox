@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 
 mod normals_api;
 mod tiles;
+mod voxel;
 
 fn js<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())

@@ -89,6 +89,13 @@ pub fn shade(c: Rgba, amount: f32, color: [u8; 3], s: &Shading, x: i32, y: i32) 
     out
 }
 
+/// Cuánta luz de un sol (luz paralela) recibe una superficie: `to_light` es la
+/// dirección hacia la luz. De 0 a `intensity`.
+pub fn directional(to_light: Normal, n: Normal, intensity: f32) -> f32 {
+    let facing = n[0] * to_light[0] + n[1] * to_light[1] + n[2] * to_light[2];
+    facing.max(0.0) * intensity.max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

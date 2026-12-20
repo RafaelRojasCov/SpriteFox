@@ -30,6 +30,7 @@ import { OpenDialog } from "../dialogs/OpenDialog";
 import { SaveDialog } from "../dialogs/SaveDialog";
 import { CommandPalette } from "./CommandPalette";
 import { Guide } from "./Guide";
+import { Workspace as Pixel3D } from "../pixel3d/Workspace";
 import { Engine } from "../engine/engine";
 import { claudeCall, installClaudeBridge } from "../state/claude";
 import { backupDocs, installRecovery, recoveryIdle } from "../state/recovery";
@@ -147,6 +148,7 @@ export function App() {
           <TitleBar />
           {doc ? <Editor key={doc.id} doc={doc} /> : <Home />}
         </div>
+        <Pixel3D />
         <DialogHost />
         <SaveDialog />
         <OpenDialog />
