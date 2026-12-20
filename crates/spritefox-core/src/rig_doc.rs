@@ -720,4 +720,103 @@ pub(crate) mod tests {
         d.rig_generate(0, 59, true).unwrap();
         assert!(t.elapsed().as_secs_f64() < 1.0, "{:?}", t.elapsed());
     }
+
+    fn manifest(bytes: &[u8]) -> serde_json::Value {
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        serde_json::from_reader(z.by_name("manifest.json").unwrap()).unwrap()
+    }
+
+    /// Reescribe el manifiesto de un archivo guardado (las imágenes se copian tal cual).
+    fn with_manifest(bytes: &[u8], f: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+        use std::io::{Read, Write};
+        let mut json = manifest(bytes);
+        f(&mut json);
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut out = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(std::io::Cursor::new(&mut out));
+            for i in 0..z.len() {
+                let mut e = z.by_index(i).unwrap();
+                let name = e.name().unwrap().to_string();
+                let mut data = Vec::new();
+                e.read_to_end(&mut data).unwrap();
+                w.start_file(&name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.write_all(if name == "manifest.json" { json.to_string().into_bytes() } else { data }.as_slice()).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn rig_round_trips() {
+        let (mut d, a, _) = rigged_empty();
+        let ids: Vec<BoneId> = d.rig().unwrap().bones.iter().map(|b| b.id).collect();
+        d.rig_set_parent(ids[1], Some(ids[0])).unwrap();
+        d.rig_set_key(2, ids[0], 33.5, 1, -2, Ease::Hold).unwrap();
+        d.rig_set_method(Method::Shear).unwrap();
+        d.rig_generate(0, 2, false).unwrap();
+        let bytes = d.save_bytes().unwrap();
+        assert_eq!(manifest(&bytes)["format_version"], 6);
+        let mut back = crate::open_bytes(&bytes, 9).unwrap();
+        let (r, r2) = (d.rig().unwrap(), back.rig().unwrap());
+        assert_eq!((r2.rest_frame, r2.method, r2.bones.len(), r2.keys.len(), r2.stamps.len()), (r.rest_frame, r.method, 2, 1, r.stamps.len()));
+        assert_eq!(r2.keys[0].angle, 33.5);
+        assert_eq!(r2.bones.iter().map(|b| b.joint).collect::<Vec<_>>(), r.bones.iter().map(|b| b.joint).collect::<Vec<_>>());
+        assert_eq!(r2.bones[1].parent, Some(r2.bones[0].id));
+        // Las huellas siguen valiendo: nada retocado hasta que se retoca.
+        assert!(back.rig_touched(0, 2).is_empty());
+        let name = d.sprite.layer(a).unwrap().name.clone();
+        let a2 = back.sprite.s.layers.iter().find(|l| l.name == name).unwrap().id;
+        back.set_pixels(a2, 1, &[(0, 0, [1, 2, 3, 255])], "retoque").unwrap();
+        assert_eq!(back.rig_touched(0, 2), vec![1]);
+    }
+
+    #[test]
+    fn no_rig_keeps_old_version_and_bytes() {
+        let (mut d, _, _) = leg_doc();
+        d.motion_add_preset("bounce", crate::motion::Params::defaults("bounce")).unwrap();
+        let one = d.save_bytes().unwrap();
+        let m = manifest(&one);
+        assert_eq!(m["format_version"], 5);
+        assert!(m.get("rig").is_none());
+        // Mismos campos que antes del esqueleto.
+        let keys: Vec<String> = m.as_object().unwrap().keys().cloned().collect();
+        assert_eq!(keys, ["app", "cels", "format_version", "frames", "images", "layers", "motions", "palette", "sprite", "tags"]);
+    }
+
+    #[test]
+    fn broken_rig_is_cleaned_on_open() {
+        let (mut d, _, _) = rigged();
+        let ids: Vec<BoneId> = d.rig().unwrap().bones.iter().map(|b| b.id).collect();
+        d.rig_set_parent(ids[1], Some(ids[0])).unwrap();
+        d.rig_set_key(1, ids[1], 10.0, 0, 0, Ease::Smooth).unwrap();
+        let bytes = d.save_bytes().unwrap();
+        let broken = with_manifest(&bytes, |m| {
+            let r = &mut m["rig"];
+            r["rest_frame"] = serde_json::json!(99);
+            // Ciclo: la primera cuelga de la segunda, que ya cuelga de la primera.
+            r["bones"][0]["parent"] = r["bones"][1]["id"].clone();
+            let mut ghost = r["bones"][1].clone();
+            ghost["id"] = serde_json::json!(50);
+            ghost["layer"] = serde_json::json!("00000000-0000-4000-8000-000000000000");
+            r["bones"].as_array_mut().unwrap().push(ghost);
+            r["keys"].as_array_mut().unwrap().push(serde_json::json!({"frame": 1, "bone": 50, "angle": 5.0, "dx": 0, "dy": 0, "ease": "linear"}));
+        });
+        let back = crate::open_bytes(&broken, 4).unwrap();
+        let r = back.rig().unwrap();
+        assert_eq!(r.rest_frame, 0);
+        assert_eq!(r.bones.len(), 2);
+        assert_eq!(r.keys.len(), 1);
+        // Sin ciclo: alguna pieza queda sin padre y la pose se calcula.
+        assert!(r.bones.iter().any(|b| b.parent.is_none()));
+        let _ = crate::rig::world_pose(r, 1, &back.frame_ms(), None);
+    }
+
+    #[test]
+    fn newer_version_still_rejected() {
+        let (mut d, _, _) = rigged();
+        let bytes = with_manifest(&d.save_bytes().unwrap(), |m| m["format_version"] = serde_json::json!(7));
+        assert!(crate::open_bytes(&bytes, 4).is_err());
+    }
 }

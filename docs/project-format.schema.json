@@ -23,9 +23,10 @@
         2,
         3,
         4,
-        5
+        5,
+        6
       ],
-      "description": "5 si hay algún movimiento con curvas; si no, 4 si hay algún mapa de normales; si no, 3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
+      "description": "6 si hay esqueleto; si no, 5 si hay algún movimiento con curvas; si no, 4 si hay algún mapa de normales; si no, 3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
     },
     "app": {
       "type": "object",
@@ -746,6 +747,139 @@
                     }
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "rig": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Esqueleto para animar por piezas. Solo hay campo si hay esqueleto; con él, format_version es 6. Ángulos en grados, en sentido horario; posiciones en píxeles finos.",
+      "required": [
+        "rest_frame",
+        "method",
+        "bones"
+      ],
+      "properties": {
+        "rest_frame": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "El frame de reposo: el dibujo de cada pieza sale de ahí."
+        },
+        "method": {
+          "enum": [
+            "nearest",
+            "rotsprite",
+            "shear",
+            "dominant",
+            "edges"
+          ],
+          "description": "Cómo se giran las piezas."
+        },
+        "bones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "layer",
+              "joint"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "layer": {
+                "$ref": "#/$defs/uuid",
+                "description": "La capa de la pieza."
+              },
+              "parent": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "El hueso del que cuelga; sin campo, es raíz."
+              },
+              "joint": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "La articulación en el frame de reposo (x, y)."
+              }
+            }
+          }
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "frame",
+              "bone",
+              "angle"
+            ],
+            "properties": {
+              "frame": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "bone": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "angle": {
+                "type": "number",
+                "description": "Giro respecto del padre."
+              },
+              "dx": {
+                "type": "integer",
+                "default": 0
+              },
+              "dy": {
+                "type": "integer",
+                "default": 0
+              },
+              "ease": {
+                "enum": [
+                  "smooth",
+                  "linear",
+                  "hold"
+                ],
+                "default": "smooth",
+                "description": "Cómo se va de esta clave a la siguiente del mismo hueso."
+              }
+            }
+          }
+        },
+        "stamps": {
+          "type": "array",
+          "description": "Huella de cada cel generado, para reconocer los retocados a mano.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "layer",
+              "frame",
+              "hash"
+            ],
+            "properties": {
+              "layer": {
+                "$ref": "#/$defs/uuid"
+              },
+              "frame": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$",
+                "description": "FNV-1a de 64 bits del cel, en hexadecimal."
               }
             }
           }
