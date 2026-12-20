@@ -6,7 +6,7 @@
 //! `rotate_hq`); posiciones en píxeles finos (con sub-píxeles); el tiempo de un
 //! frame es la suma de las duraciones de los anteriores, en milisegundos.
 
-use crate::model::{FrameIdx, Image, LayerId};
+use crate::model::{FrameIdx, Image, LayerId, Structure};
 use crate::motion::hermite;
 use crate::rotate_hq::{Cleanup, Method, Prepared};
 use serde::{Deserialize, Serialize};
@@ -119,6 +119,34 @@ pub fn local_pose(keys: &[PoseKey], bone: BoneId, frame: FrameIdx, frame_ms: &[u
         };
     }
     out(v)
+}
+
+/// Quita las piezas de esas capas (se borraron): sus hijas cuelgan del padre
+/// de la borrada. Sin piezas, el esqueleto se va.
+pub(crate) fn drop_layers(s: &mut Structure, gone: &[LayerId]) {
+    let Some(r) = s.rig.as_mut() else { return };
+    let removed: Vec<(BoneId, Option<BoneId>)> = r.bones.iter().filter(|b| gone.contains(&b.layer)).map(|b| (b.id, b.parent)).collect();
+    if removed.is_empty() {
+        return;
+    }
+    let up = |mut p: Option<BoneId>| {
+        while let Some(id) = p {
+            match removed.iter().find(|(r, _)| *r == id) {
+                Some((_, next)) => p = *next,
+                None => break,
+            }
+        }
+        p
+    };
+    for b in r.bones.iter_mut() {
+        b.parent = up(b.parent);
+    }
+    r.bones.retain(|b| !gone.contains(&b.layer));
+    r.keys.retain(|k| !removed.iter().any(|(id, _)| *id == k.bone));
+    r.stamps.retain(|st| !gone.contains(&st.layer));
+    if r.bones.is_empty() {
+        s.rig = None;
+    }
 }
 
 /// Gira (x, y) `deg` grados en sentido horario en pantalla (y hacia abajo).

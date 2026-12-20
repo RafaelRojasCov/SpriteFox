@@ -1636,6 +1636,7 @@ impl Document {
             }
             sp.s.layers.retain(|l| !gone.contains(&l.id));
             sp.s.cels.retain(|(l, _), _| !gone.contains(l));
+            crate::rig::drop_layers(&mut sp.s, &gone);
         });
         Ok(())
     }
