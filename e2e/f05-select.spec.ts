@@ -179,7 +179,8 @@ test.describe("F05 Seleccionar y transformar", () => {
     await app.page.keyboard.press("Meta+a");
     expect(await sel(app)).toEqual({ x: 8, y: 0, w: 8, h: 16 });
     await app.page.keyboard.press("Enter");
-    expect(await sel(app)).toBeNull();
+    // El comando se ejecuta cuando la paleta ya se ha cerrado.
+    await expect.poll(() => sel(app)).toBeNull();
   });
 
   test("F05-E3 pintar y rellenar solo dentro de la selección", async ({ app }) => {
