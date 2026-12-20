@@ -86,6 +86,7 @@ export type DialogState =
   | { kind: "claudeHelp" }
   | { kind: "palette" }
   | { kind: "colorMode" }
+  | { kind: "rotateHq" }
   | { kind: "history" }
   | { kind: "recovery" };
 

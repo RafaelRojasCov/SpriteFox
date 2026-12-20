@@ -1,4 +1,5 @@
 /** Barra de contexto (S06): opciones de la herramienta activa, rejillas y papel cebolla. */
+import { floatTurn, setFloatTurn } from "../state/floatTurn";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check, CircleHelp, Contrast, Droplet, FlipHorizontal2, Focus, Grid3x3, PictureInPicture2, SlidersHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Stamp, X } from "lucide-react";
 import { useShortcuts } from "../commands/registry";
@@ -522,14 +523,15 @@ export function ContextBar({ doc }: { doc: Doc }) {
           <Segmented
             size="sm"
             label="Giro"
-            title="Rápido copia cada píxel tal cual. RotSprite suaviza los bordes sin añadir colores."
-            value={s.rotsprite ? "rotsprite" : "fast"}
+            title="Rápido copia cada píxel tal cual. RotSprite suaviza los bordes sin añadir colores. Cizalla desliza filas y columnas sin perder ni mezclar píxeles. Dominante elige el color de más área."
+            value={floatTurn() ?? (s.rotsprite ? "rotsprite" : "fast")}
             onChange={(v) => {
+              setFloatTurn(v === "shear" || v === "dominant" ? v : null);
               set({ rotsprite: v === "rotsprite" });
               setFloating(doc, doc.meta.floating!);
               refresh(doc.id);
             }}
-            items={[{ value: "fast", label: "Rápido" }, { value: "rotsprite", label: "RotSprite" }]}
+            items={[{ value: "fast", label: "Rápido" }, { value: "rotsprite", label: "RotSprite" }, { value: "shear", label: "Cizalla" }, { value: "dominant", label: "Dominante" }]}
           />
         </>
       ) : t === "marquee" ? (

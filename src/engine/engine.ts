@@ -158,6 +158,8 @@ export interface Transform {
   flip_y: boolean;
   /** Giro suavizado (RotSprite). Lo pone `setFloating`. */
   rotsprite?: boolean;
+  /** Otro método de giro: «shear» o «dominant». Lo pone `setFloating`. */
+  hq?: string | null;
 }
 
 /** Lo que ocupa el sprite al enseñarlo, en píxeles cuadrados: uno 2:1 cuenta el doble a lo ancho. */
