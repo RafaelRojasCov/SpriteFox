@@ -95,6 +95,80 @@ function toRgba(grid: number[][], w: number, h: number, pal: string[], name: str
   return out;
 }
 
+/** Qué celdas de la vista puede ocupar el objeto según el frente. */
+function maskOf(s: Session, id: number, w: number, h: number): boolean[] {
+  const [fw, fh] = [s.voxel.width(), s.voxel.height()];
+  const fr = s.voxel.view(0)!;
+  const { rows, cols } = occupied(fr, fw, fh);
+  const m = new Array<boolean>(w * h).fill(false);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      m[y * w + x] = id === 1 ? fr[(y * fw + (fw - 1 - x)) * 4 + 3] > 0 : id === 2 || id === 3 ? rows[y] : cols[x];
+    }
+  }
+  return m;
+}
+
+const MAX_OUTSIDE = 0.2;
+
+/**
+ * Una imagen generada → vista: recorta al contenido, la ajusta al hueco permitido (nearest),
+ * pasa los colores a la paleta y corta lo que sale de la silueta. Con demasiado fuera, o casi
+ * vacía, se rechaza.
+ */
+export function fitToMask(rgba: Uint8Array, bw: number, bh: number, mask: boolean[], w: number, h: number, pal: string[], name: string): Uint8Array {
+  let x0 = bw, y0 = bh, x1 = -1, y1 = -1;
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (rgba[(y * bw + x) * 4 + 3] >= 128) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const useless = new Error(`La imagen de la vista «${name}» no sirve: no se distingue el objeto del fondo. No se cambió nada ni se pidieron más vistas.`);
+  if (x1 < 0) throw useless;
+  let mx0 = w, my0 = h, mx1 = -1, my1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { mx0 = Math.min(mx0, x); mx1 = Math.max(mx1, x); my0 = Math.min(my0, y); my1 = Math.max(my1, y); }
+  if (mx1 < 0) throw useless;
+  const [cw, ch, mw, mh] = [x1 - x0 + 1, y1 - y0 + 1, mx1 - mx0 + 1, my1 - my0 + 1];
+  const rgb = pal.map(unhex);
+  const out = new Uint8Array(w * h * 4);
+  let opaque = 0, outside = 0;
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) {
+      const sx = x0 + Math.min(cw - 1, Math.floor(((x + 0.5) * cw) / mw));
+      const sy = y0 + Math.min(ch - 1, Math.floor(((y + 0.5) * ch) / mh));
+      const i = (sy * bw + sx) * 4;
+      if (rgba[i + 3] < 128) continue;
+      opaque++;
+      const [gx, gy] = [mx0 + x, my0 + y];
+      if (!mask[gy * w + gx]) { outside++; continue; }
+      let best = 0, bd = Infinity;
+      rgb.forEach((c, k) => { const d = (c[0] - rgba[i]) ** 2 + (c[1] - rgba[i + 1]) ** 2 + (c[2] - rgba[i + 2]) ** 2; if (d < bd) { bd = d; best = k; } });
+      out.set([...rgb[best], 255], (gy * w + gx) * 4);
+    }
+  }
+  if (!opaque || outside / opaque > MAX_OUTSIDE) {
+    throw new Error(`La imagen de la vista «${name}» no cuadra con la silueta del frente (${Math.round((100 * outside) / Math.max(1, opaque))} % fuera). No se cambió nada ni se pidieron más vistas.`);
+  }
+  // Líneas que el frente exige y quedaron vacías: se repiten desde la más cercana con contenido.
+  const need = (x: number, y: number) => mask[y * w + x];
+  const has = (x: number, y: number) => out[(y * w + x) * 4 + 3] > 0;
+  const fill = (lines: number, across: number, at: (l: number, a: number) => [number, number]) => {
+    const full = Array.from({ length: lines }, (_, l) => Array.from({ length: across }, (_, a) => at(l, a)).some(([x, y]) => has(x, y)));
+    const wanted = Array.from({ length: lines }, (_, l) => Array.from({ length: across }, (_, a) => at(l, a)).some(([x, y]) => need(x, y)));
+    const given = full.filter((v, l) => v && wanted[l]).length;
+    if (given < 0.6 * wanted.filter(Boolean).length) return;
+    for (let l = 0; l < lines; l++) {
+      if (!wanted[l] || full[l]) continue;
+      let src = -1;
+      for (let d = 1; d < lines && src < 0; d++) for (const c of [l - d, l + d]) if (c >= 0 && c < lines && full[c]) { src = c; break; }
+      if (src < 0) continue;
+      for (let a = 0; a < across; a++) {
+        const [x, y] = at(l, a), [sx, sy] = at(src, a);
+        if (need(x, y) && has(sx, sy)) out.copyWithin((y * w + x) * 4, (sy * w + sx) * 4, (sy * w + sx) * 4 + 4);
+      }
+    }
+  };
+  fill(h, w, (l, a) => [a, l]);
+  fill(w, h, (l, a) => [l, a]);
+  return out;
+}
+
 const SYSTEM = "Eres un ayudante de pixel art. Contestas solo con JSON, sin texto alrededor.";
 
 /** Pide las vistas `faces` (índices de FACES, sin el frente) a partir del frente. Cancelable con `signal`. */
@@ -123,14 +197,20 @@ export async function requestViews(faces: number[], signal: AbortSignal): Promis
     });
     for (const f of faces) views[FACES[f].key] = toRgba(out.views[FACES[f].key], s.voxel.view_w(f), s.voxel.view_h(f), pal, FACES[f].name.toLowerCase());
   } else {
+    // Una vista a la vez: si la primera no sirve, no se pagan las demás.
     for (const f of faces) {
       const [vw, vh] = [s.voxel.view_w(f), s.voxel.view_h(f)];
       const png = await generateImage({
         prompt: `Pixel art, ${FACES[f].key} view of this same object, flat colors, no anti-aliasing, plain background.`,
         reference: front, width: vw, height: vh, signal,
       });
-      const rgba = Engine.pixelize(png, JSON.stringify({ width: vw, height: vh, remove_background: true, palette: pal, max_colors: 0 }));
-      views[FACES[f].key] = new Uint8Array(rgba);
+      if (signal.aborted) throw new DOMException("Cancelado.", "AbortError");
+      const k = 4;
+      const big = new Uint8Array(Engine.pixelize(png, JSON.stringify({ width: vw * k, height: vh * k, remove_background: true, palette: [], max_colors: 64 })));
+      const name = FACES[f].name.toLowerCase();
+      const fitted = fitToMask(big, vw * k, vh * k, maskOf(s, f, vw, vh), vw, vh, pal, name);
+      checkSilhouette(s, FACES[f].key, f, fitted);
+      views[FACES[f].key] = fitted;
     }
   }
   if (signal.aborted) throw new DOMException("Cancelado.", "AbortError");

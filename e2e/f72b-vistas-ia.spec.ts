@@ -6,11 +6,11 @@ import { expect, test, type App } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /** Transporte de mentira; `window.__reply(prompt)` decide la respuesta y `window.__gate` la retrasa. */
-async function fake(app: App, key = true) {
-  await app.page.evaluate((k) => {
+async function fake(app: App, key = true, vision = true) {
+  await app.page.evaluate(([k, v]) => {
     const w = window as any;
     const log = (w.__ai = { chats: 0, images: 0, cancelled: [] as number[], prompts: [] as string[], pending: new Map<number, (e: Error) => void>() });
-    const info = (id: string, name: string, host: string, img: boolean) => ({ id, name, host, chat: true, vision: true, image: img, needs_key: true, has_key: k, consent: true, error: null });
+    const info = (id: string, name: string, host: string, img: boolean) => ({ id, name, host, chat: true, vision: v as boolean, image: img, needs_key: true, has_key: k as boolean, consent: true, error: null });
     w.__spritefox.ai.setTransport({
       available: true,
       status: async () => [info("claude", "Claude", "api.anthropic.com", false), info("openai", "OpenAI", "api.openai.com", true)],
@@ -21,10 +21,10 @@ async function fake(app: App, key = true) {
         if (w.__gate) await new Promise<void>((res, rej) => { log.pending.set(job, rej); w.__gate.then(res); });
         return w.__reply(args.prompt);
       },
-      image: () => { log.images++; return Promise.reject(new Error("no image")); },
+      image: async () => { log.images++; return { png: await w.__png(), mime: "image/png" }; },
       cancel: async (job: number) => { log.cancelled.push(job); log.pending.get(job)?.(new Error("cancelado")); },
     });
-  }, key);
+  }, [key, vision] as const);
   await app.page.evaluate(() => (window as any).__spritefox.ai.refreshProviders());
 }
 
@@ -43,12 +43,32 @@ const reply = (page: Page, mode: "good" | "size" | "color" | "json" | "silhouett
     };
   }, mode);
 
+/** Imágenes de mentira para el proveedor que solo genera imágenes. */
+const pngs = (page: Page, mode: "margin" | "opaque" | "empty") =>
+  page.evaluate((m) => {
+    (window as any).__png = async () => {
+      const c = document.createElement("canvas");
+      c.width = 96; c.height = 96;
+      const g = c.getContext("2d")!;
+      if (m === "opaque") { g.fillStyle = "#c04030"; g.fillRect(0, 0, 96, 96); }
+      if (m === "margin") {
+        // Con margen transparente; el objeto (8×8 con la esquina de arriba a la izquierda cortada) ocupa el centro.
+        g.fillStyle = "#c04030"; g.fillRect(24, 24, 48, 48);
+        g.clearRect(24, 24, 24, 24);
+      }
+      const b = await new Promise<Blob>((r) => c.toBlob((x) => r(x!), "image/png"));
+      const u = new Uint8Array(await b.arrayBuffer());
+      let t = ""; u.forEach((v) => (t += String.fromCharCode(v)));
+      return btoa(t);
+    };
+  }, mode);
+
 const rect = (app: App) =>
   app.page.evaluate(() => {
     const s = (window as any).__spritefox.useApp.getState();
     const d = s.docs.find((x: any) => x.id === s.activeId);
     const st = JSON.stringify({ tool: "pencil", color: "#d94a3dff", size: 1, shape: "square", angle: 0, unit: "pixel", pixel_perfect: false, filled: false });
-    for (let y = 2; y < 10; y++) for (let x = 4; x < 12; x++) { d.engine.stroke_begin(d.layer, 0, st, x, y); d.engine.stroke_end(); }
+    for (let y = 2; y < 10; y++) for (let x = 4; x < 12; x++) { if (x >= 8 && y < 6) continue; d.engine.stroke_begin(d.layer, 0, st, x, y); d.engine.stroke_end(); }
   });
 
 const drawn = (page: Page) => page.evaluate(() => { const v = (window as any).__p3.session().voxel; return [0, 1, 2, 3, 4, 5].map((i) => v.is_drawn(i)); });
@@ -243,4 +263,34 @@ test.describe("F72b · Vistas con IA", () => {
     expect((await app.meta()).frames.length).toBe(frames);
     await expect(ws(app)).toBeVisible();
   });
+
+  test("F72b-I1 proveedor solo de imágenes: se dice cuántas peticiones, y con margen entra", async ({ app }) => {
+    await app.newSprite(16, 16);
+    await rect(app);
+    await fake(app, true, false);
+    await pngs(app.page, "margin");
+    await app.command("De píxel a 3D");
+    await ws(app).getByTestId("p3-ai").click();
+    await expect(dlg(app).getByTestId("p3-ai-count")).toContainText("se harán 5 peticiones");
+    await dlg(app).getByTestId("p3-ai-ask").click();
+    await expect(dlg(app).getByTestId("p3-ai-preview")).toBeVisible();
+    expect(await app.page.evaluate(() => (window as any).__ai.images)).toBe(5);
+    await dlg(app).getByTestId("p3-ai-accept").click();
+    expect(await drawn(app.page)).toEqual([true, true, true, true, true, true]);
+  });
+
+  for (const mode of ["opaque", "empty"] as const) {
+    test(`F72b-I2 imagen ${mode}: se rechaza con una sola petición y sin cambios`, async ({ app }) => {
+      await app.newSprite(16, 16);
+      await rect(app);
+      await fake(app, true, false);
+      await pngs(app.page, mode);
+      await app.command("De píxel a 3D");
+      await ws(app).getByTestId("p3-ai").click();
+      await dlg(app).getByTestId("p3-ai-ask").click();
+      await expect(dlg(app).getByTestId("p3-ai-error")).toContainText("No se cambió nada ni se pidieron más vistas");
+      expect(await app.page.evaluate(() => (window as any).__ai.images)).toBe(1);
+      expect(await drawn(app.page)).toEqual([true, false, false, false, false, false]);
+    });
+  }
 });
