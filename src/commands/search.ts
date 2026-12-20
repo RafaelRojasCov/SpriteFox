@@ -207,6 +207,7 @@ export const MENU: Record<string, string> = Object.fromEntries(
     Capa: "layer.new layer.newTilemap layer.newPattern layer.addReference layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip layer.normalsCreate layer.normalsImport view.normals layer.normalsInvertY layer.normalsClear",
     Frame: "frame.new frame.newEmpty frame.copy frame.delete frame.properties tag.loop tag.new motion.open frame.play",
     Ver: "view.grids view.snap view.onion view.thumbnails view.silhouette view.preview view.tiled view.flip view.zoomIn view.zoomOut view.zoomFit",
+    IA: "ai.generate ai.chat ai.settings",
     Ayuda: "help.shortcuts help.guide help.claude view.palette",
   }).flatMap(([menu, ids]) => ids.split(" ").map((id) => [id, menu])),
 );
@@ -223,9 +224,9 @@ const TILESET = "Panel del tileset, a la derecha, con una capa de tiles";
 
 /** En qué parte de la ventana está. */
 const PLACE: Record<string, string> = {
-  "ai.generate": "Solo en la paleta de comandos (⌘K); sin clave lleva a Ajustes › Proveedores de IA",
-  "ai.chat": "Solo en la paleta de comandos (⌘K); sin clave lleva a Ajustes › Proveedores de IA",
-  "ai.settings": "Ajustes, botón «Proveedores de IA…»; también en la paleta (⌘K)",
+  "ai.generate": "Sin clave, abre Ajustes › Proveedores de IA",
+  "ai.chat": "Sin clave, abre Ajustes › Proveedores de IA",
+  "ai.settings": "Ajustes, botón «Proveedores de IA…»",
   "file.exportTileset": "Archivo, junto a Exportar sprite sheet",
   "file.close": "Cruz de la pestaña",
   "edit.swapColors": "Flechas junto a los dos colores, a la derecha",

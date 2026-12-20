@@ -262,6 +262,23 @@ test.describe("F73 · IA", () => {
     expect(await app.page.evaluate(() => (window as any).__ai.chats)).toBe(8);
   });
 
+  test("F73-P1 · «IA requerida» solo en lo que exige una API y todo está en el menú IA", async ({ app }) => {
+    await openSprite(app);
+    await app.key("Meta+k");
+    await app.page.keyboard.type("ia");
+    const opts = app.page.getByRole("option");
+    await expect(opts.filter({ hasText: "Generar con IA" })).toContainText("IA requerida");
+    await expect(opts.filter({ hasText: "Asistente de dibujo" })).toContainText("IA requerida");
+    await expect(opts.filter({ hasText: /^Proveedores de IA/ })).not.toContainText("IA requerida");
+    await app.page.keyboard.press("Escape");
+    for (const q of ["Aplicar la luz", "Movimiento", "Crear mapa de normales"]) {
+      await app.key("Meta+k");
+      await app.page.keyboard.type(q);
+      await expect(opts.first()).not.toContainText("IA requerida");
+      await app.page.keyboard.press("Escape");
+    }
+  });
+
   for (const theme of ["light", "dark"] as const) {
     test(`F73-A1 · accesibilidad de Ajustes › IA y Generar (${theme})`, async ({ app }) => {
       await app.page.emulateMedia({ colorScheme: theme });

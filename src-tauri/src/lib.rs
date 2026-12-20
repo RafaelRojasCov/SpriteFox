@@ -344,6 +344,17 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::fullscreen(app, Some("Pantalla completa"))?,
         ],
     )?;
+    let ai = Submenu::with_items(
+        app,
+        "IA",
+        true,
+        &[
+            &item(app, "ai.generate", "Generar con IA…", None)?,
+            &item(app, "ai.chat", "Asistente de dibujo…", None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "ai.settings", "Proveedores de IA…", None)?,
+        ],
+    )?;
     let window = Submenu::with_items(app, "Ventana", true, &[&PredefinedMenuItem::minimize(app, Some("Minimizar"))?, &PredefinedMenuItem::maximize(app, Some("Zoom"))?])?;
     let help = Submenu::with_items(app, "Ayuda", true, &[
             &item(app, "view.palette", "Buscar un comando…", None)?,
@@ -351,7 +362,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "help.claude", "Usar SpriteFox con Claude (MCP)", None)?,
             &item(app, "help.shortcuts", "Atajos de teclado", Some("CmdOrCtrl+Alt+Shift+K"))?,
         ])?;
-    Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &window, &help])
+    Menu::with_items(app, &[&app_menu, &file, &edit, &select, &sprite, &layer, &frame, &view, &ai, &window, &help])
 }
 
 /// Lo que macOS ha pedido abrir (doble clic en el Finder, «Abrir con»…) y el

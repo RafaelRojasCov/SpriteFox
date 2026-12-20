@@ -91,7 +91,7 @@ export function LightPanel({ doc }: { doc: Doc }) {
   const list = presets(Engine);
   const set = setLight;
   return (
-    <section aria-label="Luz" className="flex max-h-[60%] shrink flex-col gap-2.5 overflow-y-auto border-t border-l border-border bg-surface p-2 *:shrink-0">
+    <section aria-label="Luz" className="flex max-h-[60%] shrink flex-col gap-2.5 [@media(max-height:700px)]:max-h-[85%] overflow-y-auto border-t border-l border-border bg-surface p-2 *:shrink-0">
       <header className="flex h-6 items-center gap-1.5">
         <Lightbulb size={14} aria-hidden className="shrink-0 text-text-muted" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-medium">Luz</h2>
@@ -195,15 +195,15 @@ export function LightBar({ doc }: { doc: Doc }) {
   if (!l) return null;
   const set = (p: Parameters<typeof patchLight>[1]) => patchLight(doc, p);
   return (
-    <>
-      <NumberField label="Intensidad" unit="%" size="sm" width="w-16" value={Math.round(l.intensity * 100)} min={0} max={200} onChange={(v) => set({ intensity: v / 100 })} />
-      <NumberField label="Alcance" unit="px" size="sm" width="w-16" value={Math.round(l.radius)} min={1} max={Math.max(2048, side(doc) * 4)} onChange={(v) => set({ radius: v })} />
-      <NumberField label="Altura" unit="px" size="sm" width="w-16" value={Math.round(l.height)} min={0} max={2048} onChange={(v) => set({ height: v })} />
-      <IconButton label="Seguir el ratón" description="El foco elegido va tras el puntero" tooltipSide="bottom" toggle active={s.follow} onClick={() => setLight({ follow: !s.follow })}>
+    <div className="flex items-center gap-3 @max-[44rem]/bar:gap-2">
+      <NumberField label="Intensidad" unit="%" size="sm" width="w-14" value={Math.round(l.intensity * 100)} min={0} max={200} onChange={(v) => set({ intensity: v / 100 })} />
+      <NumberField label="Alcance" unit="px" size="sm" width="w-14 @max-[44rem]/bar:w-12" value={Math.round(l.radius)} min={1} max={Math.max(2048, side(doc) * 4)} onChange={(v) => set({ radius: v })} />
+      <NumberField label="Altura" unit="px" size="sm" width="w-14 @max-[44rem]/bar:w-12" value={Math.round(l.height)} min={0} max={2048} onChange={(v) => set({ height: v })} />
+      <IconButton label="Seguir el ratón" description="El foco elegido va tras el puntero" tooltipSide="bottom" className="@max-[44rem]/bar:hidden" toggle active={s.follow} onClick={() => setLight({ follow: !s.follow })}>
         <Lightbulb size={16} />
       </IconButton>
-      <span className="truncate text-sm text-text-muted">Arrastra la esfera; el borde cambia el alcance; ⌥ y arrastrar, la altura.</span>
-    </>
+      <span className="truncate text-sm text-text-muted @max-[56rem]/bar:hidden">Arrastra la esfera; el borde cambia el alcance; ⌥ y arrastrar, la altura.</span>
+    </div>
   );
 }
 
@@ -215,7 +215,7 @@ export function LightApply() {
     <div className="flex shrink-0 items-center gap-1 pl-2.5">
       {problem ? <span role="status" className="max-w-48 truncate text-sm text-danger" title={problem}>{problem}</span> : null}
       <Button size="sm" variant="ghost" aria-label="Descartar la luz" title="Descartar (Esc): el dibujo sigue como estaba" onClick={() => discardLight()}>
-        <X size={14} aria-hidden /><span className="hidden @min-[36rem]/bar:inline">Descartar</span><kbd className="hidden text-text-muted @min-[48rem]/bar:inline">Esc</kbd>
+        <X size={14} aria-hidden /><span className="hidden @min-[44rem]/bar:inline">Descartar</span><kbd className="hidden text-text-muted @min-[48rem]/bar:inline">Esc</kbd>
       </Button>
       <Button size="sm" aria-label="Aplicar la luz" title={`Aplicar (${k("light.apply") || "↩"})`} onClick={() => applyLight()}>
         <Check size={14} aria-hidden /><span className="hidden @min-[36rem]/bar:inline">Aplicar</span><kbd className="hidden opacity-70 @min-[48rem]/bar:inline">↩</kbd>

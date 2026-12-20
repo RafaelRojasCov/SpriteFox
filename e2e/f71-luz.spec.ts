@@ -309,4 +309,18 @@ test.describe("F71 Luz sobre el lienzo", () => {
     await startLight(app);
     expect(await app.axe("luz")).toEqual([]);
   });
+
+  test("F71-P1 a 960×600 la barra de opciones enseña Intensidad, Alcance y Altura enteras", async ({ app, page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await app.newSprite(32, 32);
+    await startLight(app);
+    const bar = page.getByRole("toolbar", { name: "Opciones de Luz" });
+    for (const name of ["Intensidad", "Alcance", "Altura"]) {
+      const field = bar.getByRole("spinbutton", { name });
+      await expect(field).toBeVisible();
+      const [f, b] = await Promise.all([field.evaluate((e) => e.closest("div")!.getBoundingClientRect().right), bar.evaluate((e) => e.querySelector("[role=toolbar] > div, :scope > div")!.getBoundingClientRect().right)]);
+      expect(f, `${name} cabe en la zona de opciones`).toBeLessThanOrEqual(b - 4);
+    }
+    await expect(page.getByRole("button", { name: "Aplicar la luz" })).toBeVisible();
+  });
 });
