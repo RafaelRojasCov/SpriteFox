@@ -11,6 +11,9 @@ import { ViewEditor } from "./ViewEditor";
 import { SunPad, Viewport } from "./Viewport";
 import { addAsLayer, makeTurns, newSprite, openModel, saveGlb, saveModel } from "./outputs";
 import { say } from "../state/store";
+import { viewsAiJustClosed } from "./ai";
+import { AiViewsButton, AiViewsDialog, FitDialog } from "./AiViewsDialog";
+
 
 const TOOLS: { id: ToolId; label: string; icon: ReactNode }[] = [
   { id: "pencil", label: "Lápiz", icon: <Pencil size={15} /> },
@@ -236,7 +239,7 @@ export function Workspace() {
     if (!open) return;
     const h = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape" && !document.querySelector("[role=menu],[role=listbox],[role=alertdialog]")) {
+      if (e.key === "Escape" && !viewsAiJustClosed() && !document.querySelector("[role=menu],[role=listbox],[role=alertdialog],[role=dialog]:not([data-testid=pixel3d])")) {
         e.preventDefault();
         closePixel3D();
       } else if (mod && e.key.toLowerCase() === "z" && !(e.target instanceof HTMLInputElement)) {
@@ -284,6 +287,7 @@ export function Workspace() {
         <aside aria-label="Vistas y forma" className="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border">
           <Section title="Vistas"><FaceList s={s} /></Section>
           <Section title="Forma"><Params s={s} /></Section>
+          <Section title="Vistas con IA"><AiViewsButton /></Section>
         </aside>
 
         <main aria-label="Dibujo de la vista" className="flex min-w-0 flex-1 flex-col items-center gap-3 overflow-y-auto px-3 py-3">
@@ -307,6 +311,8 @@ export function Workspace() {
         </aside>
       </div>
 
+      <AiViewsDialog s={s} />
+      <FitDialog />
       <footer className="flex h-12 shrink-0 items-center gap-2 border-t border-border px-3">
         <Button variant="primary" data-testid="p3-add-layer" onClick={addAsLayer}>Añadir como capa</Button>
         <Button data-testid="p3-new-sprite" onClick={newSprite}>Nuevo sprite</Button>
