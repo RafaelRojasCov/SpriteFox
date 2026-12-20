@@ -70,6 +70,12 @@ export async function refreshProviders() {
 
 const usable = (p: ProviderInfo) => !p.needs_key || p.has_key;
 
+const modelFor = (id: string, use: "chat" | "image", prefs: Prefs) => prefs.models[id]?.[use] || SUGGESTED[id]?.[use] || "";
+
+/** ¿Está todo puesto (clave, dirección y modelo) para usar este proveedor en esto? */
+export const ready = (p: ProviderInfo, use: "chat" | "image", prefs: Prefs) =>
+  p[use] && usable(p) && (p.id !== "custom" || !!prefs.customUrl) && !!modelFor(p.id, use, prefs);
+
 /** Qué proveedor y modelo se usarían para esto, o null si falta algo. */
 export function resolve(cap: Cap): { provider: ProviderInfo; model: string } | null {
   const { providers, prefs } = useAi.getState();
@@ -79,6 +85,6 @@ export function resolve(cap: Cap): { provider: ProviderInfo; model: string } | n
   const chosen = use === "image" ? prefs.imageProvider : prefs.textProvider;
   const provider = providers.find((p) => p.id === chosen && ok(p)) ?? (chosen ? undefined : providers.find((p) => ok(p) && (p.id !== "custom" || !!prefs.customUrl)));
   if (!provider) return null;
-  const model = prefs.models[provider.id]?.[use] || SUGGESTED[provider.id]?.[use] || "";
+  const model = modelFor(provider.id, use, prefs);
   return model ? { provider, model } : null;
 }

@@ -56,6 +56,11 @@ async function openSprite(app: App) {
   await expect.poll(() => app.state<number>("s => s.docs.length")).toBe(1);
 }
 
+async function pickProvider(app: App, name: string) {
+  await app.page.getByRole("combobox", { name: "Proveedor" }).click();
+  await app.page.getByRole("option", { name }).click();
+}
+
 const layers = async (app: App) => (await app.meta()).layers.length;
 const colors = (app: App) =>
   app.page.evaluate(async () => {
@@ -171,7 +176,7 @@ test.describe("F73 · IA", () => {
     await app.page.keyboard.press("Enter");
     const dlg = app.page.getByRole("dialog", { name: "Proveedores de IA" });
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByTestId("ai-status-openai")).toHaveText("Sin clave");
+    await expect(dlg.getByTestId("ai-status-claude")).toHaveText("Sin clave");
   });
 
   test("F73-N1 · en el navegador no hay IA y se explica por qué", async ({ app }) => {
@@ -186,6 +191,7 @@ test.describe("F73 · IA", () => {
     await fake(app, { key: false });
     await app.command("Proveedores de IA");
     const dlg = app.page.getByRole("dialog", { name: "Proveedores de IA" });
+    await pickProvider(app, "OpenAI");
     const card = dlg.getByRole("region", { name: "OpenAI" });
     const secret = "sk-inventada-0000-solo-prueba";
     await card.getByLabel(/Clave de API/).fill(secret);
@@ -199,6 +205,29 @@ test.describe("F73 · IA", () => {
     await expect(card.getByRole("status")).toContainText("Funciona");
     await card.getByRole("button", { name: "Borrar clave" }).click();
     await expect(card.getByTestId("ai-status-openai")).toHaveText("Sin clave");
+  });
+
+  test("F73-H6 · un solo formulario: el proveedor elegido pasa a usarse cuando está listo, y lo que no sabe hacer sigue con el anterior", async ({ app }) => {
+    await openSprite(app);
+    await fake(app, { key: false });
+    await app.command("Proveedores de IA");
+    const dlg = app.page.getByRole("dialog", { name: "Proveedores de IA" });
+    const prefs = () => app.page.evaluate(() => { const p = (window as any).__spritefox.ai.useAi.getState().prefs; return [p.textProvider, p.imageProvider]; });
+    await expect(dlg.getByLabel(/Clave de API/)).toHaveCount(1);
+    // Mirar uno sin clave no cambia lo que se usa.
+    await pickProvider(app, "OpenAI");
+    await expect(dlg.getByLabel(/Clave de API/)).toHaveCount(1);
+    expect(await prefs()).toEqual(["", ""]);
+    await dlg.getByLabel(/Clave de API/).fill("sk-inventada");
+    await dlg.getByRole("button", { name: "Guardar clave" }).click();
+    await expect(dlg.getByTestId("ai-use-image")).toContainText("OpenAI");
+    await dlg.getByLabel("Modelo de texto").fill("m1");
+    await expect(dlg.getByTestId("ai-use-chat")).toContainText("OpenAI (m1)");
+    // Claude no hace imágenes: se queda con el texto y las imágenes siguen en OpenAI.
+    await pickProvider(app, "Claude");
+    await expect(dlg.getByTestId("ai-use-chat")).toContainText("Claude");
+    await expect(dlg.getByTestId("ai-use-image")).toContainText("OpenAI");
+    expect(await prefs()).toEqual(["claude", "openai"]);
   });
 
   test("F73-H4 · A6 · el asistente usa herramientas, rechaza las que no están en la lista, tiene tope de pasos y se deshace de una vez", async ({ app }) => {
