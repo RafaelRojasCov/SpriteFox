@@ -41,17 +41,25 @@ const readAll = (files: File[]) =>
 /** El navegador no dice qué se copió antes: en cuanto se copia algo en SpriteFox, manda lo suyo. */
 let ours = false;
 
+/** El navegador puede recolectar un `<input>` suelto antes de mostrar el selector, y entonces no se abre: hay que retenerlo. */
+const picking = new Set<HTMLInputElement>();
+
 export const webPlatform: Platform = {
   native: false,
   folders: null,
   openFiles(kind = "sprite", multiple = true) {
     return new Promise((resolve) => {
       const input = document.createElement("input");
+      picking.add(input);
+      const done = (files: Parameters<typeof resolve>[0]) => {
+        picking.delete(input);
+        resolve(files);
+      };
       input.type = "file";
       input.multiple = multiple;
       input.accept = OPEN_KINDS[kind].extensions.map((e) => `.${e}`).join(",");
-      input.onchange = async () => resolve(await readAll([...(input.files ?? [])]));
-      input.addEventListener("cancel", () => resolve([]));
+      input.onchange = async () => done(await readAll([...(input.files ?? [])]));
+      input.addEventListener("cancel", () => done([]));
       input.click();
     });
   },
