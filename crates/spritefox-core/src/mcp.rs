@@ -150,6 +150,7 @@ pub fn tools(files: bool) -> Value {
         ),
     ];
     list.extend(crate::mcp_tiles::tools());
+    list.extend(crate::mcp_light::tools());
     if files {
         // Cada herramienta trabaja sobre un archivo; los cambios se guardan solos.
         for t in &mut list {
@@ -479,6 +480,7 @@ pub fn call(doc: &mut Document, name: &str, a: &Value, cx: Ctx) -> R {
             Ok(json!({ "text": format!("Frame {frame}, ampliado ×{scale}."), "image": base64(&png) }))
         }
         other if crate::mcp_tiles::NAMES.contains(&other) => crate::mcp_tiles::call(doc, other, a, cx),
+        other if crate::mcp_light::NAMES.contains(&other) => crate::mcp_light::call(doc, other, a, cx),
         other if HOST_TOOLS.contains(&other) => Err(format!("«{other}» no se puede usar en esta conexión.")),
         other => Err(format!("No existe la herramienta «{other}».")),
     }

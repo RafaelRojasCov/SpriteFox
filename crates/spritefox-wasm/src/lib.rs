@@ -855,6 +855,24 @@ impl Engine {
         self.doc.invert_colors(layers, (from, to)).map_err(js)
     }
 
+    /// Como `render`, pero con la luz de `opts` (JSON de `LightOpts`) puesta en esas capas. No cambia el documento.
+    pub fn light_preview(&mut self, layers: &[u32], frame: u32, opts: &str) -> Result<*const u8, JsError> {
+        let o: spritefox_core::light::LightOpts = serde_json::from_str(opts).map_err(js)?;
+        self.doc.light_preview(layers, frame, &o, &mut self.frame).map_err(js)?;
+        Ok(self.frame.as_ptr())
+    }
+
+    /// Pone esa luz en las capas y los frames de `from` a `to`; con `as_layer`, en una capa nueva. False si no cambió nada.
+    pub fn light_apply(&mut self, layers: &[u32], from: u32, to: u32, opts: &str, as_layer: bool) -> Result<bool, JsError> {
+        let o: spritefox_core::light::LightOpts = serde_json::from_str(opts).map_err(js)?;
+        self.doc.light_apply(layers, (from, to), &o, as_layer).map_err(js)
+    }
+
+    /// Los ajustes preparados de la luz, en JSON.
+    pub fn light_presets() -> String {
+        serde_json::to_string(&spritefox_core::light::presets()).unwrap()
+    }
+
     /// Pega una imagen en cada capa de `layers`: `data` son sus píxeles, seguidos.
     #[allow(clippy::too_many_arguments)]
     pub fn paste(&mut self, layers: &[u32], frame: u32, w: u32, h: u32, data: &[u8], src_sub: u8, x: i32, y: i32) -> Result<(), JsError> {

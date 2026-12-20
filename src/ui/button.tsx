@@ -57,7 +57,7 @@ const iconSize: Record<Size | "tool", string> = {
   sm: "size-6",
   md: "size-7",
   lg: "size-8",
-  tool: "size-9",
+  tool: "size-8",
 };
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

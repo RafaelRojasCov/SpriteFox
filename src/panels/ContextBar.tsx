@@ -17,10 +17,11 @@ import { SUBGRID_MIN_CELL } from "./CanvasView";
 import { FitCanvas } from "./FitCanvas";
 import { RampChip, RampPanel } from "./Shading";
 import { PenPopover } from "./PenPopover";
+import { LightApply, LightBar } from "./LightPanel";
 
 const toolName: Record<string, string> = {
   pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea", curve: "curva",
-  rectangle: "rectángulo", ellipse: "elipse", contour: "contorno", polygon: "polígono", marquee: "selección rectangular", lasso: "lazo", wand: "varita mágica", gradient: "degradado", move: "mover", hand: "mano", zoom: "zoom",
+  rectangle: "rectángulo", light: "luz", ellipse: "elipse", contour: "contorno", polygon: "polígono", marquee: "selección rectangular", lasso: "lazo", wand: "varita mágica", gradient: "degradado", move: "mover", hand: "mano", zoom: "zoom",
 };
 
 function Sep() {
@@ -541,6 +542,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
       ) : t === "move" ? (
         <span className="truncate text-sm text-text-muted">{activeReference(doc) ? "Arrastra para mover la referencia, y sus manijas para cambiarle el tamaño (con ⇧, sin guardar la proporción)." : doc.meta.selection ? "Arrastra para mover lo seleccionado; con ⌘, una copia." : "Arrastra para mover la capa en este frame. Lo que sale del lienzo no se pierde: vuelve al traerlo de vuelta. Con otra herramienta, ⌘ y arrastrar."}</span>
       ) : null}
+      {t === "light" && <LightBar doc={doc} />}
       {t === "hand" && <span className="text-sm text-text-muted">Arrastra para desplazar. La rueda y el trackpad también desplazan.</span>}
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}
       {!selecting && t !== "move" && invert}
@@ -553,6 +555,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
           <Button size="sm" onClick={() => commitFloating()}><Check size={14} aria-hidden />Aplicar <kbd className="hidden opacity-70 @min-[48rem]/bar:inline">{k("frame.play")}</kbd></Button>
         </div>
       )}
+      {t === "light" && <LightApply />}
       <div className="flex shrink-0 items-center gap-3 px-2.5">
       <GridPopover doc={doc} />
       <IconButton label="Papel cebolla" shortcut={k("view.onion")} description="Muestra en transparencia los frames vecinos" tooltipSide="bottom" toggle active={s.onion} onClick={() => set({ onion: !s.onion })}>
