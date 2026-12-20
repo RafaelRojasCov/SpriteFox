@@ -176,6 +176,8 @@ test.describe("F60 Miniaturas de los recientes", () => {
     await expect(recents(page).getByText("No se encuentra el archivo")).toHaveCount(1);
     await put(page, { [at("roto.png")]: plain(BLUE) });
     await row(page, "roto.png").click();
+    // Se abre en su pestaña cuando se ha leído: volver antes no serviría.
+    await expect(page.getByRole("tab", { name: "roto" })).toBeVisible();
     await home(app);
     expect((await look(page, "roto.png", [1, 1])).colors).toEqual([BLUE]);
   });
