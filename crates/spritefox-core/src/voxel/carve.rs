@@ -180,8 +180,8 @@ pub fn carve(m: &Model) -> Carved {
     let front = views[0].as_ref().expect("el frente siempre existe");
     let get = |f: Face| views[f.index()].as_ref();
     let (back, left, right, top, bottom) = (get(Face::Back), get(Face::Left), get(Face::Right), get(Face::Top), get(Face::Bottom));
-    // Si ninguna vista fija el fondo, lo pone el grosor automático.
-    let free_depth = left.is_none() && right.is_none() && top.is_none() && bottom.is_none();
+    // El grosor automático (recto, redondo, máximo) vale siempre: una vista de un lado
+    // dibujada a partir de la forma automática no cambia el bloque.
     let auto = auto_mask(m, front);
     let mut occ = vec![false; w * h * d];
     let mut count = 0usize;
@@ -197,17 +197,15 @@ pub fn carve(m: &Model) -> Carved {
                 if top.is_some_and(|v| !v.solid(x, d - 1 - z)) || bottom.is_some_and(|v| !v.solid(x, z)) {
                     continue;
                 }
-                if free_depth {
-                    if z < auto.z_lo || z >= auto.z_hi {
+                if z < auto.z_lo || z >= auto.z_hi {
+                    continue;
+                }
+                if let Some((a, cx)) = auto.round[y * w + x] {
+                    let b = auto.b[y * w + x];
+                    let zc = d as f64 / 2.0;
+                    let q = ((x as f64 + 0.5 - cx) / a).powi(2) + ((z as f64 + 0.5 - zc) / b).powi(2);
+                    if q > 1.0 + 1e-4 {
                         continue;
-                    }
-                    if let Some((a, cx)) = auto.round[y * w + x] {
-                        let b = auto.b[y * w + x];
-                        let zc = d as f64 / 2.0;
-                        let q = ((x as f64 + 0.5 - cx) / a).powi(2) + ((z as f64 + 0.5 - zc) / b).powi(2);
-                        if q > 1.0 + 1e-4 {
-                            continue;
-                        }
                     }
                 }
                 occ[(z * h + y) * w + x] = true;

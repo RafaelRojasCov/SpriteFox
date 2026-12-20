@@ -10,6 +10,7 @@ use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
 mod tiles;
+mod voxel;
 
 fn js<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())

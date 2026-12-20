@@ -49,6 +49,20 @@ fn a1_a_rectangle_gives_a_box_and_a_circle_a_sphere() {
 }
 
 #[test]
+fn filling_a_side_from_the_automatic_shape_keeps_the_block() {
+    let mut m = Model::new(disc(12)).unwrap();
+    m.thickness = Thickness::Round;
+    let before = m.carve();
+    for f in [Face::Left, Face::Top, Face::Back] {
+        let v = m.auto_view(f);
+        m.set_view(f, Some(v)).unwrap();
+    }
+    let after = m.carve();
+    assert_eq!(before.count(), after.count());
+    assert!(before.count() > 0);
+}
+
+#[test]
 fn max_depth_centers_the_automatic_thickness() {
     let mut m = Model::new(filled(6, 4, RED)).unwrap();
     m.set_max_depth(2);
