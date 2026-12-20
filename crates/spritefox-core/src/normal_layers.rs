@@ -50,7 +50,7 @@ impl Sprite {
     }
 
     /// El cel de `layer` en `frame`, visto sobre el lienzo.
-    pub(crate) fn cel_on_canvas(&self, layer: LayerId, frame: FrameIdx) -> Option<Image> {
+    pub fn cel_on_canvas(&self, layer: LayerId, frame: FrameIdx) -> Option<Image> {
         let c = self.s.cels.get(&(layer, frame))?;
         Some(crate::cels::crop(self.images.get(&c.image)?, -c.x, -c.y, self.width, self.height))
     }

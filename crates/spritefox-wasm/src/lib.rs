@@ -9,6 +9,7 @@ use spritefox_core::model::Image;
 use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
+mod normals_api;
 mod tiles;
 
 fn js<E: std::fmt::Display>(e: E) -> JsError {
@@ -40,6 +41,8 @@ enum Writer {
 pub struct Exporter {
     writer: Option<Writer>,
     json: String,
+    /// Con mapas de normales: el sprite de normales que se exporta en lugar del dibujo.
+    normals: Option<spritefox_core::model::Sprite>,
 }
 
 #[wasm_bindgen]
@@ -47,7 +50,7 @@ impl Exporter {
     pub fn add(&mut self, e: &Engine, frame: u32) -> Result<(), JsError> {
         match &mut self.writer {
             Some(Writer::Gif(w)) => w.add(&e.doc.sprite, frame).map_err(js),
-            Some(Writer::Sheet(w)) => w.add(&e.doc.sprite, frame).map_err(js),
+            Some(Writer::Sheet(w)) => w.add(self.normals.as_ref().unwrap_or(&e.doc.sprite), frame).map_err(js),
             None => Ok(()),
         }
     }
@@ -64,7 +67,7 @@ impl Exporter {
         match self.writer.take() {
             Some(Writer::Gif(w)) => w.finish().map_err(js),
             Some(Writer::Sheet(w)) => {
-                let (png, json) = w.finish(&e.doc.sprite, name).map_err(js)?;
+                let (png, json) = w.finish(self.normals.as_ref().unwrap_or(&e.doc.sprite), name).map_err(js)?;
                 self.json = json;
                 Ok(png)
             }
@@ -945,7 +948,7 @@ impl Engine {
     /// Empieza un GIF: luego, un `Exporter.add` por frame.
     pub fn start_gif(&self, scale: u32, pixel_resolution: bool, apply_ratio: Option<bool>) -> Result<Exporter, JsError> {
         let w = export::GifWriter::new(&self.doc.sprite, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
-        Ok(Exporter { writer: Some(Writer::Gif(w)), json: String::new() })
+        Ok(Exporter { writer: Some(Writer::Gif(w)), json: String::new(), normals: None })
     }
 
     /// Empieza un sprite sheet de `count` frames.
@@ -957,7 +960,7 @@ impl Engine {
             _ => SheetLayout::Horizontal,
         };
         let w = export::SheetWriter::new(&self.doc.sprite, count, l, padding, pow2, opts(scale, pixel_resolution, apply_ratio)).map_err(js)?;
-        Ok(Exporter { writer: Some(Writer::Sheet(w)), json: String::new() })
+        Ok(Exporter { writer: Some(Writer::Sheet(w)), json: String::new(), normals: None })
     }
 
     /// Orden de reproducción de un tramo (dirección: forward, reverse, ping_pong, ping_pong_reverse).
