@@ -45,6 +45,8 @@ pub mod reference;
 pub mod render;
 pub mod silhouette;
 mod rotsprite;
+pub mod rotate_hq;
+pub mod rotate_apply;
 pub mod sample;
 pub mod selection;
 mod shade;

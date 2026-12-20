@@ -11,6 +11,7 @@ use wasm_bindgen::prelude::*;
 
 mod normals_api;
 mod motion;
+mod rotate;
 mod tiles;
 mod voxel;
 

@@ -268,6 +268,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "sprite.rotateCW", "Girar 90° a la derecha", None)?,
             &item(app, "sprite.rotateCCW", "Girar 90° a la izquierda", None)?,
             &item(app, "sprite.rotate180", "Girar 180°", None)?,
+            &item(app, "sprite.rotateHq", "Girar sin perder calidad…", None)?,
             &item(app, "sprite.flipH", "Voltear en horizontal", None)?,
             &item(app, "sprite.flipV", "Voltear en vertical", None)?,
             &PredefinedMenuItem::separator(app)?,

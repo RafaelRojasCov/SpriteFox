@@ -2,6 +2,7 @@
  * Selección y portapapeles desde la interfaz: lo usan los comandos, el menú
  * nativo, los eventos de copiar y pegar del sistema y el lienzo.
  */
+import { floatTurn } from "./floatTurn";
 import { copyFrames, cutFrames, pasteTimeline, tellSystem } from "./clip";
 import { activeDoc, addDoc, chosenLayers, frameSpan, isSelectTool, newName, refresh, run, say, toast, useApp, type Clip, type Doc, type SelectMode, type ToolId } from "./store";
 import { activeReference, nudgeReference, placeReference } from "./reference";
@@ -33,7 +34,7 @@ export function cancelFloating() {
 
 export function setFloating(d: Doc, t: Transform) {
   try {
-    d.engine.float_set(JSON.stringify({ ...t, rotsprite: get().rotsprite }));
+    d.engine.float_set(JSON.stringify({ ...t, rotsprite: get().rotsprite, hq: floatTurn() }));
   } catch (e) {
     say(String((e as Error).message ?? e));
   }

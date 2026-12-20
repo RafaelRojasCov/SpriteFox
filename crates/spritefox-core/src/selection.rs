@@ -8,6 +8,7 @@
 use crate::document::{flood, wrap, Document, Error, FillOpts, Rect};
 use crate::history::{diff_tiles, Entry, Op};
 use crate::model::{FrameIdx, Image, ImageId, Layer, LayerId, Mask, Rgba, SelectMode, Structure, TRANSPARENT};
+use crate::rotate_hq::{self as hq, Cleanup, Method};
 use crate::rotsprite::{self, enlarge, Big};
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
@@ -28,6 +29,9 @@ pub struct Transform {
     /// Al girar, suavizar los bordes (`rotsprite`) en vez de tomar el píxel más cercano.
     #[serde(default)]
     pub rotsprite: bool,
+    /// Otro método de `rotate_hq` para el giro: la cizalla o el color dominante.
+    #[serde(default)]
+    pub hq: Option<Method>,
 }
 
 /// Lo levantado (o pegado) en un cel.
@@ -66,13 +70,27 @@ pub(crate) struct Floating {
 
 impl Transform {
     fn at(x: i32, y: i32, w: i32, h: i32) -> Transform {
-        Transform { x, y, w, h, angle: 0.0, px: x as f32 + w as f32 / 2.0, py: y as f32 + h as f32 / 2.0, flip_x: false, flip_y: false, rotsprite: false }
+        Transform { x, y, w, h, angle: 0.0, px: x as f32 + w as f32 / 2.0, py: y as f32 + h as f32 / 2.0, flip_x: false, flip_y: false, rotsprite: false, hq: None }
     }
 
     /// Los giros de 90° son exactos: no hay nada que suavizar.
     fn smooths(&self) -> bool {
+        self.rotsprite && !self.exact() || self.votes()
+    }
+
+    fn exact(&self) -> bool {
         let a = self.angle.rem_euclid(90.0);
-        self.rotsprite && a > 1e-4 && a < 90.0 - 1e-4
+        !(a > 1e-4 && a < 90.0 - 1e-4)
+    }
+
+    /// Cada píxel toma el color de más área de la imagen ampliada.
+    fn votes(&self) -> bool {
+        self.hq == Some(Method::Dominant) && !self.exact()
+    }
+
+    /// Se gira la imagen entera con `rotate_hq` (cizalla o líneas limpias).
+    fn windowed(&self) -> Option<Method> {
+        self.hq.filter(|m| matches!(m, Method::Shear | Method::Edges) && !self.exact())
     }
 }
 
@@ -119,6 +137,10 @@ fn turn_vector(p: Rgba, t: &Transform) -> Rgba {
 /// no tapa) y devuelve el rectángulo tocado y la máscara resultante. Con `big`,
 /// los colores salen de la imagen ampliada.
 fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: &Mask, t: &Transform, map: bool) -> (Rect, Option<Mask>) {
+    // El mapa de normales no pasa por ahí: hay que girar también sus vectores.
+    if let (Some(m), true, false) = (t.windowed(), (t.w as i64 * t.h as i64) <= 1 << 22, map) {
+        return paint_sheared(img, src, t, m);
+    }
     let (s, c) = sin_cos(t.angle);
     let rot = |x: f32, y: f32| {
         let (dx, dy) = (x - t.px, y - t.py);
@@ -155,6 +177,7 @@ fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: 
                 sy = sh - 1 - sy;
             }
             let p = match big {
+                Some(b) if t.votes() => vote(b, x, y, t, (s, c)),
                 Some(b) => {
                     let at = |u: f32, n: u32, flip: bool| {
                         let i = ((u * n as f32) as u32).min(n - 1);
@@ -175,6 +198,96 @@ fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: 
         }
     }
     let mask = Mask::from_fn(fx0, fy0, bw, bh, |x, y| hits[((y - fy0) as u32 * bw + (x - fx0) as u32) as usize]);
+    (Rect { x: fx0, y: fy0, w: bw as i32, h: bh as i32 }, mask.normalized(img.width, img.height))
+}
+
+/// El color con más área dentro del píxel (x, y) de destino, de la imagen
+/// ampliada (4×4 muestras); nunca mezcla.
+fn vote(b: &Big, x: i32, y: i32, t: &Transform, (s, c): (f32, f32)) -> [u8; 4] {
+    let mut votes: Vec<([u8; 4], u32)> = Vec::new();
+    let mut opaque = 0;
+    for j in 0..4 {
+        for i in 0..4 {
+            let (dx, dy) = (x as f32 + (i as f32 + 0.5) / 4.0 - t.px, y as f32 + (j as f32 + 0.5) / 4.0 - t.py);
+            let (ux, uy) = (t.px + dx * c + dy * s, t.py - dx * s + dy * c);
+            let (u, v) = ((ux - t.x as f32) / t.w as f32, (uy - t.y as f32) / t.h as f32);
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            let at = |u: f32, n: u32, flip: bool| {
+                let i = ((u * n as f32) as u32).min(n - 1);
+                if flip { n - 1 - i } else { i }
+            };
+            let p = b.get(at(u, b.w, t.flip_x), at(v, b.h, t.flip_y));
+            if p[3] == 0 {
+                continue;
+            }
+            opaque += 1;
+            match votes.iter_mut().find(|e| e.0 == p) {
+                Some(e) => e.1 += 1,
+                None => votes.push((p, 1)),
+            }
+        }
+    }
+    if opaque < 9 {
+        return [0; 4];
+    }
+    let best = votes.iter().map(|e| e.1).max().unwrap_or(0);
+    votes.iter().find(|e| e.1 == best).map_or([0; 4], |e| e.0)
+}
+
+/// Gira con la cizalla o con líneas limpias: primero se lleva `src` al tamaño y volteo de la caja,
+/// y se gira esa imagen entera, sin mezclar ni perder píxeles.
+fn paint_sheared(img: &mut Image, src: &Image, t: &Transform, method: Method) -> (Rect, Option<Mask>) {
+    let (sw, sh) = (src.width as i64, src.height as i64);
+    let boxed = Image::from_fn_rgba(t.w as u32, t.h as u32, |x, y| {
+        let mut sx = ((x as i64 * sw) / t.w as i64).min(sw - 1) as i32;
+        let mut sy = ((y as i64 * sh) / t.h as i64).min(sh - 1) as i32;
+        if t.flip_x {
+            sx = sw as i32 - 1 - sx;
+        }
+        if t.flip_y {
+            sy = sh as i32 - 1 - sy;
+        }
+        src.get(sx, sy).unwrap_or(TRANSPARENT)
+    });
+    let far = [(t.x, t.y), (t.x + t.w, t.y), (t.x, t.y + t.h), (t.x + t.w, t.y + t.h)]
+        .iter()
+        .map(|&(x, y)| ((x as f32 - t.px).powi(2) + (y as f32 - t.py).powi(2)).sqrt())
+        .fold(0.0, f32::max);
+    let r = far.ceil() as i32 + 1;
+    let (ox, oy) = (t.px.floor() as i32 - r, t.py.floor() as i32 - r);
+    let side = (2 * r + 1) as u32;
+    if (side as u64).pow(2) > 1 << 24 {
+        return (Rect::default(), None);
+    }
+    let pivot = (t.px - ox as f32, t.py - oy as f32);
+    let mut win = Image::new(side, side);
+    let mut area = Image::new(side, side);
+    for y in 0..t.h {
+        for x in 0..t.w {
+            let at = (t.x - ox + x, t.y - oy + y);
+            win.set(at.0, at.1, boxed.get(x, y).unwrap());
+            area.set(at.0, at.1, [0, 0, 0, 255]);
+        }
+    }
+    let turned = hq::rotate(&win, t.angle, pivot, method, Cleanup::default());
+    let covered = hq::rotate(&area, t.angle, pivot, Method::Nearest, Cleanup::default());
+    let (fx0, fy0) = (ox.max(0), oy.max(0));
+    let (fx1, fy1) = ((ox + side as i32).min(img.width as i32), (oy + side as i32).min(img.height as i32));
+    if fx0 >= fx1 || fy0 >= fy1 {
+        return (Rect::default(), None);
+    }
+    let (bw, bh) = ((fx1 - fx0) as u32, (fy1 - fy0) as u32);
+    for y in fy0..fy1 {
+        for x in fx0..fx1 {
+            let p = turned.get(x - ox, y - oy).unwrap();
+            if p[3] > 0 {
+                img.set(x, y, p);
+            }
+        }
+    }
+    let mask = Mask::from_fn(fx0, fy0, bw, bh, |x, y| covered.get(x - ox, y - oy).is_some_and(|p| p[3] != 0));
     (Rect { x: fx0, y: fy0, w: bw as i32, h: bh as i32 }, mask.normalized(img.width, img.height))
 }
 

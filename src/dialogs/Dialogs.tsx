@@ -31,6 +31,7 @@ import { TilesetExportDialog } from "./TilesetExport";
 import { NormalsDialog } from "./NormalsDialog";
 import { MotionPanel } from "../motion/MotionPanel";
 import { hasMaps } from "../state/normals";
+import { RotateHqDialog } from "./RotateHq";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
 } from "../state/store";
@@ -1420,6 +1421,7 @@ export function DialogHost() {
     case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;
     case "palette": return <PaletteDialog doc={doc!} />;
     case "colorMode": return <ColorModeDialog doc={doc!} />;
+    case "rotateHq": return doc && <RotateHqDialog doc={doc} />;
     case "recovery": return <RecoveryDialog />;
     case "history": return <HistoryDialog doc={doc!} />;
     case "prefs": return <PrefsDialog />;

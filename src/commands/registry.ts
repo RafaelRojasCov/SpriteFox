@@ -32,6 +32,7 @@ import { lightCommands } from "./light";
 import { pixel3dCommands } from "./pixel3d";
 import { motionCommands } from "./motion";
 import { aiCommands } from "./ai";
+import { openRotateHq } from "../state/rotateHq";
 
 export interface Command {
   id: string;
@@ -172,6 +173,7 @@ export const commands: Command[] = [
   { id: "sprite.rotate180", label: "Girar 180°", group: "Sprite", enabled: hasDoc, run: () => run((d) => d.engine.rotate(2)) },
   { id: "cel.flipH", label: "Voltear la selección o el cel en horizontal", keys: "shift+h", group: "Capa", enabled: hasDoc, run: () => flipCels(true) },
   { id: "cel.flipV", label: "Voltear la selección o el cel en vertical", keys: "shift+v", group: "Capa", enabled: hasDoc, run: () => flipCels(false) },
+  { id: "sprite.rotateHq", label: "Girar sin perder calidad…", group: "Sprite", run: openRotateHq, enabled: hasDoc },
   { id: "sprite.colorMode", label: "Modo de color…", group: "Sprite", run: dialog({ kind: "colorMode" }), enabled: hasDoc },
   { id: "view.symmetryH", label: "Simetría de izquierda a derecha", keys: "shift+mod+h", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, h: !s.symmetry.h } })) },
   { id: "view.symmetryV", label: "Simetría de arriba abajo", keys: "shift+mod+j", group: "Ver", run: () => set((s) => ({ symmetry: { ...s.symmetry, v: !s.symmetry.v } })) },
