@@ -24,6 +24,24 @@ export function silhouettePixels(e: Engine, frame: number, layer?: number): Uint
   return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
 }
 
+/** Las normales del frame (RGBA; transparente donde no hay mapa). */
+export function normalsPixels(e: Engine, frame: number): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.render_normals(frame);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** El frame con una luz de prueba sobre las normales. */
+export function litPixels(e: Engine, frame: number, light: string, shading: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.render_lit(frame, light, shading);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
+/** Cómo saldría el mapa de normales de la capa con esos ajustes, sin cambiar nada. */
+export function normalsPreviewPixels(e: Engine, layer: number, frame: number, params: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.normals_preview(layer, frame, params);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
 /** Lo mismo que `framePixels`, pero solo con las capas que están por encima de `layer`. */
 export function layersAbove(e: Engine, frame: number, layer: number): Uint8ClampedArray<ArrayBuffer> {
   const ptr = e.render_above(frame, layer);

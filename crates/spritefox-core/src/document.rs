@@ -1709,6 +1709,7 @@ impl Document {
     /// Mueve una capa `delta` posiciones entre sus hermanas (+ arriba, − abajo),
     /// en un solo paso del historial. Se detiene en los bordes y en la capa de fondo.
     pub fn layer_move(&mut self, id: LayerId, delta: i32) -> Result<(), Error> {
+        let id = self.sprite.follow_bases(&[id])[0];
         let Some(i) = self.sprite.layer_index(id) else { return Err(Error::Invalid("Esa capa no existe.".into())) };
         let l = &self.sprite.s.layers[i];
         if l.is_background {

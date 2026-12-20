@@ -289,6 +289,7 @@ impl Document {
     /// Mete las capas elegidas en un grupo nuevo, donde estaba la de más
     /// arriba. El fondo se queda fuera. Devuelve el grupo.
     pub fn layers_group(&mut self, ids: &[LayerId]) -> Result<LayerId, Error> {
+        let ids = &self.sprite.follow_bases(ids)[..];
         let sp = &self.sprite;
         let tops: Vec<LayerId> =
             sp.s.layers.iter().filter(|l| ids.contains(&l.id) && !l.is_background && !ids.iter().any(|&g| sp.inside(l.id, g))).map(|l| l.id).collect();

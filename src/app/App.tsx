@@ -15,6 +15,8 @@ import { ContextBar } from "../panels/ContextBar";
 import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
 import { SilhouetteBar } from "../panels/Silhouette";
+import { NormalsBar, NormalsPanel } from "../panels/NormalsPanel";
+import { mapActive } from "../state/normals";
 import { ColorBar } from "../panels/ColorBar";
 import { Playback } from "../panels/Playback";
 import { SidePanel } from "../panels/SidePanel";
@@ -84,12 +86,13 @@ function Editor({ doc }: { doc: Doc }) {
           <div className="relative flex min-h-0 flex-1 flex-col">
             <CanvasView doc={doc} />
             <SilhouetteBar />
+            <NormalsBar doc={doc} />
             {preview === "floating" && <Preview doc={doc} />}
           </div>
           <Playback doc={doc} />
         </div>
         <SidePanel>
-          <ColorBar doc={doc} />
+          {mapActive(doc) ? <NormalsPanel doc={doc} /> : <ColorBar doc={doc} />}
           <TilesetPanel doc={doc} />
           {preview === "docked" && <Preview doc={doc} />}
         </SidePanel>

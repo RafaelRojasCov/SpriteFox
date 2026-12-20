@@ -45,6 +45,19 @@ impl Sprite {
         self.s.layers.iter().filter(|l| l.normal_of.is_none()).map(|l| l.id).collect()
     }
 
+    /// Cada mapa de normales se cambia por su capa: las operaciones de capas
+    /// siempre actúan sobre la capa y el mapa la acompaña.
+    pub fn follow_bases(&self, ids: &[LayerId]) -> Vec<LayerId> {
+        let mut out: Vec<LayerId> = Vec::new();
+        for &id in ids {
+            let id = self.layer(id).and_then(|l| l.normal_of).unwrap_or(id);
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
     pub fn is_normal_map(&self, id: LayerId) -> bool {
         self.layer(id).is_some_and(|l| l.normal_of.is_some())
     }

@@ -87,7 +87,8 @@ export type DialogState =
   | { kind: "palette" }
   | { kind: "colorMode" }
   | { kind: "history" }
-  | { kind: "recovery" };
+  | { kind: "recovery" }
+  | { kind: "normals" };
 
 export interface ToastState {
   id: number;

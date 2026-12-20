@@ -292,6 +292,12 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "layer.merge", "Combinar capas", Some("Shift+CmdOrCtrl+E"))?,
             &item(app, "layer.mergeVisible", "Combinar las visibles", Some("Alt+Shift+CmdOrCtrl+E"))?,
             &item(app, "layer.clip", "Recortar a la capa de abajo", Some("Alt+CmdOrCtrl+G"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(app, "layer.normalsCreate", "Crear mapa de normales…", None)?,
+            &item(app, "layer.normalsImport", "Importar mapa de normales…", None)?,
+            &item(app, "view.normals", "Ver normales", None)?,
+            &item(app, "layer.normalsInvertY", "Invertir Y del mapa de normales", None)?,
+            &item(app, "layer.normalsClear", "Borrar mapa de normales", None)?,
         ],
     )?;
     let frame = Submenu::with_items(

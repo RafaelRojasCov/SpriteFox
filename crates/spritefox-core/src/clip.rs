@@ -81,7 +81,7 @@ impl Document {
 
     /// Las capas `ids`; un grupo va con todo lo que tiene dentro.
     pub fn copy_layers(&mut self, ids: &[LayerId]) -> Result<Clip, Error> {
-        let layers = self.chosen(ids);
+        let layers = self.chosen(&self.sprite.follow_bases(ids));
         let last = self.sprite.s.frames.len() as u32 - 1;
         self.clip(ClipKind::Layers, layers, 0, last)
     }

@@ -13,6 +13,7 @@ import { rampOf, rampReady } from "../state/shading";
 import { holdUsed } from "../state/tempTool";
 import { penBegin, penEnd, penMove, penSettings } from "../state/pen";
 import { pickTile, tileSettings } from "../state/tiles";
+import { normalViewPixels, pickDirection, smoothGesture, smoothing, useNormals } from "../state/normals";
 import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, step, targets, tellSkipped } from "../state/selection";
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
@@ -122,6 +123,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const checker = useApp((s) => s.checker);
   const symmetry = useApp((s) => s.symmetry);
   const silhouette = useApp((s) => s.silhouette);
+  /** Cambia con lo que decide si se ven las normales o la luz de prueba. */
+  const normalsKey = useNormals((s) => s.key);
   /** La capa de la silueta, si es solo de una. */
   const silhouetteOf = useApp((s) => (s.silhouette && s.silhouetteLayer ? doc.layer : null));
   const tiled = useApp((s) => s.tiled);
@@ -199,9 +202,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
       cv.height = h;
     }
     const st = useApp.getState();
-    const px = st.silhouette && !onion
+    const px = (!onion && normalViewPixels(d, frame)) || (st.silhouette && !onion
       ? silhouettePixels(d.engine, frame, st.silhouetteLayer ? d.layer : undefined)
-      : framePixels(d.engine, frame, onion);
+      : framePixels(d.engine, frame, onion));
     cv.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
   };
 
@@ -678,7 +681,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     if (stroke.current) return;
     updateSprite(onion);
     schedule();
-  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, updateSprite, schedule]);
+  }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, normalsKey, doc.layer, updateSprite, schedule]);
 
   /* El polígono a medias se deja si cambia lo que había debajo. */
   useEffect(() => {
@@ -1306,6 +1309,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       const at = toSprite(q);
       // En modo tiles, sobre una capa de tiles, elige el tile de la celda.
       if (st.tileMode === "tiles" && pickTile(at.x, at.y)) return;
+      if (pickDirection(d, at.x, at.y)) return;
       const hex = d.engine.pick(d.frame, at.x, at.y);
       if (hex.endsWith("00")) {
         say("Ahí no hay color: es transparente");
@@ -1370,6 +1374,17 @@ export function CanvasView({ doc }: { doc: Doc }) {
         start = t === "line" || t === "gradient" ? toCorner(q, cell) : snapped(q, cell);
       }
     }
+    if (t === "pencil" && smoothing(d)) {
+      const add = smoothGesture(d, q);
+      const target = e.currentTarget;
+      target.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => { const p = toFine(ev as unknown as React.PointerEvent); add(p.x, p.y); };
+      const up = () => { target.removeEventListener("pointermove", move); target.removeEventListener("pointerup", up); target.removeEventListener("pointercancel", up); };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+      return;
+    }
     const pressure = t === "pencil" || t === "eraser" ? penBegin(e.nativeEvent) : null;
     try {
       if (e.shiftKey && (t === "pencil" || t === "eraser") && lastPoint.current) {
@@ -1407,6 +1422,9 @@ export function CanvasView({ doc }: { doc: Doc }) {
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const q = toFine(e);
+    const nv = useNormals.getState();
+    // En la vista iluminada, la luz de prueba sigue al ratón.
+    if (nv.view === "lit" && (nv.light.x !== q.x || nv.light.y !== q.y)) useNormals.setState((s) => ({ light: { ...s.light, x: q.x, y: q.y }, key: s.key + 1 }));
     if (panning.current) {
       const pn = panning.current;
       pans.set(docRef.current.id, { x: pn.px + (docRef.current.flipped ? pn.sx - e.clientX : e.clientX - pn.sx), y: pn.py + e.clientY - pn.sy });
