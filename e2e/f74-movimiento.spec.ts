@@ -189,6 +189,8 @@ test.describe("F74 Movimiento con curvas", () => {
     // El cursor, a 0,3 s (con ajuste a frames de 0,1 s), e Intro pone una clave ahí.
     const ts = (await motions(app))[0].tracks.find((t) => t.prop === "y")!.keys.map((k) => k.t);
     const readT = async () => Number(await panel(page).getByRole("status", { name: "Tiempo" }).getAttribute("data-t"));
+    // Arranca reproduciéndose: si va por el final, ya no hay frame adelante.
+    await panel(page).getByRole("button", { name: "Al principio" }).click();
     let at = 0;
     for (let i = 0; i < 30; i++) {
       await panel(page).getByRole("button", { name: "Un frame adelante" }).click();
