@@ -878,7 +878,7 @@ impl Document {
         self.brush = Some(b);
     }
 
-    fn fit_brush(&self, mut b: BrushImage, s: &StrokeSettings) -> BrushImage {
+    fn fit_brush(&self, mut b: BrushImage, s: &StrokeSettings, layer: LayerId) -> BrushImage {
         let (to, from) = (self.sprite.subdivision as u32, b.sub.max(1) as u32);
         if to != from {
             let side = |v: u32| (v * to / from).max(1);
@@ -889,7 +889,9 @@ impl Document {
                 p[3] = ((p[3] as u32 * s.opacity as u32 + 127) / 255) as u8;
             }
         }
-        crate::color_mode::conform_image(&self.sprite, &mut b.image);
+        if !self.sprite.is_normal_map(layer) {
+            crate::color_mode::conform_image(&self.sprite, &mut b.image);
+        }
         b
     }
 
@@ -952,8 +954,8 @@ impl Document {
                 c[3] = ((c[3] as u32 * settings.opacity as u32 + 127) / 255) as u8;
             }
         }
-        settings.color = crate::color_mode::conform(&self.sprite, settings.color);
-        settings.color2 = crate::color_mode::conform(&self.sprite, settings.color2);
+        settings.color = self.conform_on(layer, settings.color);
+        settings.color2 = self.conform_on(layer, settings.color2);
         self.drawable(layer)?;
         if frame as usize >= self.sprite.s.frames.len() {
             return Err(Error::Invalid("Ese frame no existe.".into()));
@@ -967,7 +969,7 @@ impl Document {
         self.window_open(layer, frame);
         let (image, created) = self.ensure_cel(layer, frame);
         let before = self.sprite.images[&image].clone();
-        let brush = brush.map(|b| self.fit_brush(b, &settings));
+        let brush = brush.map(|b| self.fit_brush(b, &settings, layer));
         let pen = settings.pen.filter(|_| matches!(settings.tool, Tool::Pencil | Tool::Eraser)).map(|mut p| {
             if self.sprite.color_mode == ColorMode::Indexed {
                 p.opacity = None; // Sin medias tintas.
@@ -1423,7 +1425,7 @@ impl Document {
         if o.opacity < 255 {
             color[3] = ((color[3] as u32 * o.opacity as u32 + 127) / 255) as u8;
         }
-        let color = crate::color_mode::conform(&self.sprite, color);
+        let color = self.conform_on(layer, color);
         self.tiles.mode = o.tile_pixel_mode;
         let r = self.fill_inner(layer, frame, x, y, color, o, reference);
         self.window_close();
@@ -1496,7 +1498,7 @@ impl Document {
         let pixels: Vec<(i32, i32, Rgba)> = pixels
             .iter()
             .filter(|(x, y, _)| *x >= 0 && *y >= 0 && *x < pw && *y < ph)
-            .map(|&(x, y, c)| (x, y, if c[3] == 0 { [0; 4] } else { crate::color_mode::conform(&self.sprite, c) }))
+            .map(|&(x, y, c)| (x, y, if c[3] == 0 { [0; 4] } else { self.conform_on(layer, c) }))
             .collect();
         if pixels.is_empty() {
             return Ok(0);
@@ -1999,14 +2001,19 @@ impl Document {
             Some((layers, frame, span)) if self.sprite.selection.is_some() => self.flip_selection(layers, frame, span, horizontal)?,
             Some((layers, frame, span)) => {
                 let layers = self.editable(layers)?;
+                let layers = self.with_maps(layers);
                 // Se voltea lo que se ve en el lienzo; lo que está fuera se queda.
                 self.float_drop();
                 let mut ops = Vec::new();
                 let cels = self.cels_in(&layers, frame, span);
+                let maps = crate::normal_layers::map_images(&self.sprite);
                 for image in self.open_existing(&cels) {
                     let img = self.sprite.images.get_mut(&image).unwrap();
                     let before = img.clone();
                     flip_img(img);
+                    if maps.contains(&image) {
+                        if horizontal { crate::normals::mirror_x(img) } else { crate::normals::mirror_y(img) }
+                    }
                     ops.push(Op::Pixels { image, tiles: diff_tiles(&before, img) });
                 }
                 if !ops.is_empty() {
@@ -2021,8 +2028,12 @@ impl Document {
                 let (cw, ch) = (sp.width as i32, sp.height as i32);
                 crate::reference::all(&mut sp.s).for_each(|r| r.mirror(horizontal, cw as f64, ch as f64));
                 let offs = crate::cels::image_offsets(sp);
+                let maps = crate::normal_layers::map_images(sp);
                 for (id, img) in sp.images.iter_mut() {
                     flip_img(img);
+                    if maps.contains(id) {
+                        if horizontal { crate::normals::mirror_x(img) } else { crate::normals::mirror_y(img) }
+                    }
                     if let Some(&(x, y)) = offs.get(id) {
                         let o = if horizontal { (cw - x - img.width as i32, y) } else { (x, ch - y - img.height as i32) };
                         crate::cels::place(&mut sp.s, *id, o);
@@ -2050,6 +2061,7 @@ impl Document {
             let (cw, ch) = (sp.width as i32, sp.height as i32);
             crate::reference::all(&mut sp.s).for_each(|r| r.rotate(q, cw as f64, ch as f64));
             let offs = crate::cels::image_offsets(sp);
+            let maps = crate::normal_layers::map_images(sp);
             for (id, img) in sp.images.iter_mut() {
                 if let Some(&(ox, oy)) = offs.get(id) {
                     let (w, h) = (img.width as i32, img.height as i32);
@@ -2073,6 +2085,9 @@ impl Document {
                         };
                         out.set(nx, ny, c);
                     }
+                }
+                if maps.contains(id) {
+                    crate::normals::turn(&mut out, q);
                 }
                 *img = out;
             }

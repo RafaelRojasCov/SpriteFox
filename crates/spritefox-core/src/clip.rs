@@ -65,7 +65,7 @@ impl Clip {
     }
 
     fn tops(&self) -> impl Iterator<Item = &Layer> {
-        self.layers.iter().filter(|l| !self.has(l.parent))
+        self.layers.iter().filter(|l| !self.has(l.parent) && l.normal_of.is_none())
     }
 
     fn has(&self, id: Option<LayerId>) -> bool {
@@ -94,7 +94,9 @@ impl Document {
 
     fn chosen(&self, ids: &[LayerId]) -> Vec<Layer> {
         let sp = &self.sprite;
-        sp.s.layers.iter().filter(|l| ids.iter().any(|&i| i == l.id || sp.inside(l.id, i))).cloned().collect()
+        let picked = |id: LayerId| ids.iter().any(|&i| i == id || sp.inside(id, i));
+        // El mapa de normales va con su capa.
+        sp.s.layers.iter().filter(|l| picked(l.id) || l.normal_of.is_some_and(picked)).cloned().collect()
     }
 
     fn clip(&mut self, kind: ClipKind, layers: Vec<Layer>, from: FrameIdx, to: FrameIdx) -> Result<Clip, Error> {
@@ -215,7 +217,7 @@ impl Document {
                 let grid = self.grid_for(clip, l, c.image, to);
                 let (img, at) = match &grid {
                     Some((ts, g)) => (crate::tilemap::paint(&self.sprite, crate::tilemap::tileset(&self.sprite, *ts).unwrap(), g), (0, 0)),
-                    None => self.fit_image(clip, &clip.images[&c.image], (c.x, c.y)),
+                    None => self.fit_image(clip, &clip.images[&c.image], (c.x, c.y), self.sprite.is_normal_map(to)),
                 };
                 let id = self.ids.next_id();
                 if let Some((_, g)) = grid {
@@ -293,7 +295,7 @@ impl Document {
     }
 
     /// La imagen de un cel copiado, con el sub-píxel, el tamaño y el modo de color de este sprite.
-    fn fit_image(&self, clip: &Clip, img: &Image, off: (i32, i32)) -> (Image, (i32, i32)) {
+    fn fit_image(&self, clip: &Clip, img: &Image, off: (i32, i32), raw: bool) -> (Image, (i32, i32)) {
         let sp = &self.sprite;
         let (from, to) = (clip.subdivision as u32, sp.subdivision as u32);
         let k = |v: i32| v * to as i32 / from as i32;
@@ -303,7 +305,9 @@ impl Document {
             let (img, off) = align(img, off, from as i32);
             (rescale(&img, img.width * to / from, img.height * to / from), (k(off.0), k(off.1)))
         };
-        crate::color_mode::conform_image(sp, &mut img);
+        if !raw {
+            crate::color_mode::conform_image(sp, &mut img);
+        }
         let center = |space: u32, size: u32| (space as i32 - k(size as i32)).div_euclid(2).div_euclid(to as i32) * to as i32;
         let at = (off.0 + center(sp.width, clip.width), off.1 + center(sp.height, clip.height));
         reframe(&img, at, sp.width, sp.height)
@@ -314,9 +318,9 @@ impl Document {
     fn match_layers(&mut self, clip: &Clip) -> HashMap<LayerId, LayerId> {
         let mut map: HashMap<LayerId, LayerId> = HashMap::new();
         let tests: [fn(&Layer, &Layer) -> bool; 3] = [
-            |a, b| a.uuid == b.uuid,
+            |a, b| a.uuid == b.uuid && a.normal_of.is_some() == b.normal_of.is_some(),
             |a, b| a.is_background && b.is_background,
-            |a, b| a.kind == b.kind && a.name == b.name && !a.is_background && !b.is_background,
+            |a, b| a.kind == b.kind && a.name == b.name && !a.is_background && !b.is_background && a.normal_of.is_some() == b.normal_of.is_some(),
         ];
         for same in tests {
             // De arriba abajo, para que dos capas con el mismo nombre no se crucen.
@@ -329,7 +333,22 @@ impl Document {
                 }
             }
         }
+        // Un mapa casa con el de la capa que le tocó, y solo con ese.
+        for m in clip.layers.iter().filter(|l| l.normal_of.is_some()) {
+            if let Some(&t) = map.get(&m.id) {
+                if self.sprite.layer(t).and_then(|x| x.normal_of) != m.normal_of.and_then(|b| map.get(&b).copied()) {
+                    map.remove(&m.id);
+                }
+            }
+        }
         let mut new: Vec<&Layer> = clip.layers.iter().filter(|l| !map.contains_key(&l.id) && clip.cels.keys().any(|k| k.0 == l.id)).collect();
+        // Un mapa nuevo solo si su capa está (ya o también nueva) y no tiene ya el suyo.
+        let maps_ok: Vec<LayerId> = new
+            .iter()
+            .filter(|l| l.normal_of.is_some_and(|b| new.iter().any(|x| x.id == b) || map.get(&b).is_some_and(|&t| self.sprite.normals_of(t).is_none())))
+            .map(|l| l.id)
+            .collect();
+        new.retain(|l| l.normal_of.is_none() || maps_ok.contains(&l.id));
         // Y los grupos que las contienen.
         let mut i = 0;
         while let Some(l) = new.get(i) {
@@ -370,6 +389,8 @@ impl Document {
         }
         for l in &mut made {
             l.parent = l.parent.and_then(|p| map.get(&p).copied()).or(parent);
+            // Sin su capa, un mapa no es de nadie: queda como imagen suelta.
+            l.normal_of = l.normal_of.and_then(|b| map.get(&b).copied());
         }
         let layers = &mut self.sprite.s.layers;
         layers.splice(at..at, made);
@@ -381,15 +402,28 @@ impl Document {
     /// no, desde la más baja de ellas hacia arriba.
     fn cel_layers(&mut self, clip: &Clip, target: &[LayerId]) -> Result<HashMap<LayerId, LayerId>, Error> {
         let sp = &self.sprite;
-        let images: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.kind.has_pixels()).map(|l| l.id).collect();
+        // Los mapas siguen a su capa; solo un portapapeles de puros mapas va a mapas.
+        let only_maps = clip.layers.iter().all(|l| l.normal_of.is_some());
+        let main: Vec<&Layer> = clip.layers.iter().filter(|l| l.normal_of.is_none() || only_maps).collect();
+        let images: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.kind.has_pixels() && l.normal_of.is_some() == only_maps).map(|l| l.id).collect();
         let chosen: Vec<LayerId> = images.iter().copied().filter(|l| target.contains(l)).collect();
         let Some(&first) = chosen.first() else { return Err(Error::NotImage) };
-        let rows = if chosen.len() == clip.layers.len() { chosen } else { images.iter().copied().skip_while(|&l| l != first).collect() };
-        let map: HashMap<LayerId, LayerId> = clip.layers.iter().map(|l| l.id).zip(rows).collect();
+        let rows = if chosen.len() == main.len() { chosen } else { images.iter().copied().skip_while(|&l| l != first).collect() };
+        let mut map: HashMap<LayerId, LayerId> = main.iter().map(|l| l.id).zip(rows).collect();
+        for m in clip.layers.iter().filter(|l| l.normal_of.is_some() && !only_maps) {
+            if let Some(e) = m.normal_of.and_then(|b| map.get(&b)).and_then(|&t| sp.normals_of(t)) {
+                map.insert(m.id, e);
+            }
+        }
         if map.values().any(|&l| sp.effectively_locked(l)) {
             return Err(Error::Locked);
         }
-        let new: Vec<&Layer> = clip.layers.iter().filter(|l| !map.contains_key(&l.id)).collect();
+        let mut new: Vec<&Layer> = main.iter().copied().filter(|l| !map.contains_key(&l.id)).collect();
+        if !only_maps {
+            // Un mapa nuevo, para la capa que no tenía.
+            let maps: Vec<&Layer> = clip.layers.iter().filter(|l| !map.contains_key(&l.id) && l.normal_of.is_some_and(|b| map.contains_key(&b) || new.iter().any(|x| x.id == b))).collect();
+            new.extend(maps);
+        }
         Ok(self.create_layers(clip, &new, map, None))
     }
 }

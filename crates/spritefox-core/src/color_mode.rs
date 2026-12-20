@@ -111,7 +111,9 @@ impl Document {
                 crate::palette_groups::set_sections(&mut sp.s, secs);
             }
             let palette = sp.s.palette.clone();
-            for img in sp.images.values_mut() {
+            let maps = crate::normal_layers::map_images(sp);
+            for (id, img) in sp.images.iter_mut().filter(|(id, _)| !maps.contains(id)) {
+                let _ = id;
                 convert_image(img, mode, &palette, dither);
             }
         });
@@ -138,7 +140,8 @@ impl Document {
             let new = self.sprite.s.palette.clone();
             let gone: Vec<Rgba> = old.iter().copied().filter(|c| !new.contains(c)).collect();
             if !gone.is_empty() {
-                let mut ids: Vec<ImageId> = self.sprite.images.keys().copied().collect();
+                let maps = crate::normal_layers::map_images(&self.sprite);
+                let mut ids: Vec<ImageId> = self.sprite.images.keys().copied().filter(|id| !maps.contains(id)).collect();
                 ids.sort();
                 for id in ids {
                     let img = self.sprite.images.get_mut(&id).unwrap();

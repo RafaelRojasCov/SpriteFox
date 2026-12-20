@@ -853,7 +853,8 @@ impl Writer<'_> {
     /// Las capas como van en el archivo: de abajo arriba y cada grupo delante de lo suyo.
     fn layers(&self) -> Vec<(&Layer, u16)> {
         fn walk<'a>(sp: &'a Sprite, parent: Option<LayerId>, level: u16, out: &mut Vec<(&'a Layer, u16)>) {
-            for l in sp.s.layers.iter().filter(|l| l.parent == parent) {
+            // El mapa de normales no es dibujo: no va al .ase.
+            for l in sp.s.layers.iter().filter(|l| l.parent == parent && l.normal_of.is_none()) {
                 out.push((l, level));
                 if l.kind == LayerKind::Group {
                     walk(sp, Some(l.id), level + 1, out);
@@ -871,7 +872,7 @@ impl Writer<'_> {
             return None;
         }
         let below = self.sp.s.layers.iter().take_while(|x| x.id != l.id);
-        below.filter(|x| x.parent == l.parent && x.kind.has_pixels() && (!x.clip || x.is_background)).last()
+        below.filter(|x| x.parent == l.parent && x.kind.has_pixels() && x.normal_of.is_none() && (!x.clip || x.is_background)).last()
     }
 
     /// ¿Se escribe como capa de tiles? Una recortada, o la de fondo, no puede:

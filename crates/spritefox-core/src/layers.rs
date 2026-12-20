@@ -9,7 +9,7 @@ impl Document {
     /// lo transparente se rellena con `bg`. Cada frame sin cel recibe uno lleno.
     pub fn layer_to_background(&mut self, id: LayerId, bg: Rgba) -> Result<(), Error> {
         let l = self.sprite.layer(id).ok_or_else(|| Error::Invalid("Esa capa no existe.".into()))?;
-        if l.kind != LayerKind::Image || l.parent.is_some() {
+        if l.kind != LayerKind::Image || l.parent.is_some() || l.normal_of.is_some() {
             return Err(Error::Invalid("Solo una capa de imagen fuera de grupos puede ser el fondo.".into()));
         }
         if self.sprite.s.layers.iter().any(|l| l.is_background) {
@@ -27,6 +27,7 @@ impl Document {
             l.blend = BlendMode::Normal;
             l.visible = true;
             sp.s.layers.insert(0, l);
+            crate::normal_layers::attach_maps(&mut sp.s.layers);
             let mut done = Vec::new();
             for f in 0..frames {
                 if let Some(c) = sp.s.cels.get_mut(&(id, f)) {
@@ -106,7 +107,7 @@ impl Document {
             .s
             .layers
             .iter()
-            .filter(|l| l.kind.has_pixels() && sp.effectively_visible(l.id) && ids.iter().any(|&id| id == l.id || sp.inside(l.id, id)))
+            .filter(|l| l.kind.has_pixels() && l.normal_of.is_none() && sp.effectively_visible(l.id) && ids.iter().any(|&id| id == l.id || sp.inside(l.id, id)))
             .map(|l| l.id)
             .collect();
         chosen.dedup();
@@ -142,7 +143,48 @@ impl Document {
         }
         let new_ids: Vec<ImageId> = merged.iter().map(|_| self.ids.next_id()).collect();
         let rest: Vec<LayerId> = chosen[1..].to_vec();
+        // Los mapas de normales: el de la combinada reúne los de todas, la de más arriba manda.
+        let mut maps: Vec<(FrameIdx, Image)> = Vec::new();
+        for f in 0..frames {
+            let mut out = Image::new(sp.width, sp.height);
+            let mut any = false;
+            for &id in chosen.iter().rev() {
+                let (Some(under), Some(norm)) = (sp.cel_on_canvas(id, f), sp.normals_of(id).and_then(|m| sp.cel_on_canvas(m, f))) else { continue };
+                for (i, o) in out.data.chunks_exact_mut(4).enumerate() {
+                    if o[3] == 0 && under.data[i * 4 + 3] > 0 && norm.data[i * 4 + 3] > 0 {
+                        o.copy_from_slice(&norm.data[i * 4..i * 4 + 4]);
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                maps.push((f, out));
+            }
+        }
+        let map_ids: Vec<ImageId> = maps.iter().map(|_| self.ids.next_id()).collect();
+        let new_map = (!maps.is_empty() && self.sprite.normals_of(target).is_none()).then(|| (self.ids.next_id(), self.ids.uuid()));
         self.whole(label, |sp| {
+            let old_maps: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.normal_of.is_some_and(|b| chosen.contains(&b))).map(|l| l.id).collect();
+            if let Some((id, uuid)) = new_map {
+                let name = format!("Normales de {}", sp.layer(target).map(|l| l.name.clone()).unwrap_or_default());
+                let mut l = sp.layer(target).unwrap().clone();
+                (l.id, l.uuid, l.name, l.normal_of, l.kind, l.tileset, l.reference) = (id, uuid, name, Some(target), LayerKind::Image, None, None);
+                (l.is_background, l.clip, l.opacity, l.blend, l.visible, l.locked) = (false, false, 255, BlendMode::Normal, true, false);
+                sp.s.layers.push(l);
+            }
+            if let Some(m) = sp.normals_of(target) {
+                for (f, _) in &maps {
+                    sp.s.cels.remove(&(m, *f));
+                }
+                for ((f, img), id) in maps.into_iter().zip(map_ids) {
+                    sp.images.insert(id, img);
+                    sp.s.cels.insert((m, f), Cel { image: id, x: 0, y: 0, opacity: 255 });
+                }
+            }
+            // Los mapas de las que se van, se van con ellas; el de la combinada se queda.
+            let gone: Vec<LayerId> = old_maps.into_iter().filter(|m| sp.layer(*m).is_some_and(|l| l.normal_of != Some(target))).collect();
+            sp.s.layers.retain(|l| !gone.contains(&l.id));
+            sp.s.cels.retain(|(l, _), _| !gone.contains(l));
             for (f, _) in &merged {
                 sp.s.cels.remove(&(target, *f));
             }
@@ -176,6 +218,7 @@ impl Document {
                     dissolve(&mut sp.s.layers, g);
                 }
             }
+            crate::normal_layers::attach_maps(&mut sp.s.layers);
             let used: std::collections::HashSet<ImageId> = sp.s.cels.values().map(|c| c.image).chain(crate::tilemap::tile_images(&sp.s)).collect();
             sp.images.retain(|id, _| used.contains(id));
         });
@@ -187,7 +230,7 @@ impl Document {
         let sp = &self.sprite;
         let l = sp.layer(id).ok_or_else(|| Error::Invalid("Esa capa no existe.".into()))?;
         let i = sp.layer_index(id).unwrap();
-        let below = sp.s.layers[..i].iter().rev().find(|o| o.parent == l.parent && o.kind != LayerKind::Reference);
+        let below = sp.s.layers[..i].iter().rev().find(|o| o.parent == l.parent && o.kind != LayerKind::Reference && o.normal_of.is_none());
         match below {
             Some(b) if b.kind.has_pixels() => {
                 let b = b.id;
@@ -210,6 +253,7 @@ impl Document {
 /// Pone la lista en orden de árbol (los hijos de un grupo, justo debajo de
 /// él) respetando el orden entre hermanas que trae.
 pub(crate) fn relayout(layers: &mut Vec<Layer>) {
+    crate::normal_layers::attach_maps(layers);
     fn push(parent: Option<LayerId>, from: &[Layer], out: &mut Vec<Layer>) {
         for l in from.iter().filter(|l| l.parent == parent) {
             if l.kind == LayerKind::Group {
@@ -284,6 +328,9 @@ impl Document {
         let l = sp.layer(id).ok_or_else(|| Error::Invalid("Esa capa no existe.".into()))?;
         if l.is_background {
             return Err(Error::Invalid("La capa de fondo no se mueve.".into()));
+        }
+        if l.normal_of.is_some() {
+            return Err(Error::Invalid("El mapa de normales va siempre con su capa.".into()));
         }
         if let Some(p) = parent {
             if !sp.layer(p).is_some_and(|g| g.kind == LayerKind::Group) {

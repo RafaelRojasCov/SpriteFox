@@ -963,7 +963,7 @@ impl Document {
         self.idle()?;
         check_size(tile_w, tile_h)?;
         let l = self.sprite.layer(layer).ok_or_else(|| bad("Esa capa no existe."))?;
-        if l.kind != LayerKind::Image || l.is_background {
+        if l.kind != LayerKind::Image || l.is_background || l.normal_of.is_some() {
             return Err(bad("Solo una capa de imagen que no sea el fondo se puede convertir en capa de tiles."));
         }
         if self.sprite.effectively_locked(layer) {
