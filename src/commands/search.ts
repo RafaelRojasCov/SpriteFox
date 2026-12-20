@@ -10,6 +10,7 @@ type Cmd = Pick<Command, "id" | "label" | "group" | "keys">;
 /** Otros nombres de cada comando. */
 export const KEYWORDS: Record<string, string> = {
   "ai.generate": "ai generate image prompt inteligencia artificial generar imagen dibujar crear openai gemini grok kling claude",
+  "sprite.to3dAi": "ai 3d views complete back side top bottom inteligencia artificial completar vistas atrás lados arriba abajo volumen",
   "ai.chat": "ai assistant chat asistente inteligencia artificial pedir dibujar",
   "ai.settings": "ai providers api key clave llavero proveedores inteligencia artificial ajustes openai gemini grok kling",
   "file.new": "new sprite file create crear documento archivo lienzo canvas",
@@ -224,6 +225,7 @@ const TILESET = "Panel del tileset, a la derecha, con una capa de tiles";
 /** En qué parte de la ventana está. */
 const PLACE: Record<string, string> = {
   "ai.generate": "Solo en la paleta de comandos (⌘K); sin clave lleva a Ajustes › Proveedores de IA",
+  "sprite.to3dAi": "Solo en la paleta de comandos (⌘K) y en el botón del espacio «De píxel a 3D»; sin clave lleva a Ajustes › Proveedores de IA",
   "ai.chat": "Solo en la paleta de comandos (⌘K); sin clave lleva a Ajustes › Proveedores de IA",
   "ai.settings": "Ajustes, botón «Proveedores de IA…»; también en la paleta (⌘K)",
   "file.exportTileset": "Archivo, junto a Exportar sprite sheet",

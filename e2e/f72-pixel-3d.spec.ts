@@ -311,6 +311,8 @@ test.describe("F72 · De píxel a 3D", () => {
     await circle(app);
     const before = await app.meta();
     await open3d(app);
+    // Que quepa en el lienzo: si no, pregunta antes (F72b-M1).
+    await app.page.evaluate(() => (window as any).__p3.setP3({ size: 16 }));
     await app.page.getByTestId("p3-add-layer").click();
     await expect(app.page.getByRole("dialog", { name: "De píxel a 3D" })).toBeHidden();
     const m = await app.meta();
