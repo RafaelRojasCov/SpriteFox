@@ -94,23 +94,12 @@ test.describe("F57 Sin el menú emergente del sistema", () => {
     await page.getByRole("button", { name: /^Frame 1\b/ }).click({ button: "right" });
     await expect(ownMenu(page)).toBeVisible();
     await take(page);
+    // El menú empieza a atender los clics de fuera un instante después de abrirse.
+    await page.waitForTimeout(50);
     await noNative(page, "sobre el menú", ownMenu(page), { x: 2, y: 2 });
-    // En máquinas muy lentas este menú no siempre se cierra: si pasa, el fallo dice en qué estado quedó.
-    await page.evaluate(() => {
-      const seen = ((window as any).__trail = [] as string[]);
-      for (const type of ["pointerdown", "pointerup", "contextmenu", "focusin"]) {
-        window.addEventListener(type, (e) => seen.push(`${Math.round(performance.now())} ${type} ${(e.target as Element).tagName} ${(e.target as Element).getAttribute?.("role")}`), true);
-      }
-    });
     await page.mouse.click(400, 300, { button: "right" });
     expect(await take(page), "fuera del menú").toEqual([true]);
-    const closed = await expect.poll(() => ownMenu(page).count(), { timeout: 5000 }).toBe(0).then(() => true, () => false);
-    const state = closed ? "" : await page.evaluate(() => JSON.stringify({
-      now: Math.round(performance.now()), trail: (window as any).__trail, focus: document.hasFocus(),
-      active: document.activeElement?.outerHTML.slice(0, 120), body: document.body.style.cssText,
-      menus: [...document.querySelectorAll("[role=menu]")].map((m) => `${m.getAttribute("data-state")} ${getComputedStyle(m).animationName} ${(m as HTMLElement).innerText.slice(0, 60)}`),
-    }));
-    expect(closed, `el menú sigue abierto: ${state}`).toBe(true);
+    await expect(ownMenu(page)).toHaveCount(0);
   });
 
   test("F57-E3 con el teclado: ⇧F10 y la tecla de menú", async ({ app, page }) => {

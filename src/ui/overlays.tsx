@@ -14,6 +14,15 @@ function HoldsKeyboard() {
   return null;
 }
 
+/**
+ * Al cerrarse uno, el teclado vuelve a donde estaba, pero eso llega con un
+ * `setTimeout`: si entretanto se ha abierto otro, ya es suyo y no se le quita.
+ */
+const heldByAnother = () => !!document.activeElement?.closest("[role=dialog], [role=alertdialog], [role=menu]");
+const keepFocus = (e: Event) => heldByAnother() && e.preventDefault();
+/** A quién se le debe el teclado: quien lo tenía antes del que se cerró sin poder devolverlo. */
+let owed: HTMLElement | null = null;
+
 /* ───────────── Popover ───────────── */
 
 export function Popover({
@@ -43,6 +52,7 @@ export function Popover({
           aria-label={title}
           // Elegir un archivo desde aquí no la cierra.
           onInteractOutside={(e) => choosing() && e.preventDefault()}
+          onCloseAutoFocus={keepFocus}
           asChild
         >
           <motion.div
@@ -135,7 +145,10 @@ export function Dialog({
               }}
               onCloseAutoFocus={(e) => {
                 e.preventDefault();
-                if (returnTo.current?.isConnected) returnTo.current.focus();
+                const had = returnTo.current;
+                const to = had?.isConnected && had !== document.body ? had : owed;
+                owed = heldByAnother() ? to : null;
+                if (!owed && to?.isConnected) to.focus();
               }}
               onPointerDownOutside={(e) => (keepOpen || role === "alertdialog") && e.preventDefault()}
               /* Esc en un campo a medio escribir solo descarta lo escrito; no cierra el diálogo. */
@@ -239,7 +252,7 @@ export function ContextMenu({
     <RContext.Root>
       <RContext.Trigger asChild>{children}</RContext.Trigger>
       <RContext.Portal>
-        <RContext.Content className="z-50 min-w-48 rounded-md bg-surface-raised p-1 shadow-pop">
+        <RContext.Content onCloseAutoFocus={keepFocus} className="z-50 min-w-48 rounded-md bg-surface-raised p-1 shadow-pop">
           <HoldsKeyboard />
           {items.map((it, i) =>
             it === "separator" ? (
