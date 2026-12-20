@@ -234,6 +234,24 @@ test.describe("F69 Girar sin perder calidad", () => {
     expect(await app.state("s => s.docs[0].meta.floating.hq ?? null")).toBeNull();
   });
 
+  test("F69-H6 cancelar deja lo flotante y el historial como estaban, y el ángulo admite décimas", async ({ app, page }) => {
+    await sketch(app);
+    await app.key("m");
+    await app.key("Meta+a");
+    await app.drag([16, 16], [17, 16]);
+    const before = await app.state<string>("s => JSON.stringify([s.docs[0].meta.floating, s.docs[0].meta.undo_label])");
+    expect(before).not.toContain("null,");
+    await open(app);
+    const f = dlg(app).getByRole("spinbutton", { name: "Ángulo" });
+    await f.fill("12.5");
+    await f.press("Tab");
+    await expect(f).toHaveValue("12.5");
+    const slider = dlg(app).getByRole("slider", { name: "Ángulo (deslizador)" });
+    await expect(slider).toHaveAttribute("aria-valuenow", "192.5");
+    await dlg(app).getByRole("button", { name: "Cancelar" }).click();
+    expect(await app.state<string>("s => JSON.stringify([s.docs[0].meta.floating, s.docs[0].meta.undo_label])")).toBe(before);
+  });
+
   test("F69-A1 accesibilidad del diálogo, en claro y en oscuro, y una captura", async ({ app, page }) => {
     await sketch(app);
     await open(app);

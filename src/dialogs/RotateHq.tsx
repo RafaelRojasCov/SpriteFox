@@ -160,8 +160,8 @@ export function RotateHqDialog({ doc }: { doc: Doc }) {
         <div className="flex items-center gap-4">
           <Dial value={angle} onChange={setAngle} />
           <div className="flex w-44 flex-col gap-1.5">
-            <NumberField label="Ángulo" unit="°" min={-180} max={180} value={Math.round(angle)} onChange={(v) => setAngle(v)} width="w-16" />
-            <Slider label="Ángulo (deslizador)" value={Math.round(angle) + 180} max={360} onChange={(v) => setAngle(v - 180)} />
+            <NumberField label="Ángulo" unit="°" min={-180} max={180} value={Math.round(angle * 10) / 10} decimals={1} onChange={(v) => setAngle(v)} width="w-16" />
+            <Slider label="Ángulo (deslizador)" value={angle + 180} max={360} step={0.1} onChange={(v) => setAngle(v - 180)} />
             <p className="text-xs text-text-muted">Con ⇧ la rueda salta de 15° en 15°.</p>
           </div>
           <div className="flex flex-1 flex-col gap-2">
