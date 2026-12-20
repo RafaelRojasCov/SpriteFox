@@ -18,6 +18,7 @@ import { SilhouetteBar } from "../panels/Silhouette";
 import { ColorBar } from "../panels/ColorBar";
 import { Playback } from "../panels/Playback";
 import { SidePanel } from "../panels/SidePanel";
+import { LightPanel } from "../panels/LightPanel";
 import { TilesetPanel } from "../panels/TilesetPanel";
 import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
@@ -91,6 +92,7 @@ function Editor({ doc }: { doc: Doc }) {
         <SidePanel>
           <ColorBar doc={doc} />
           <TilesetPanel doc={doc} />
+          <LightPanel doc={doc} />
           {preview === "docked" && <Preview doc={doc} />}
         </SidePanel>
       </div>

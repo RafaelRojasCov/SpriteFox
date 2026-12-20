@@ -27,6 +27,7 @@ import { togglePressure } from "../state/pen";
 import { afterOverlay } from "../ui/afterOverlay";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 import { tileCommands } from "./tiles";
+import { lightCommands } from "./light";
 
 export interface Command {
   id: string;
@@ -126,6 +127,7 @@ export const commands: Command[] = [
   { id: "tool.pipette", label: "Cuentagotas", keys: "i", group: "Herramientas", run: tool("pipette") },
   { id: "tool.bucket", label: "Bote de pintura", keys: "g", group: "Herramientas", run: tool("bucket") },
   { id: "tool.gradient", label: "Degradado", keys: "shift+g", group: "Herramientas", run: tool("gradient") },
+  { id: "tool.light", label: "Luz sobre el lienzo", keys: "k", group: "Herramientas", run: tool("light") },
   { id: "tool.line", label: "Línea", keys: "l", group: "Herramientas", run: tool("line") },
   { id: "tool.curve", label: "Curva", keys: "shift+l", group: "Herramientas", run: tool("curve") },
   { id: "tool.rectangle", label: "Rectángulo", keys: "u", group: "Herramientas", run: () => set((s) => ({ tool: s.tool === "rectangle" ? "ellipse" : "rectangle" })) },
@@ -217,6 +219,7 @@ export const commands: Command[] = [
     else d.engine.layer_to_background(d.layer, withAlpha(useApp.getState().bg));
   }) },
   ...tileCommands,
+  ...lightCommands,
   { id: "cel.copy", label: "Copiar cel (o los elegidos)", group: "Capa", run: copyCels, enabled: hasDoc },
   { id: "cel.copyNext", label: "Duplicar el cel en el frame siguiente", group: "Capa", enabled: hasDoc, run: () => run((d) => {
     if (d.frame + 1 >= d.meta.frames.length) d.engine.frame_add(d.frame, false);

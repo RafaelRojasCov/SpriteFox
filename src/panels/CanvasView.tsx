@@ -17,6 +17,8 @@ import { commitFloating, editFrames, liftSelection, selectObjects, setFloating, 
 import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
 import { cellMode, paintTiles, tileBlocked, TILE_BLOCKED } from "./tileOverlay";
+import { LightView } from "./lightView";
+import { lightPreview, onLightChange } from "../state/light";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
 /** Sub-píxel mínimo en pantalla para dibujar la subcuadrícula. */
@@ -110,6 +112,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const onionOpacity = useApp((s) => s.onionOpacity);
   const size = useRef({ w: 0, h: 0 });
   const [guides] = useState(() => new ReferenceView());
+  const [lightV] = useState(() => new LightView());
   const lastZoom = useRef(doc.zoom);
   const raf = useRef(0);
   const docRef = useRef(doc);
@@ -199,9 +202,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       cv.height = h;
     }
     const st = useApp.getState();
-    const px = st.silhouette && !onion
+    const lit = !onion && frame === d.frame ? lightPreview(d) : null;
+    const px = lit ?? (st.silhouette && !onion
       ? silhouettePixels(d.engine, frame, st.silhouetteLayer ? d.layer : undefined)
-      : framePixels(d.engine, frame, onion);
+      : framePixels(d.engine, frame, onion));
     cv.getContext("2d")!.putImageData(new ImageData(px, w, h), 0, 0);
   };
 
@@ -510,6 +514,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const selTool = st.tool === "marquee" || st.tool === "move" || (isSelectTool(st.tool) && moving);
     const box = liveT.current ?? m.floating ?? (m.selection ? boxOf(m.selection) : null);
     guides.drawHandles(ctx, d, at, c.accent, dpr);
+    lightV.draw(ctx, d, at, dpr, c.accent);
     if (selTool && box && !guides.placing(d) && dg?.kind !== "select" && dg?.kind !== "lasso") {
       const cs = corners(box);
       ctx.save();
@@ -679,6 +684,23 @@ export function CanvasView({ doc }: { doc: Doc }) {
     updateSprite(onion);
     schedule();
   }, [doc.meta.revision, doc.meta.floating, doc.frame, doc.id, doc.meta.width, onion, onionPrev, onionNext, onionTint, onionSwap, onionOpacity, silhouette, silhouetteOf, updateSprite, schedule]);
+
+  /* La luz: cada cambio de los focos o de sus ajustes repone la vista previa (a lo más una vez por frame). */
+  useEffect(() => {
+    let id = 0;
+    const off = onLightChange(() => {
+      if (id) return;
+      id = requestAnimationFrame(() => {
+        id = 0;
+        updateSprite(false);
+        schedule();
+      });
+    });
+    return () => {
+      off();
+      cancelAnimationFrame(id);
+    };
+  }, [updateSprite, schedule]);
 
   /* El polígono a medias se deja si cambia lo que había debajo. */
   useEffect(() => {
@@ -1292,6 +1314,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const which = e.button === 2 ? "bg" : "fg";
     let t = st.tool;
     holdUsed();
+    if (t === "light" && e.button === 0 && lightV.begin(d, toFineF(e), e.altKey)) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      schedule();
+      return;
+    }
     if (e.altKey && (DRAW.includes(t) || t === "gradient")) t = "pipette"; // ⌥ = cuentagotas temporal
     // ⌘ = mover temporal (sin copiar: la copia es ⌘ con Mover o Selección).
     const tempMove = e.metaKey && e.button === 0 && TEMP_MOVE.includes(t);
@@ -1428,6 +1455,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       schedule();
       return;
     }
+    if (lightV.move(docRef.current, toFineF(e))) {
+      schedule();
+      return;
+    }
     if (poly.current) poly.current.at = polyPoint(q, e.shiftKey);
     const dg = drag.current;
     if (dg) {
@@ -1453,6 +1484,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       }
       if (!guide && !spaceDown.current && tileBlocked(useApp.getState().tileMode, docRef.current, e.metaKey && TEMP_MOVE.includes(t) ? "move" : t)) e.currentTarget.style.cursor = "not-allowed";
     }
+    if (useApp.getState().tool === "light" && !spaceDown.current) e.currentTarget.style.cursor = lightV.cursor(docRef.current, toFineF(e));
     const s = stroke.current;
     if (s) {
       const raw = s.shape && e.shiftKey ? constrain(s.start, q, useApp.getState().tool) : q;
@@ -1491,7 +1523,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (view.current) view.current.style.cursor = spaceDown.current ? "grab" : "";
       return;
     }
-    if (guides.end()) return;
+    if (guides.end() || lightV.end()) return;
     const dg = drag.current;
     if (dg) {
       drag.current = null;

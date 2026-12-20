@@ -1,5 +1,5 @@
 /** Barra de herramientas (S05): una parada de Tab, ↑ ↓ entre herramientas. Con poco alto, dos columnas. */
-import { Circle, Eraser, Hand, Lasso, Move, PaintBucket, Pencil, Pentagon, Pipette, Slash, Spline, Square, SquareDashed, WandSparkles, ZoomIn } from "lucide-react";
+import { Circle, Eraser, Hand, Lasso, Lightbulb, Move, PaintBucket, Pencil, Pentagon, Pipette, Slash, Spline, Square, SquareDashed, WandSparkles, ZoomIn } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { IconButton } from "../ui/button";
@@ -14,6 +14,7 @@ const tools: { id: ToolId; label: string; icon: ReactNode; description?: string;
   { id: "pipette", label: "Cuentagotas", icon: <Pipette size={18} />, description: "Toma un color del lienzo. También: mantén ⌥ con el lápiz" },
   { id: "bucket", label: "Bote de pintura", icon: <PaintBucket size={18} />, description: "Rellena el área del mismo color" },
   { id: "gradient", label: "Degradado", icon: <Gradient size={18} />, description: "Arrastra del color frontal al de fondo. Con ⇧, en ángulos de 45°" },
+  { id: "light", label: "Luz", icon: <Lightbulb size={18} />, description: "Un foco que se arrastra por el lienzo: aclara lo dibujado sin tocarlo hasta aplicar" },
   { id: "line", label: "Línea", icon: <Slash size={18} />, description: "Arrastra. Con ⇧, en ángulos de 45°", gap: true },
   { id: "curve", label: "Curva", icon: <Spline size={18} />, description: "Arrastra del inicio al final; mueve el ratón para doblarla y haz clic" },
   { id: "rectangle", label: "Rectángulo", icon: <Square size={18} />, description: "Arrastra. Con ⇧, un cuadrado" },

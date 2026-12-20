@@ -24,6 +24,12 @@ export function silhouettePixels(e: Engine, frame: number, layer?: number): Uint
   return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
 }
 
+/** El frame con la luz (`opts`, JSON) puesta en esas capas. No cambia el documento. */
+export function lightPixels(e: Engine, layers: number[], frame: number, opts: string): Uint8ClampedArray<ArrayBuffer> {
+  const ptr = e.light_preview(Uint32Array.from(layers), frame, opts);
+  return new Uint8ClampedArray(memory!.buffer as ArrayBuffer, ptr, e.frame_len());
+}
+
 /** Lo mismo que `framePixels`, pero solo con las capas que están por encima de `layer`. */
 export function layersAbove(e: Engine, frame: number, layer: number): Uint8ClampedArray<ArrayBuffer> {
   const ptr = e.render_above(frame, layer);
