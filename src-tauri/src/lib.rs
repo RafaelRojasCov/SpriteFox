@@ -10,6 +10,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime};
 
+mod ai;
 mod clipboard;
 mod folders;
 pub mod mcp;
@@ -400,7 +401,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![clipboard::clipboard_image, clipboard::clipboard_copied, file_read, opened_take, file_sequence, file_write_atomic, folders::folder_places, folders::folder_list, folders::folder_create, folders::folder_check, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
+        .invoke_handler(tauri::generate_handler![ai::ai_status, ai::ai_key_set, ai::ai_key_delete, ai::ai_consent_set, ai::ai_models, ai::ai_chat, ai::ai_image, ai::ai_cancel, clipboard::clipboard_image, clipboard::clipboard_copied, file_read, opened_take, file_sequence, file_write_atomic, folders::folder_places, folders::folder_list, folders::folder_create, folders::folder_check, reveal_in_finder, menu_set_state, menu_set_keys, mcp_reply, mcp_info, recovery::recovery_write, recovery::recovery_remove, recovery::recovery_list, recovery::recovery_read, recovery::recovery_discard, tablet::tablet_listen])
         .build(tauri::generate_context!())
         .expect("no se pudo arrancar SpriteFox")
         .run(|app, e| match e {

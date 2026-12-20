@@ -45,8 +45,9 @@ function layerId(d: Doc, v: unknown): number {
 }
 
 /** Ejecuta una herramienta. Lanza un Error con un mensaje para Claude si no se puede. */
-export async function claudeCall(tool: string, rawArgs: unknown): Promise<ClaudeResult> {
-  if (!useApp.getState().claudeLive) throw new Error("La conexión con Claude está desactivada en Ajustes de SpriteFox.");
+export async function claudeCall(tool: string, rawArgs: unknown, internal = false): Promise<ClaudeResult> {
+  // `internal`: lo llama el asistente de SpriteFox, no Claude por el puente; no depende de ese permiso.
+  if (!internal && !useApp.getState().claudeLive) throw new Error("La conexión con Claude está desactivada en Ajustes de SpriteFox.");
   const a = (rawArgs && typeof rawArgs === "object" ? rawArgs : {}) as Record<string, unknown>;
   switch (tool) {
     case "new_sprite": {

@@ -23,6 +23,8 @@ import { Timeline } from "../panels/Timeline";
 import { StatusBar } from "../panels/StatusBar";
 import { Home } from "../screens/Home";
 import { DialogHost } from "../dialogs/Dialogs";
+import { AiHost } from "../ai/AiHost";
+import { devHook as aiDevHook } from "../ai/dev";
 import { OpenDialog } from "../dialogs/OpenDialog";
 import { SaveDialog } from "../dialogs/SaveDialog";
 import { CommandPalette } from "./CommandPalette";
@@ -108,7 +110,7 @@ function AppToast() {
 }
 
 /* En desarrollo, el estado queda a mano para depurar y para los tests de flujo. */
-if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, penSample, backup: () => { backupDocs(true); return recoveryIdle(); } } });
+if (import.meta.env.DEV) Object.assign(window, { __spritefox: { useApp, Engine, pans, execute, commands, claude: claudeCall, penSample, backup: () => { backupDocs(true); return recoveryIdle(); }, ai: aiDevHook } });
 
 export function App() {
   const doc = useDoc();
@@ -143,6 +145,7 @@ export function App() {
           {doc ? <Editor key={doc.id} doc={doc} /> : <Home />}
         </div>
         <DialogHost />
+        <AiHost />
         <SaveDialog />
         <OpenDialog />
         <CommandPalette />

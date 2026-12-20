@@ -31,6 +31,7 @@ pub mod ratio;
 pub mod palette_io;
 pub mod palettes;
 pub mod pen;
+pub mod pixelize;
 pub mod reference;
 pub mod render;
 pub mod silhouette;
