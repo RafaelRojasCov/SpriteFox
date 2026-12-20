@@ -22,6 +22,8 @@ export interface Clip {
   h: number;
   /** Los píxeles de cada capa, seguidos, de abajo arriba. */
   data: Uint8Array;
+  /** Lo mismo del mapa de normales de cada capa (vacío donde no tiene); sin esto, solo el dibujo. */
+  maps?: Uint8Array;
   /** De qué capas salió. */
   layers: { id: number; name: string }[];
   /** De qué documento. */

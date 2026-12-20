@@ -220,6 +220,29 @@ test.describe("F70 Mapas de normales", () => {
     expect(await normal(app, 5, 12)).toBeNull();
   });
 
+  test("F70-E8 copiar una selección y pegarla lleva el trozo del mapa, en un solo deshacer", async ({ app }) => {
+    await disc(app);
+    await createMap(app);
+    await eng(app, "d.engine.select_rect(0, 0, 12, 24, 'replace'); window.__spritefox.useApp.setState({ docs: s.docs.map((x) => (x.id === d.id ? { ...x, meta: JSON.parse(d.engine.meta()) } : x)) });");
+    const orig = await normal(app, 6, 12);
+    await app.key("Meta+c");
+    const before7 = await normal(app, 7, 12);
+    await app.key("Meta+v");
+    await app.key("ArrowRight");
+    await app.key("Enter");
+    const m = await app.meta();
+    // El mapa sigue con su capa, sin capas de más, y el borde copiado llegó un píxel a la derecha con su vector.
+    expect(m.layers.filter((l: any) => l.normal_of != null)).toHaveLength(1);
+    expect(await normal(app, 7, 12)).toEqual(orig);
+    expect(before7).not.toEqual(orig);
+    await app.key("Meta+z");
+    expect(await normal(app, 7, 12)).toEqual(before7);
+    // Pegar en un sprite nuevo (otra capa): trae el mapa.
+    await eng(app, "window.__spritefox.useApp.setState({ docs: s.docs.map((x) => (x.id === d.id ? { ...x, meta: JSON.parse(d.engine.meta()) } : x)) });");
+    const kept = await eng<boolean>(app, `const c = s.clipboard; return !!c && !!c.maps && c.maps.some((v, i) => i % 4 === 3 && v > 0);`);
+    expect(kept).toBe(true);
+  });
+
   test("F70-E2 guardar y abrir conserva el mapa; sin mapa, el formato no cambia (A4)", async ({ app }) => {
     await disc(app);
     const plain = await eng<number[]>(app, "return Array.from(d.engine.save());");

@@ -449,6 +449,40 @@ mod tests {
     }
 
     #[test]
+    fn copy_and_paste_carry_the_piece_of_the_map() {
+        let (mut d, l) = doc();
+        let m = d.normals_create(l, 0, 0, &Params::default()).unwrap();
+        d.select_rect(4, 4, 16, 16, crate::model::SelectMode::Replace);
+        let (_, img) = d.copy_selection(l, 0);
+        let map = d.copy_selection_map(l, 0).expect("la capa tiene mapa");
+        assert_eq!((map.width, map.height), (img.width, img.height));
+        // A una capa nueva: trae su propio mapa, en un solo deshacer.
+        let layers_before = d.sprite.s.layers.len();
+        let new = d.paste_as_layers_with_maps(l, vec![("Copia".into(), img.clone())], vec![Some(map.clone())], 0, 1, 4, 4).unwrap();
+        d.float_drop();
+        assert_eq!(d.sprite.s.layers.len(), layers_before + 2);
+        let nm = d.sprite.normals_of(new[0]).expect("la capa nueva tiene mapa");
+        assert_eq!(d.sprite.cel_on_canvas(nm, 0).unwrap().get(10, 16), d.sprite.cel_on_canvas(m, 0).unwrap().get(10, 16));
+        d.sprite.validate().unwrap();
+        d.undo();
+        assert_eq!(d.sprite.s.layers.len(), layers_before);
+        d.sprite.validate().unwrap();
+        // A una capa con mapa: el trozo va a su mapa, movido con el dibujo.
+        d.paste_with_maps(vec![(l, img.clone())], vec![Some(map.clone())], 0, 1, 6, 4).unwrap();
+        d.float_drop();
+        assert_eq!(d.sprite.cel_on_canvas(m, 0).unwrap().get(12, 10).map(|c| c[3]), Some(255));
+        d.sprite.validate().unwrap();
+        d.undo();
+        // A una capa sin mapa: solo el dibujo.
+        let plain = d.paste_as_layers(l, vec![("Otra".into(), img.clone())], 0, 1, 0, 0).unwrap();
+        d.float_drop();
+        d.paste_with_maps(vec![(plain[0], img)], vec![Some(map)], 0, 1, 0, 0).unwrap();
+        d.float_drop();
+        assert!(d.sprite.normals_of(plain[0]).is_none());
+        d.sprite.validate().unwrap();
+    }
+
+    #[test]
     fn save_keeps_the_map_and_a_sprite_without_one_keeps_the_old_format() {
         let (mut d, l) = doc();
         let v = manifest_version(&d.save_bytes().unwrap());
