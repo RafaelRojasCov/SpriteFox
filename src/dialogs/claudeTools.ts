@@ -53,7 +53,7 @@ interface ToolText {
 export const GROUPS: { title: string; tools: string[] }[] = [
   { title: "Mirar", tools: ["get_document", "read_pixels", "render_png"] },
   { title: "Dibujar", tools: ["set_pixels", "draw", "fill", "set_palette"] },
-  { title: "Capas", tools: ["add_layer", "set_layer", "remove_layer", "merge_layers"] },
+  { title: "Capas", tools: ["add_layer", "set_layer", "remove_layer", "merge_layers", "generate_normals", "clear_normals"] },
   { title: "Tiles", tools: ["list_tilesets", "get_tile_grid", "set_tiles", "add_tilemap_layer"] },
   { title: "Animar", tools: ["add_frame", "remove_frame", "set_frame_duration"] },
   { title: "Archivos", tools: ["new_sprite", "open_file", "save_file", "export_png"] },
@@ -164,6 +164,25 @@ export const TOOLS: Record<string, ToolText> = {
       mode: "Si no se dice qué capas: down junta una con la de abajo, y visible, todas las que se ven. Si falta, down.",
       layer: "Con down, qué capa se junta con la de abajo. Si falta, la activa; con archivos, la más alta en la que se pueda dibujar.",
     },
+  },
+  generate_normals: {
+    title: "Crear el mapa de normales",
+    text: "Crea (o rehace) el mapa de normales de una capa a partir de su forma y su luminosidad. El mapa no sale en el dibujo ni al exportarlo.",
+    params: {
+      preset: "El ajuste de partida: organic, hard, stone, architecture o beveled_flat. Si falta, organic.",
+      shape: "Cuánto pesa la forma de la silueta, de 0 a 2. Si falta, el del ajuste.",
+      detail: "Cuánto pesa la luminosidad del dibujo, de 0 a 2. Si falta, el del ajuste.",
+      edge: "Cuántos píxeles mide el borde redondeado, de 1 a 16. Si falta, el del ajuste.",
+      facets: "En cuántas direcciones se reparte la superficie; 0 las deja lisas. Si falta, el del ajuste.",
+      join: "Si une los contornos que se tocan.",
+      invert_x: "Si invierte el eje X de las normales.",
+      invert_y: "Si invierte el eje Y de las normales (OpenGL o DirectX).",
+      all_frames: "Si el mapa se hace en todos los frames de la capa. Si falta, solo en el activo.",
+    },
+  },
+  clear_normals: {
+    title: "Quitar el mapa de normales",
+    text: "Quita el mapa de normales de una capa. Se puede deshacer.",
   },
   list_tilesets: {
     title: "Ver los tilesets",
