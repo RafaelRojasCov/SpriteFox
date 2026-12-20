@@ -38,7 +38,7 @@ test.describe("F69 Girar sin perder calidad", () => {
     const steps = (await meta(app)).undo_label;
     await open(app);
     await setAngle(app, 30);
-    for (const m of ["Rápido", "RotSprite", "Cizalla", "Dominante"]) await expect(dlg(app).getByRole("button", { name: new RegExp(`^Vista previa con ${m}`) })).toBeVisible();
+    for (const m of ["Rápido", "RotSprite", "Cizalla", "Dominante", "Líneas limpias"]) await expect(dlg(app).getByRole("button", { name: new RegExp(`^Vista previa con ${m}`) })).toBeVisible();
     await expect(dlg(app).getByText("Recomendado", { exact: true })).toHaveCount(1);
     await expect(dlg(app).getByText(/^Recomendado: /)).toContainText(/\.$/);
     await dlg(app).getByRole("button", { name: /Cizalla/ }).click();
@@ -103,9 +103,9 @@ test.describe("F69 Girar sin perder calidad", () => {
             const b: Uint8Array = d.engine.rotate_hq_preview(new Uint32Array([d.layer]), d.frame, JSON.stringify({ angle: a, method: "nearest", cleanup }));
             const v = new DataView(b.buffer, b.byteOffset);
             const [w, h] = [v.getUint32(8, true), v.getUint32(12, true)];
-            for (let m = 0; m < 4; m++) {
+            for (let m = 0; m < 5; m++) {
               for (let i = 0; i < w * h; i++) {
-                const o = 24 + m * w * h * 4 + i * 4;
+                const o = 28 + m * w * h * 4 + i * 4;
                 if (b[o + 3] === 0) continue;
                 const hex = "#" + [b[o], b[o + 1], b[o + 2], b[o + 3]].map((n) => n.toString(16).padStart(2, "0")).join("");
                 if (!had.includes(hex)) out.push(`${a}° método ${m}: ${hex}`);
@@ -191,7 +191,7 @@ test.describe("F69 Girar sin perder calidad", () => {
     expect(Number(await dial.getAttribute("aria-valuenow"))).toBe(v - 1);
   });
 
-  test("F69-E6 la vista previa de 128×128 con los cuatro métodos tarda menos de 150 ms", async ({ app, page }) => {
+  test("F69-E6 la vista previa de 128×128 con los cinco métodos tarda menos de 150 ms", async ({ app, page }) => {
     await app.newSprite(128, 128);
     await app.key("g");
     await app.click(2, 2);
@@ -210,6 +210,8 @@ test.describe("F69 Girar sin perder calidad", () => {
       });
       return Math.max(...times);
     });
+    test.info().annotations.push({ type: "ms", description: ms.toFixed(1) });
+    console.log(`F69-E6 peor vista previa de 128×128, cinco métodos: ${ms.toFixed(1)} ms`);
     expect(ms).toBeLessThan(150);
   });
 
@@ -219,13 +221,13 @@ test.describe("F69 Girar sin perder calidad", () => {
     await app.key("m");
     await app.key("Meta+a");
     await app.drag([16, 16], [17, 16]);
-    for (const m of ["Cizalla", "Dominante"]) {
+    for (const m of ["Cizalla", "Dominante", "Líneas"]) {
       await page.getByRole("radio", { name: m }).click();
       const f = page.getByRole("spinbutton", { name: "Ángulo" });
       await f.fill("33");
       await f.press("Enter");
       await expect(page.getByRole("radio", { name: m })).toHaveAttribute("aria-checked", "true");
-      expect(await app.state("s => s.docs[0].meta.floating.hq")).toBe(m === "Cizalla" ? "shear" : "dominant");
+      expect(await app.state("s => s.docs[0].meta.floating.hq")).toBe(m === "Cizalla" ? "shear" : m === "Dominante" ? "dominant" : "edges");
       expect((await colors(app)).every((c) => had.includes(c))).toBe(true);
     }
     await page.getByRole("radio", { name: "Rápido" }).click();
@@ -242,5 +244,95 @@ test.describe("F69 Girar sin perder calidad", () => {
       expect(await app.axe(`F69 ${scheme}`)).toEqual([]);
     }
     await page.screenshot({ path: "test-results/f69-dialogo.png" });
+  });
+
+  /** Una escalera de bloques de 4×4 en dos colores: una ampliación ×4 de un dibujo de 4×4. */
+  async function blocks(app: App, second = true) {
+    await app.newSprite(64, 64);
+    await app.key("u");
+    await app.page.getByRole("checkbox", { name: "Relleno" }).click();
+    const steps: [number, number][] = [[10, 10], [14, 10], [14, 14], [18, 14], [18, 18], [22, 18], [22, 22], [26, 22]];
+    for (const [i, [x, y]] of steps.entries()) {
+      if (second && i % 2 === 1) await app.key("x");
+      await app.drag([x, y], [x + 3, y + 3]);
+      if (second && i % 2 === 1) await app.key("x");
+    }
+  }
+
+  test("F69-H4 un dibujo ampliado avisa y ofrece girarlo en su tamaño real, sin hacerlo solo; es un paso", async ({ app }) => {
+    await blocks(app);
+    await open(app);
+    await setAngle(app, 30);
+    await expect(dlg(app).getByTestId("enlarged")).toContainText("ampliación de ×4");
+    const sw = dlg(app).getByRole("switch", { name: /tamaño real/ });
+    await expect(sw).not.toBeChecked();
+    const steps = await app.state<number>("s => s.docs[0].meta.undo_label ? 1 : 0");
+    await sw.click();
+    await dlg(app).getByRole("button", { name: "Girar", exact: true }).click();
+    expect((await meta(app)).undo_label).toBe("girar sin perder calidad");
+    // Girado en su tamaño real, el resultado sigue en bloques de 4×4.
+    const all = await app.state<string[]>("s => { const d = s.docs[0]; const out = []; for (let y = 0; y < 64; y += 1) for (let x = 0; x < 64; x += 1) out.push(d.engine.pick(0, x, y)); return out; }");
+    const px = (x: number, y: number) => all[y * 64 + x];
+    // Cada bloque de la rejilla del contenido (anclada en su esquina) es de un solo color.
+    const xs = all.flatMap((c, i) => (c.endsWith("00") ? [] : [[i % 64, Math.floor(i / 64)]]));
+    const [x0, y0] = [Math.min(...xs.map((p) => p[0])), Math.min(...xs.map((p) => p[1]))];
+    for (const [x, y] of xs) expect(px(x, y), `${x},${y}`).toBe(px(x0 + Math.floor((x - x0) / 4) * 4, y0 + Math.floor((y - y0) / 4) * 4));
+    await app.key("Meta+z");
+    expect((await meta(app)).undo_label).toBe("rectángulo");
+    expect(steps).toBe(1);
+  });
+
+  test("F69-N2 sin ampliar o de un solo color, no avisa", async ({ app }) => {
+    await sketch(app);
+    await open(app);
+    await expect(dlg(app).getByTestId("enlarged")).toHaveCount(0);
+    await dlg(app).getByRole("button", { name: "Cancelar" }).click();
+    await blocks(app, false);
+    await open(app);
+    await expect(dlg(app).getByTestId("enlarged")).toHaveCount(0);
+  });
+
+  test("F69-E8 la línea de aviso solo sale en ángulos que no son múltiplos de 90°", async ({ app }) => {
+    await sketch(app);
+    await open(app);
+    await setAngle(app, 30);
+    await expect(dlg(app).getByTestId("honest")).toContainText("retoque a mano");
+    await setAngle(app, 90);
+    await expect(dlg(app).getByTestId("honest")).toHaveCount(0);
+  });
+
+  test("F69-A2 con cinco métodos, a 960×600 cabe sin recortes y se usa con el teclado", async ({ app, page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await blocks(app);
+    await open(app);
+    await setAngle(app, 30);
+    const box = (await dlg(app).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(600);
+    expect(box.x + box.width).toBeLessThanOrEqual(960);
+    await page.screenshot({ path: "test-results/f69-960.png" });
+    const fits = await dlg(app).evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+    // Teclado: Tab llega a cada método y Espacio lo elige.
+    const edges = dlg(app).getByRole("button", { name: /Líneas limpias/ });
+    await edges.focus();
+    await page.keyboard.press("Space");
+    await expect(edges).toHaveAttribute("aria-pressed", "true");
+    await expect(edges).toBeFocused();
+    const dominant = dlg(app).getByRole("button", { name: /Dominante/ });
+    // WebKit no pasa por los botones con Tab (salvo que el sistema lo pida): el orden se mira en Chromium.
+    if (test.info().project.name === "chromium") {
+      await dominant.focus();
+      await page.keyboard.press("Tab");
+      await expect(edges).toBeFocused();
+    }
+    await dominant.focus();
+    await page.keyboard.press("Space");
+    await expect(dominant).toHaveAttribute("aria-pressed", "true");
+    for (const scheme of ["dark", "light"] as const) {
+      await page.evaluate((s) => document.documentElement.setAttribute("data-theme", s), scheme);
+      expect(await app.axe(`F69 960x600 ${scheme}`)).toEqual([]);
+    }
+    await page.screenshot({ path: "test-results/f69-960.png" });
   });
 });

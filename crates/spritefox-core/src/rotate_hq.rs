@@ -22,9 +22,12 @@ pub enum Method {
     Shear,
     /// Gana el color con más área dentro de cada píxel; nunca mezcla.
     Dominant,
+    /// «Líneas limpias»: lee la vecindad de cada píxel, reconoce bordes de
+    /// pendiente 1:1, 2:1 y 1:2 y toma siempre el color de su lado.
+    Edges,
 }
 
-pub const METHODS: [Method; 4] = [Method::Nearest, Method::Rotsprite, Method::Shear, Method::Dominant];
+pub const METHODS: [Method; 5] = [Method::Nearest, Method::Rotsprite, Method::Shear, Method::Dominant, Method::Edges];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cleanup {
@@ -82,6 +85,7 @@ impl<'a> Prepared<'a> {
             (Method::Rotsprite, Some(big)) => sample_big(img, big, (s, c), pivot, 1),
             (Method::Dominant, Some(big)) => sample_big(img, big, (s, c), pivot, 4),
             (Method::Shear, _) => shear(img, a, pivot),
+            (Method::Edges, _) => edges(img, (s, c), pivot),
             _ => nearest(img, (s, c), pivot),
         };
         if cleanup.strays {
@@ -98,6 +102,73 @@ impl<'a> Prepared<'a> {
 fn source_of(x: f32, y: f32, (s, c): (f32, f32), (px, py): (f32, f32)) -> (f32, f32) {
     let (dx, dy) = (x - px, y - py);
     (px + dx * c + dy * s, py - dx * s + dy * c)
+}
+
+/// El color del píxel (x, y) para decidir bordes: lo transparente es uno solo; fuera, transparente.
+fn key(img: &Image, x: i32, y: i32) -> Rgba {
+    img.get(x, y).filter(|p| p[3] != 0).unwrap_or([0; 4])
+}
+
+/// Qué color hay en el punto (sx, sy) de la imagen, según los bordes que se
+/// leen en la vecindad. Dentro de un píxel mira hacia qué esquina cae la
+/// muestra (`u`, `v`: distancia al centro, de 0 a 0.5) y con sus vecinos:
+/// `h` el de ese lado en horizontal, `w` en vertical y `d` en diagonal.
+/// - 1:1: si `h` y `w` son iguales y sus opuestos distintos, la esquina es de `h`
+///   cuando la muestra pasa de la diagonal.
+/// - 2:1 y 1:2: si dos píxeles seguidos del mismo color tienen debajo (o al
+///   lado) otro color que sigue más allá, el borde corre en pendiente suave y
+///   la muestra cambia de color al cruzar esa recta.
+fn edge_color(img: &Image, sx: f32, sy: f32) -> Rgba {
+    let (px, py) = (sx.floor() as i32, sy.floor() as i32);
+    let (u, v) = (sx - px as f32 - 0.5, sy - py as f32 - 0.5);
+    let (su, sv) = (if u < 0.0 { -1 } else { 1 }, if v < 0.0 { -1 } else { 1 });
+    let (au, av) = (u.abs(), v.abs());
+    let at = |dx: i32, dy: i32| key(img, px + dx * su, py + dy * sv);
+    let (p, h, w, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+    if h == w && h != p && at(-1, 0) != h && at(0, -1) != w {
+        if au + av > 0.5 {
+            return h;
+        }
+    } else if w == d && w != p && h == p && at(2, 0) == w && at(2, 1) == w {
+        // Borde suave en horizontal: sube hacia el lado de `h`.
+        if 0.5 + av > 1.0 - (0.5 + au) / 2.0 {
+            return w;
+        }
+    } else if h == d && h != p && w == p && at(0, 2) == h && at(1, 2) == h && 0.5 + au > 1.0 - (0.5 + av) / 2.0 {
+        return h;
+    }
+    p
+}
+
+
+fn edges(img: &Image, sc: (f32, f32), pivot: (f32, f32)) -> Image {
+    // 4×4 muestras, y cuenta como opaco con algo menos de la mitad: los datos
+    // (ver las pruebas) mantienen enteras las líneas sin engordar los bordes.
+    let (n, thr) = (4, 7);
+    let mut out = Image::new(img.width, img.height);
+    let mut votes: Vec<(Rgba, u32)> = Vec::new();
+    for y in 0..img.height as i32 {
+        for x in 0..img.width as i32 {
+            votes.clear();
+            let mut opaque = 0;
+            let mut mid = [0; 4];
+            for j in 0..n {
+                for i in 0..n {
+                    let (sx, sy) = source_of(x as f32 + (i as f32 + 0.5) / n as f32, y as f32 + (j as f32 + 0.5) / n as f32, sc, pivot);
+                    let c = edge_color(img, sx, sy);
+                    if i == n / 2 && j == n / 2 { mid = c; }
+                    if c[3] == 0 { continue }
+                    opaque += 1;
+                    match votes.iter_mut().find(|v| v.0 == c) { Some(v) => v.1 += 1, None => votes.push((c, 1)) }
+                }
+            }
+            if opaque < thr { continue }
+            let best = votes.iter().map(|v| v.1).max().unwrap();
+            let win = if votes.iter().any(|v| v.0 == mid && v.1 == best) { mid } else { votes.iter().find(|v| v.1 == best).unwrap().0 };
+            out.set(x, y, win);
+        }
+    }
+    out
 }
 
 fn nearest(img: &Image, sc: (f32, f32), pivot: (f32, f32)) -> Image {
@@ -241,6 +312,59 @@ pub fn join_outlines(img: &mut Image) {
     }
 }
 
+/// Una ampliación entera: cada píxel real mide `k`×`k`, con la rejilla anclada
+/// en la esquina del contenido (así vale también si no cae en el origen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale {
+    pub k: u32,
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
+/// Detecta si el contenido de todas esas imágenes (del mismo tamaño) es una
+/// ampliación entera, la mayor posible (k ≥ 2). Un solo color, o nada, no cuenta.
+pub fn detect_scale(imgs: &[&Image]) -> Option<Scale> {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for img in imgs {
+        for y in 0..img.height as i32 {
+            for x in 0..img.width as i32 {
+                if opaque_at(img, x, y) {
+                    (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+                }
+            }
+        }
+    }
+    if x0 == i32::MAX {
+        return None;
+    }
+    let (bw, bh) = (x1 - x0, y1 - y0);
+    let g = (1..=bw.min(bh)).rev().find(|g| bw % g == 0 && bh % g == 0)?;
+    'k: for k in (2..=g).rev().filter(|k| g % k == 0) {
+        let mut opaque = std::collections::HashSet::new();
+        for img in imgs {
+            for by in 0..bh / k {
+                for bx in 0..bw / k {
+                    let first = key(img, x0 + bx * k, y0 + by * k);
+                    for j in 0..k {
+                        for i in 0..k {
+                            if key(img, x0 + bx * k + i, y0 + by * k + j) != first {
+                                continue 'k;
+                            }
+                        }
+                    }
+                    if first[3] != 0 {
+                        opaque.insert(first);
+                    }
+                }
+            }
+        }
+        return (opaque.len() >= 2).then_some(Scale { k: k as u32, x0, y0, x1, y1 });
+    }
+    None
+}
+
 /// Lo que la función aconseja, y por qué (para mostrarlo tal cual).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Advice {
@@ -275,9 +399,9 @@ pub fn recommend(img: &Image, angle: f32) -> Advice {
         return Advice { method: Method::Shear, reason: "Tiene tramado: la cizalla mueve cada píxel sin mezclarlo y conserva el patrón." };
     }
     if thin * 100 >= opaque * 40 {
-        return Advice { method: Method::Dominant, reason: "Tiene líneas finas: elegir el color de más área las mantiene enteras." };
+        return Advice { method: Method::Edges, reason: "Tiene líneas finas: Líneas limpias las mantiene enteras y con la pendiente que traían." };
     }
-    Advice { method: Method::Rotsprite, reason: "Son áreas de color con bordes: RotSprite redondea las diagonales sin dientes." }
+    Advice { method: Method::Dominant, reason: "Son áreas de color con contorno: elegir el color de más área deja los bordes con menos dientes." }
 }
 
 #[cfg(test)]
@@ -416,6 +540,55 @@ mod tests {
         assert!(rotsprite_t * 3 < nearest_t, "rotsprite {rotsprite_t} vs nearest {nearest_t}");
     }
 
+    /// Puntas: opacos con menos de dos vecinos de lado (en un borde, los dientes que asoman).
+    fn spurs(img: &Image) -> usize {
+        let mut n = 0;
+        for y in 0..img.height as i32 {
+            for x in 0..img.width as i32 {
+                if opaque_at(img, x, y) && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().filter(|(a, b)| opaque_at(img, x + a, y + b)).count() < 2 {
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn edges_leaves_fewer_teeth_than_nearest_on_lines_and_on_a_diagonal_border() {
+        let lines = [
+            Image::from_fn_rgba(48, 48, |x, y| if x == y && (4..44).contains(&x) { RED } else { [0; 4] }),
+            Image::from_fn_rgba(48, 48, |x, y| if y == (x - 4) / 2 + 4 && (4..44).contains(&x) { RED } else { [0; 4] }),
+        ];
+        // Un borde en escalera de 2:1 y otro de 1:1, y un aro de 1 px.
+        let borders = [
+            Image::from_fn_rgba(48, 48, |x, y| if y >= 12 + x / 2 && y < 40 && x < 40 { BLUE } else { [0; 4] }),
+            Image::from_fn_rgba(48, 48, |x, y| if y >= 8 + x && y < 40 && x < 40 { BLUE } else { [0; 4] }),
+            Image::from_fn_rgba(40, 40, |x, y| if (13.0..14.5).contains(&(x as f32 - 19.5).hypot(y as f32 - 19.5)) { RED } else { [0; 4] }),
+        ];
+        let angles = [5.0, 10.0, 15.0, 22.0, 30.0, 37.0];
+        let sum = |imgs: &[Image], m: Method, f: &dyn Fn(&Image) -> usize| {
+            imgs.iter().map(|i| angles.iter().map(|&a| f(&rotate(i, a, (i.width as f32 / 2.0, i.height as f32 / 2.0), m, Cleanup::default()))).sum::<usize>()).sum::<usize>()
+        };
+        let (n, e) = (sum(&lines, Method::Nearest, &teeth), sum(&lines, Method::Edges, &teeth));
+        assert!(e * 3 < n, "líneas: edges {e} frente a nearest {n}");
+        let (n, e) = (sum(&borders, Method::Nearest, &spurs), sum(&borders, Method::Edges, &spurs));
+        assert!(e < n, "bordes: edges {e} frente a nearest {n}");
+    }
+
+    #[test]
+    fn it_detects_an_enlarged_sprite_even_off_the_grid_and_ignores_the_rest() {
+        let small = art(16);
+        let big = |k: i32, ox: i32, oy: i32| Image::from_fn_rgba(16 * k as u32 + 40, 16 * k as u32 + 40, |x, y| small.get((x - ox).div_euclid(k), (y - oy).div_euclid(k)).filter(|_| x >= ox && y >= oy && x < ox + 16 * k && y < oy + 16 * k).unwrap_or([0; 4]));
+        let found = detect_scale(&[&big(16, 0, 0)]).unwrap();
+        assert_eq!(found.k, 16);
+        // Con la rejilla desplazada.
+        assert_eq!(detect_scale(&[&big(3, 7, 5)]).map(|s| (s.k, s.x0 % 3, s.y0 % 3)), Some((3, 1, 2)));
+        // Sin ampliar, de un solo color y vacío: nada.
+        assert_eq!(detect_scale(&[&small]), None);
+        assert_eq!(detect_scale(&[&Image::filled(32, 32, RED)]), None);
+        assert_eq!(detect_scale(&[&Image::new(8, 8)]), None);
+    }
+
     #[test]
     fn cleanup_removes_strays_and_joins_cut_lines() {
         let mut img = Image::new(9, 5);
@@ -445,9 +618,9 @@ mod tests {
         let dither = Image::from_fn_rgba(16, 16, |x, y| if (x + y) % 2 == 0 { RED } else { BLUE });
         assert_eq!(recommend(&dither, 30.0).method, Method::Shear);
         let lines = Image::from_fn_rgba(16, 16, |x, y| if y % 4 == 1 && x > 1 && x < 14 { RED } else { [0; 4] });
-        assert_eq!(recommend(&lines, 30.0).method, Method::Dominant);
+        assert_eq!(recommend(&lines, 30.0).method, Method::Edges);
         let blob = Image::from_fn_rgba(16, 16, |x, y| if (3..13).contains(&x) && (3..13).contains(&y) { RED } else { [0; 4] });
-        assert_eq!(recommend(&blob, 30.0).method, Method::Rotsprite);
+        assert_eq!(recommend(&blob, 30.0).method, Method::Dominant);
         assert_eq!(recommend(&blob, 90.0).method, Method::Nearest);
     }
 }

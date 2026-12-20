@@ -9,6 +9,8 @@ import { refresh, say, useApp, type Doc } from "../state/store";
 
 const close = () => useApp.setState({ dialog: null });
 const norm = (a: number) => ((((a + 180) % 360) + 360) % 360) - 180;
+/** Lado de cada vista previa: con cinco juntas y el aviso, el diálogo cabe en 960×600. */
+const PREVIEW = 76;
 const CHECKER = "repeating-conic-gradient(var(--px-checker-a) 0 25%, var(--px-checker-b) 0 50%) 0 0 / 8px 8px";
 
 /** La rueda: arrastrar la manija gira; con ⇧, de 15° en 15°. Con el teclado, 1° (⇧: 15°). */
@@ -41,7 +43,7 @@ function Dial({ value, onChange }: { value: number; onChange: (a: number) => voi
       aria-valuetext={`${Math.round(value * 10) / 10}°`}
       data-testid="dial"
       viewBox="0 0 96 96"
-      className="size-24 shrink-0 cursor-grab touch-none rounded-pill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:cursor-grabbing"
+      className="size-[4.5rem] shrink-0 cursor-grab touch-none rounded-pill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:cursor-grabbing"
       onKeyDown={key}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -68,7 +70,7 @@ function Tile({ p, method, label, hint, picked, advised, onPick }: { p: TurnPrev
     if (!c) return;
     c.getContext("2d")!.putImageData(new ImageData(p.images[method], p.w, p.h), 0, 0);
   }, [p, method]);
-  const scale = p.w <= 150 ? Math.max(1, Math.floor(150 / p.w)) : 150 / p.w;
+  const scale = p.w <= PREVIEW ? Math.max(1, Math.floor(PREVIEW / p.w)) : PREVIEW / p.w;
   const side = Math.round(p.w * scale);
   return (
     <button
@@ -78,15 +80,14 @@ function Tile({ p, method, label, hint, picked, advised, onPick }: { p: TurnPrev
       title={hint}
       onClick={onPick}
       className={clsx(
-        "flex flex-col items-center gap-1 rounded-sm p-1.5 ring-1 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        "flex flex-col items-center gap-1 rounded-sm p-1 ring-1 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         picked ? "bg-surface-selected ring-2 ring-accent" : "ring-border",
       )}
     >
       <canvas ref={cv} width={p.w} height={p.h} aria-label={`Vista previa con ${label}`} style={{ width: side, height: side, imageRendering: "pixelated", background: CHECKER }} className="rounded-xs" />
-      <span className="flex items-center gap-1.5 text-sm">
-        {label}
-        {advised && <span className="rounded-pill bg-accent px-1.5 text-xs text-on-accent">Recomendado</span>}
-      </span>
+      <span className="text-sm">{label}</span>
+      {/* El hueco se reserva siempre: la cuadrícula no baila al cambiar de recomendado. */}
+      {advised ? <span className="rounded-pill bg-accent px-1.5 text-xs text-on-accent">Recomendado</span> : <span aria-hidden className="h-4" />}
     </button>
   );
 }
@@ -98,14 +99,15 @@ export function RotateHqDialog({ doc }: { doc: Doc }) {
   const [count, setCount] = useState<"4" | "8" | "16" | "32">("8");
   const [grow, setGrow] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [realSize, setRealSize] = useState(false);
   // Mientras el diálogo está abierto el documento no cambia: siempre se gira desde el original.
   const { preview, problem } = useMemo(() => {
     try {
-      return { preview: previewTurn(doc, angle, cleanup), problem: null as string | null };
+      return { preview: previewTurn(doc, angle, cleanup, realSize), problem: null as string | null };
     } catch (e) {
       return { preview: null, problem: String((e as Error).message ?? e) };
     }
-  }, [doc, angle, cleanup]);
+  }, [doc, angle, cleanup, realSize]);
   const method = picked ?? preview?.advised ?? "rotsprite";
   const none = !preview;
   const label = TURN_METHODS.find((m) => m.value === method)!.label;
@@ -119,7 +121,7 @@ export function RotateHqDialog({ doc }: { doc: Doc }) {
   const apply = () =>
     attempt(() => {
       if (Math.abs(angle) % 360 < 1e-4) return setError("Con 0° no hay nada que girar.");
-      const r = applyTurn(doc, angle, method, cleanup);
+      const r = applyTurn(doc, angle, method, cleanup, realSize && !!preview?.scale);
       refresh(doc.id);
       close();
       say(r ? `Girado ${Math.round(angle * 10) / 10}° con ${label}` : "No hay nada que girar ahí");
@@ -127,7 +129,7 @@ export function RotateHqDialog({ doc }: { doc: Doc }) {
   const create = () =>
     attempt(() => {
       const n = Number(count);
-      createTurns(doc, n, grow, method, cleanup);
+      createTurns(doc, n, grow, method, cleanup, realSize && !!preview?.scale);
       refresh(doc.id);
       close();
       say(`${n} giros creados como frames nuevos, con su etiqueta`);
@@ -140,46 +142,55 @@ export function RotateHqDialog({ doc }: { doc: Doc }) {
       size="lg"
       onSubmit={apply}
       actions={
-        <>
-          <DialogClose asChild><Button>Cancelar</Button></DialogClose>
-          <Button type="submit" variant="primary" disabled={none || Math.abs(angle) % 360 < 1e-4}>Girar</Button>
-        </>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm">Crear giros</span>
+            <Segmented label="Número de direcciones" size="sm" value={count} onChange={setCount} items={[{ value: "4", label: "4" }, { value: "8", label: "8" }, { value: "16", label: "16" }, { value: "32", label: "32" }]} />
+            <Switch label="Agrandar el lienzo" checked={grow} onChange={setGrow} />
+            <Button type="button" size="sm" disabled={none} onClick={create}>Crear {count} giros</Button>
+          </div>
+          <div className="flex gap-2">
+            <DialogClose asChild><Button>Cancelar</Button></DialogClose>
+            <Button type="submit" variant="primary" disabled={none || Math.abs(angle) % 360 < 1e-4}>Girar</Button>
+          </div>
+        </div>
       }
     >
-      <div className="grid grid-cols-[13rem_1fr] gap-4">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center gap-3">
-            <Dial value={angle} onChange={setAngle} />
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-4">
+          <Dial value={angle} onChange={setAngle} />
+          <div className="flex w-44 flex-col gap-1.5">
             <NumberField label="Ángulo" unit="°" min={-180} max={180} value={Math.round(angle)} onChange={(v) => setAngle(v)} width="w-16" />
+            <Slider label="Ángulo (deslizador)" value={Math.round(angle) + 180} max={360} onChange={(v) => setAngle(v - 180)} />
+            <p className="text-xs text-text-muted">Con ⇧ la rueda salta de 15° en 15°.</p>
           </div>
-          <Slider label="Ángulo (deslizador)" value={Math.round(angle) + 180} max={360} onChange={(v) => setAngle(v - 180)} />
-          <p className="text-xs text-text-muted">Con ⇧ la rueda salta de 15° en 15°.</p>
-          <Switch label="Quitar píxeles sueltos" checked={cleanup.strays} onChange={(v) => setCleanup({ ...cleanup, strays: v })} />
-          <Switch label="Unir contornos de 1 px" description="Rellena el hueco de una línea fina que el giro cortó" checked={cleanup.joins} onChange={(v) => setCleanup({ ...cleanup, joins: v })} />
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
-            <p className="text-sm font-medium">Crear giros, uno por dirección</p>
-            <Segmented label="Número de direcciones" value={count} onChange={setCount} items={[{ value: "4", label: "4" }, { value: "8", label: "8" }, { value: "16", label: "16" }, { value: "32", label: "32" }]} />
-            <Switch label="Agrandar el lienzo" description="Para que quepa cada dirección" checked={grow} onChange={setGrow} />
-            <Button type="button" disabled={none} onClick={create}>Crear {count} giros</Button>
+          <div className="flex flex-1 flex-col gap-2">
+            <Switch label="Quitar píxeles sueltos" checked={cleanup.strays} onChange={(v) => setCleanup({ ...cleanup, strays: v })} />
+            <Switch label="Unir contornos de 1 px" description="Rellena el hueco de una línea fina cortada" checked={cleanup.joins} onChange={(v) => setCleanup({ ...cleanup, joins: v })} />
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-2">
-          {problem || none ? (
-            <p role="alert" className="text-sm text-danger">{problem ?? "No hay nada que girar: elige una capa con dibujo o una selección."}</p>
-          ) : (
-            <>
-              <div role="group" aria-label="Método de giro" className="grid grid-cols-2 gap-2 p-0.5">
-                {TURN_METHODS.map((m) => (
-                  <Tile key={m.value} p={preview} method={m.value} label={m.label} hint={m.hint} picked={method === m.value} advised={preview.advised === m.value} onPick={() => setPicked(m.value)} />
-                ))}
+        {problem || none ? (
+          <p role="alert" className="text-sm text-danger">{problem ?? "No hay nada que girar: elige una capa con dibujo o una selección."}</p>
+        ) : (
+          <>
+            {preview.scale > 0 && (
+              <div role="status" className="flex items-center justify-between gap-3 rounded-sm bg-surface-hover px-2 py-1.5" data-testid="enlarged">
+                <p className="text-sm">Parece una ampliación de ×{preview.scale} (cada píxel real mide {preview.scale}×{preview.scale}): girada así, los bordes salen torcidos.</p>
+                <Switch label={`Girar en su tamaño real (×${preview.scale})`} checked={realSize} onChange={setRealSize} />
               </div>
-              <p className="text-sm text-text-muted" aria-live="polite">
-                Recomendado: <b className="text-text">{TURN_METHODS.find((m) => m.value === preview.advised)!.label}</b>. {preview.reason}
-              </p>
-            </>
-          )}
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-        </div>
+            )}
+            <div role="group" aria-label="Método de giro" className="grid grid-cols-5 gap-1.5 p-0.5">
+              {TURN_METHODS.map((m) => (
+                <Tile key={m.value} p={preview} method={m.value} label={m.label} hint={m.hint} picked={method === m.value} advised={preview.advised === m.value} onPick={() => setPicked(m.value)} />
+              ))}
+            </div>
+            <p className="text-sm text-text-muted" aria-live="polite">
+              Recomendado: <b className="text-text">{TURN_METHODS.find((m) => m.value === preview.advised)!.label}</b>. {preview.reason}
+              {Math.abs(angle) % 90 > 1e-4 && <span data-testid="honest"> En ángulos que no son múltiplos de 90° puede hacer falta un retoque a mano.</span>}
+            </p>
+          </>
+        )}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
       </div>
     </Dialog>
   );

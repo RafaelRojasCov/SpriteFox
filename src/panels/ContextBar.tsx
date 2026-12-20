@@ -523,15 +523,15 @@ export function ContextBar({ doc }: { doc: Doc }) {
           <Segmented
             size="sm"
             label="Giro"
-            title="Rápido copia cada píxel tal cual. RotSprite suaviza los bordes sin añadir colores. Cizalla desliza filas y columnas sin perder ni mezclar píxeles. Dominante elige el color de más área."
+            title="Rápido copia cada píxel tal cual. RotSprite suaviza los bordes sin añadir colores. Cizalla desliza filas y columnas sin perder ni mezclar píxeles. Dominante elige el color de más área. Líneas limpias reconoce bordes y pendientes."
             value={floatTurn() ?? (s.rotsprite ? "rotsprite" : "fast")}
             onChange={(v) => {
-              setFloatTurn(v === "shear" || v === "dominant" ? v : null);
+              setFloatTurn(v === "shear" || v === "dominant" || v === "edges" ? v : null);
               set({ rotsprite: v === "rotsprite" });
               setFloating(doc, doc.meta.floating!);
               refresh(doc.id);
             }}
-            items={[{ value: "fast", label: "Rápido" }, { value: "rotsprite", label: "RotSprite" }, { value: "shear", label: "Cizalla" }, { value: "dominant", label: "Dominante" }]}
+            items={[{ value: "fast", label: "Rápido" }, { value: "rotsprite", label: "RotSprite" }, { value: "shear", label: "Cizalla" }, { value: "dominant", label: "Dominante" }, { value: "edges", label: "Líneas" }]}
           />
         </>
       ) : t === "marquee" ? (

@@ -14,13 +14,13 @@ fn parse(opts: &str) -> Result<RotateOpts, JsError> {
 impl Engine {
     /// Cómo queda el giro con cada método, sin cambiar nada. Vacío si no hay
     /// nada que girar. Si no: x, y, ancho, alto, el método recomendado (índice
-    /// en nearest, rotsprite, shear, dominant) y la longitud de su porqué (cada
-    /// uno u32 en little endian), luego las cuatro imágenes RGBA y al final el porqué en UTF-8.
+    /// en nearest, rotsprite, shear, dominant, edges), la longitud de su porqué y la
+    /// ampliación k (0 si no es una; cada uno u32 en little endian), luego las cinco imágenes RGBA y al final el porqué en UTF-8.
     pub fn rotate_hq_preview(&self, layers: &[u32], frame: u32, opts: &str) -> Result<Vec<u8>, JsError> {
         let Some(p) = self.doc.rotate_hq_preview(layers, frame, &parse(opts)?).map_err(js)? else { return Ok(Vec::new()) };
         let advised = METHODS.iter().position(|m| *m == p.advice.method).unwrap_or(1) as u32;
         let mut out = Vec::new();
-        for v in [p.x as u32, p.y as u32, p.w, p.h, advised, p.advice.reason.len() as u32] {
+        for v in [p.x as u32, p.y as u32, p.w, p.h, advised, p.advice.reason.len() as u32, p.scale] {
             out.extend_from_slice(&v.to_le_bytes());
         }
         for img in &p.images {

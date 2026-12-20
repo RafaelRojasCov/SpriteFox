@@ -7,7 +7,7 @@
 use crate::document::{shift_frames, Document, Error};
 use crate::history::{diff_tiles, Entry, Op};
 use crate::model::*;
-use crate::rotate_hq::{recommend, Advice, Cleanup, Method, Prepared, METHODS};
+use crate::rotate_hq::{detect_scale, recommend, Advice, Cleanup, Method, Prepared, Scale, METHODS};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -19,6 +19,9 @@ pub struct RotateOpts {
     /// En píxeles finos del lienzo; por defecto, el centro de lo que se gira.
     #[serde(default)]
     pub pivot: Option<(f32, f32)>,
+    /// Si el dibujo es una ampliación entera, girarlo en su tamaño real.
+    #[serde(default)]
+    pub real: bool,
 }
 
 /// Lo que se gira: un recorte cuadrado, centrado en el pivote, por capa.
@@ -31,6 +34,27 @@ struct Plan {
     /// Radio de lo que se gira, sin margen.
     radius: f32,
     layers: Vec<(LayerId, Image)>,
+    /// Si lo que se gira es una ampliación entera, en coordenadas del lienzo.
+    scale: Option<Scale>,
+}
+
+impl Plan {
+    /// Gira un recorte. En su tamaño real: se reduce, se gira y se vuelve a ampliar.
+    fn turn(&self, prep: &Prepared, win: &Image, o: &RotateOpts, method: Method) -> Image {
+        let Some(sc) = self.scale.filter(|_| o.real) else { return prep.rotate(o.angle, self.pivot, method, o.cleanup) };
+        let k = sc.k as i32;
+        let (rw, rh) = ((sc.x1 - sc.x0) / k, (sc.y1 - sc.y0) / k);
+        let (ox, oy) = (sc.x0 - self.origin.0, sc.y0 - self.origin.1);
+        let small = Image::from_fn_rgba(rw as u32, rh as u32, |i, j| win.get(ox + i * k, oy + j * k).unwrap_or(TRANSPARENT));
+        let pr = ((self.pivot.0 - ox as f32) / k as f32, (self.pivot.1 - oy as f32) / k as f32);
+        let radius = [(0, 0), (rw, 0), (0, rh), (rw, rh)].iter().map(|&(x, y)| ((x as f32 - pr.0).powi(2) + (y as f32 - pr.1).powi(2)).sqrt()).fold(0.0, f32::max);
+        let r = radius.ceil() as i32 + 1;
+        let (wx, wy) = (pr.0.floor() as i32 - r, pr.1.floor() as i32 - r);
+        let side = (2 * r + 1) as u32;
+        let square = Image::from_fn_rgba(side, side, |i, j| small.get(wx + i, wy + j).unwrap_or(TRANSPARENT));
+        let turned = Prepared::new(&square).rotate(o.angle, (pr.0 - wx as f32, pr.1 - wy as f32), method, o.cleanup);
+        Image::from_fn_rgba(win.width, win.height, |i, j| turned.get((i - ox).div_euclid(k) - wx, (j - oy).div_euclid(k) - wy).unwrap_or(TRANSPARENT))
+    }
 }
 
 #[derive(Serialize)]
@@ -42,6 +66,8 @@ pub struct Preview {
     /// Una por método, en el orden de `METHODS`.
     pub images: Vec<Vec<u8>>,
     pub advice: Advice,
+    /// k, si el dibujo es una ampliación entera ×k; 0 si no.
+    pub scale: u32,
 }
 
 impl Document {
@@ -94,6 +120,7 @@ impl Document {
         if (side as u64) * (side as u64) > 1 << 24 {
             return Err(Error::Invalid("Es demasiado grande para girarlo con calidad.".into()));
         }
+        let scale = detect_scale(&views.iter().map(|v| &v.1).collect::<Vec<_>>());
         let layers = views
             .into_iter()
             .map(|(l, v)| {
@@ -101,7 +128,7 @@ impl Document {
                 (l, win)
             })
             .collect();
-        Ok(Some(Plan { origin, side, pivot: (pivot.0 - origin.0 as f32, pivot.1 - origin.1 as f32), radius, layers }))
+        Ok(Some(Plan { origin, side, pivot: (pivot.0 - origin.0 as f32, pivot.1 - origin.1 as f32), radius, layers, scale }))
     }
 
     /// Cómo queda con cada método (en el orden de `METHODS`) y cuál se recomienda.
@@ -117,8 +144,8 @@ impl Document {
         for m in METHODS {
             // De abajo arriba: lo opaco de arriba tapa.
             let mut out = vec![0u8; n * 4];
-            for p in &prepared {
-                let r = p.rotate(o.angle, plan.pivot, m, o.cleanup);
+            for (p, (_, win)) in prepared.iter().zip(&plan.layers) {
+                let r = plan.turn(p, win, o, m);
                 for (dst, src) in out.chunks_exact_mut(4).zip(r.data.chunks_exact(4)) {
                     if src[3] != 0 {
                         dst.copy_from_slice(src);
@@ -136,7 +163,7 @@ impl Document {
             }
         }
         let advice = recommend(&merged, o.angle);
-        Ok(Some(Preview { x: plan.origin.0, y: plan.origin.1, w: plan.side, h: plan.side, images, advice }))
+        Ok(Some(Preview { x: plan.origin.0, y: plan.origin.1, w: plan.side, h: plan.side, images, advice, scale: plan.scale.map_or(0, |s| s.k) }))
     }
 
     /// Gira lo seleccionado (o el cel entero) de esas capas en un solo paso.
@@ -153,7 +180,7 @@ impl Document {
         let mut ops = Vec::new();
         for ((layer, win), (l2, c)) in plan.layers.iter().zip(&cels) {
             debug_assert_eq!(layer, l2);
-            let turned = Prepared::new(win).rotate(o.angle, plan.pivot, o.method, o.cleanup);
+            let turned = plan.turn(&Prepared::new(win), win, o, o.method);
             let before = self.sprite.images[&c.image].clone();
             let img = self.sprite.images.get_mut(&c.image).unwrap();
             // Se levanta lo seleccionado (o lo del lienzo entero) y se deja lo girado.
@@ -255,8 +282,8 @@ impl Document {
             for k in 0..n {
                 let angle = o.angle + step * k as f32;
                 sp.s.frames.insert((at + k) as usize, Frame { duration_ms });
-                for (((layer, _), (_, c)), (p, id)) in plan.layers.iter().zip(&cels).zip(prepared.iter().zip(&ids[k as usize])) {
-                    let turned = p.rotate(angle, plan.pivot, o.method, o.cleanup);
+                for (((layer, win), (_, c)), (p, id)) in plan.layers.iter().zip(&cels).zip(prepared.iter().zip(&ids[k as usize])) {
+                    let turned = plan.turn(p, win, &RotateOpts { angle, ..*o }, o.method);
                     let mut img = Image::new(fw, fh);
                     for j in 0..plan.side as i32 {
                         for i in 0..plan.side as i32 {
@@ -311,7 +338,7 @@ mod tests {
     }
 
     fn opts(angle: f32, method: Method) -> RotateOpts {
-        RotateOpts { angle, method, cleanup: Cleanup::default(), pivot: None }
+        RotateOpts { angle, method, cleanup: Cleanup::default(), pivot: None, real: false }
     }
 
     fn colors(d: &Document, l: LayerId, f: FrameIdx) -> std::collections::BTreeSet<Rgba> {
@@ -337,7 +364,7 @@ mod tests {
         // Ver la vista previa, con cualquier ángulo, no escribe nada.
         for a in [10.0, 33.0, 77.0] {
             let p = d.rotate_hq_preview(&[l], 0, &opts(a, Method::Shear)).unwrap().unwrap();
-            assert_eq!(p.images.len(), 4);
+            assert_eq!(p.images.len(), 5);
         }
         assert_eq!((d.history.undo.len(), d.sprite.images[&d.sprite.s.cels[&(l, 0)].image].clone()), (depth, before.clone()));
         assert!(d.rotate_hq_apply(&[l], 0, &opts(30.0, Method::Dominant)).unwrap());
@@ -458,7 +485,7 @@ mod tests {
 
     #[test]
     fn the_free_transform_accepts_the_new_methods_and_keeps_the_colors() {
-        for m in [Method::Shear, Method::Dominant] {
+        for m in [Method::Shear, Method::Dominant, Method::Edges] {
             let (mut d, l) = picture();
             let input = colors(&d, l, 0);
             d.select_rect(4, 6, 16, 12, SelectMode::Replace);
@@ -471,5 +498,63 @@ mod tests {
             d.float_drop();
             assert_eq!(d.history.undo.len(), steps + 1);
         }
+    }
+
+    /// Un documento de `size` con `art` (16×16) ampliado ×`k` a partir de (at, at).
+    fn enlarged(size: u32, k: i32, at: i32) -> (Document, LayerId) {
+        let (mut d, l) = doc(ColorMode::Rgba, size);
+        dot(&mut d, l, 0, 0, RED);
+        let id = d.sprite.s.cels[&(l, 0)].image;
+        let img = d.sprite.images.get_mut(&id).unwrap();
+        img.set(0, 0, TRANSPARENT);
+        for y in 0..16 {
+            for x in 0..16 {
+                let c = match (x * 5 + y * 3 + x * y) % 4 {
+                    0 => RED,
+                    1 => BLUE,
+                    2 => [20, 180, 60, 255],
+                    _ => TRANSPARENT,
+                };
+                for j in 0..k {
+                    for i in 0..k {
+                        img.set(at + x * k + i, at + y * k + j, c);
+                    }
+                }
+            }
+        }
+        (d, l)
+    }
+
+    #[test]
+    fn an_enlarged_sprite_is_detected_and_turned_at_its_real_size() {
+        let (mut big, lb) = enlarged(512, 16, 128);
+        let (mut small, ls) = enlarged(32, 1, 8);
+        let p = big.rotate_hq_preview(&[lb], 0, &opts(33.0, Method::Edges)).unwrap().unwrap();
+        assert_eq!(p.scale, 16);
+        assert_eq!(small.rotate_hq_preview(&[ls], 0, &opts(33.0, Method::Edges)).unwrap().unwrap().scale, 0);
+        let depth = big.history.undo.len();
+        let real = RotateOpts { real: true, ..opts(33.0, Method::Edges) };
+        assert!(big.rotate_hq_apply(&[lb], 0, &real).unwrap());
+        assert_eq!(big.history.undo.len(), depth + 1);
+        assert!(small.rotate_hq_apply(&[ls], 0, &opts(33.0, Method::Edges)).unwrap());
+        // Cada píxel del de 16×16 girado es un bloque de 16×16 del grande.
+        for y in 0..32 {
+            for x in 0..32 {
+                let want = at(&small, ls, 0, x, y);
+                for (i, j) in [(0, 0), (15, 15), (7, 9)] {
+                    assert_eq!(at(&big, lb, 0, x * 16 + i, y * 16 + j), want, "({x},{y})");
+                }
+            }
+        }
+        big.undo();
+        assert_eq!(at(&big, lb, 0, 128, 128), at(&big, lb, 0, 128 + 15, 128 + 15));
+        // Un sprite sin ampliar o de un solo color no avisa.
+        let (mut flat, lf) = doc(ColorMode::Rgba, 64);
+        for y in 10..40 {
+            for x in 10..40 {
+                dot(&mut flat, lf, x, y, RED);
+            }
+        }
+        assert_eq!(flat.rotate_hq_preview(&[lf], 0, &opts(20.0, Method::Edges)).unwrap().unwrap().scale, 0);
     }
 }

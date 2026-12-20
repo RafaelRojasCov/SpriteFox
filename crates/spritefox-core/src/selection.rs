@@ -86,8 +86,9 @@ impl Transform {
         self.hq == Some(Method::Dominant) && !self.exact()
     }
 
-    fn shears(&self) -> bool {
-        self.hq == Some(Method::Shear) && !self.exact()
+    /// Se gira la imagen entera con `rotate_hq` (cizalla o líneas limpias).
+    fn windowed(&self) -> Option<Method> {
+        self.hq.filter(|m| matches!(m, Method::Shear | Method::Edges) && !self.exact())
     }
 }
 
@@ -106,8 +107,8 @@ fn sin_cos(deg: f32) -> (f32, f32) {
 /// no tapa) y devuelve el rectángulo tocado y la máscara resultante. Con `big`,
 /// los colores salen de la imagen ampliada.
 fn paint_transformed(img: &mut Image, src: &Image, big: Option<&Big>, src_mask: &Mask, t: &Transform) -> (Rect, Option<Mask>) {
-    if t.shears() && (t.w as i64 * t.h as i64) <= 1 << 22 {
-        return paint_sheared(img, src, t);
+    if let (Some(m), true) = (t.windowed(), (t.w as i64 * t.h as i64) <= 1 << 22) {
+        return paint_sheared(img, src, t, m);
     }
     let (s, c) = sin_cos(t.angle);
     let rot = |x: f32, y: f32| {
@@ -204,9 +205,9 @@ fn vote(b: &Big, x: i32, y: i32, t: &Transform, (s, c): (f32, f32)) -> [u8; 4] {
     votes.iter().find(|e| e.1 == best).map_or([0; 4], |e| e.0)
 }
 
-/// Gira con la cizalla: primero se lleva `src` al tamaño y volteo de la caja,
+/// Gira con la cizalla o con líneas limpias: primero se lleva `src` al tamaño y volteo de la caja,
 /// y se gira esa imagen entera, sin mezclar ni perder píxeles.
-fn paint_sheared(img: &mut Image, src: &Image, t: &Transform) -> (Rect, Option<Mask>) {
+fn paint_sheared(img: &mut Image, src: &Image, t: &Transform, method: Method) -> (Rect, Option<Mask>) {
     let (sw, sh) = (src.width as i64, src.height as i64);
     let boxed = Image::from_fn_rgba(t.w as u32, t.h as u32, |x, y| {
         let mut sx = ((x as i64 * sw) / t.w as i64).min(sw - 1) as i32;
@@ -239,7 +240,7 @@ fn paint_sheared(img: &mut Image, src: &Image, t: &Transform) -> (Rect, Option<M
             area.set(at.0, at.1, [0, 0, 0, 255]);
         }
     }
-    let turned = hq::rotate(&win, t.angle, pivot, Method::Shear, Cleanup::default());
+    let turned = hq::rotate(&win, t.angle, pivot, method, Cleanup::default());
     let covered = hq::rotate(&area, t.angle, pivot, Method::Nearest, Cleanup::default());
     let (fx0, fy0) = (ox.max(0), oy.max(0));
     let (fx1, fy1) = ((ox + side as i32).min(img.width as i32), (oy + side as i32).min(img.height as i32));
