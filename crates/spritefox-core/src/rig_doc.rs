@@ -2,8 +2,10 @@
 //! cambio se deshace y se rehace como el de las etiquetas.
 
 use crate::document::{Document, Error};
-use crate::model::{FrameIdx, LayerId, LayerKind};
-use crate::rig::{self, Bone, BoneId, Ease, Local, PoseKey, Rig};
+use crate::model::{Cel, FrameIdx, Image, LayerId, LayerKind, Sprite};
+use std::collections::HashMap;
+use serde::Serialize;
+use crate::rig::{self, Bone, BoneId, Ease, Local, Piece, PieceSource, PoseKey, Rig, Stamp};
 use crate::rotate_hq::Method;
 
 fn no_rig() -> Error {
@@ -165,6 +167,182 @@ impl Document {
     /// La duración de cada frame, en milisegundos.
     pub(crate) fn frame_ms(&self) -> Vec<u16> {
         self.sprite.s.frames.iter().map(|f| f.duration_ms).collect()
+    }
+}
+
+/// Lo que hizo «Generar frames».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct GenReport {
+    /// Frames con algún cel escrito.
+    pub written: u32,
+    /// Frames con algún cel retocado que se conservó.
+    pub kept: u32,
+    /// Cels que no se escribieron por estar su capa bloqueada.
+    pub locked: u32,
+    /// Algo quedó fuera del lienzo y se recortó.
+    pub clipped: bool,
+}
+
+/// Huella estable de un cel (FNV-1a de 64 bits): ancho, alto, x, y, opacidad y píxeles.
+pub(crate) fn stamp_of(img: &Image, x: i32, y: i32, opacity: u8) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let head = [img.width.to_le_bytes(), img.height.to_le_bytes(), x.to_le_bytes(), y.to_le_bytes()];
+    for b in head.iter().flatten().chain(std::iter::once(&opacity)).chain(img.data.iter()) {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// La pieza puesta en una imagen del tamaño del lienzo (como todo cel del
+/// motor, en (0, 0)). None si no queda nada dentro; y si algo quedó fuera.
+fn on_canvas(p: &Piece, w: u32, h: u32) -> (Option<Image>, bool) {
+    let cut = p.x < 0 || p.y < 0 || p.x + p.image.width as i32 > w as i32 || p.y + p.image.height as i32 > h as i32;
+    let mut out = Image::new(w, h);
+    let mut any = false;
+    for y in 0..p.image.height as i32 {
+        for x in 0..p.image.width as i32 {
+            let (cx, cy) = (p.x + x, p.y + y);
+            if cx < 0 || cy < 0 || cx >= w as i32 || cy >= h as i32 {
+                continue;
+            }
+            if let Some(c) = p.image.get(x, y).filter(|c| c[3] != 0) {
+                out.set(cx, cy, c);
+                any = true;
+            }
+        }
+    }
+    (any.then_some(out), cut)
+}
+
+impl Document {
+    /// Frames del tramo (sin el de reposo) con algún cel de pieza retocado a mano.
+    pub fn rig_touched(&self, from: FrameIdx, to: FrameIdx) -> Vec<FrameIdx> {
+        let Some(r) = self.rig() else { return vec![] };
+        (from..=to).filter(|&f| f != r.rest_frame && r.bones.iter().any(|b| self.cel_touched(b.layer, f))).collect()
+    }
+
+    /// El cel existe y no es el que se generó: sin huella, con otra huella o enlazado.
+    fn cel_touched(&self, layer: LayerId, frame: FrameIdx) -> bool {
+        let Some(c) = self.sprite.s.cels.get(&(layer, frame)) else { return false };
+        let linked = self.sprite.s.cels.iter().any(|(k, o)| *k != (layer, frame) && o.image == c.image);
+        let stamp = self.rig().and_then(|r| r.stamps.iter().find(|st| (st.layer, st.frame) == (layer, frame)));
+        linked || stamp.is_none_or(|st| self.sprite.images.get(&c.image).is_none_or(|img| stamp_of(img, c.x, c.y, c.opacity) != st.hash))
+    }
+
+    /// El dibujo de reposo de cada pieza (None si su capa no tiene dibujo ahí) y su opacidad.
+    fn rig_sources(&self) -> Vec<Option<(PieceSource, u8)>> {
+        let Some(r) = self.rig() else { return vec![] };
+        r.bones
+            .iter()
+            .map(|b| {
+                let c = self.sprite.s.cels.get(&(b.layer, r.rest_frame))?;
+                let img = self.sprite.images.get(&c.image)?;
+                Some((PieceSource::new(img, c.x, c.y, b.joint), c.opacity))
+            })
+            .collect()
+    }
+
+    /// Escribe la pose de cada pieza en su capa, en cada frame del tramo salvo
+    /// el de reposo. Con `replace`, también donde hay retoques. Un paso de deshacer.
+    pub fn rig_generate(&mut self, from: FrameIdx, to: FrameIdx, replace: bool) -> Result<GenReport, Error> {
+        let r = self.rig().ok_or_else(no_rig)?.clone();
+        if from > to || to as usize >= self.sprite.s.frames.len() {
+            return Err(Error::Invalid("Esos frames no existen.".into()));
+        }
+        self.float_drop();
+        let ms = self.frame_ms();
+        let sources = self.rig_sources();
+        let (w, h) = (self.sprite.width, self.sprite.height);
+        let mut report = GenReport::default();
+        let mut new_images = Vec::new();
+        let mut cels: Vec<((LayerId, FrameIdx), Option<Cel>)> = Vec::new();
+        let mut stamps: Vec<Stamp> = Vec::new();
+        for f in (from..=to).filter(|&f| f != r.rest_frame) {
+            let world = rig::world_pose(&r, f, &ms, None);
+            let (mut wrote, mut kept) = (false, false);
+            for (i, b) in r.bones.iter().enumerate() {
+                let Some((src, opacity)) = &sources[i] else { continue };
+                if self.sprite.effectively_locked(b.layer) {
+                    report.locked += 1;
+                    continue;
+                }
+                if !replace && self.cel_touched(b.layer, f) {
+                    kept = true;
+                    continue;
+                }
+                let (piece, cut) = src.draw(&world[i], r.method).map_or((None, false), |p| on_canvas(&p, w, h));
+                report.clipped |= cut;
+                wrote = true;
+                match piece {
+                    Some(img) => {
+                        let id = self.ids.next_id();
+                        stamps.push(Stamp { layer: b.layer, frame: f, hash: stamp_of(&img, 0, 0, *opacity) });
+                        cels.push(((b.layer, f), Some(Cel { image: id, x: 0, y: 0, opacity: *opacity })));
+                        new_images.push((id, img));
+                    }
+                    None => cels.push(((b.layer, f), None)),
+                }
+            }
+            report.written += wrote as u32;
+            report.kept += kept as u32;
+        }
+        self.structural("generar frames", new_images, |sp, _| {
+            for (k, c) in &cels {
+                match c {
+                    Some(c) => {
+                        sp.s.cels.insert(*k, *c);
+                    }
+                    None => {
+                        sp.s.cels.remove(k);
+                    }
+                }
+            }
+            if let Some(r) = sp.s.rig.as_mut() {
+                r.stamps.retain(|st| !cels.iter().any(|(k, _)| *k == (st.layer, st.frame)));
+                r.stamps.extend(stamps);
+            }
+        });
+        Ok(report)
+    }
+
+    /// Cómo se ve el frame con las piezas posadas (y `over` sustituyendo la
+    /// pose de una), sin escribir nada.
+    pub fn rig_preview(&self, frame: FrameIdx, over: Option<(BoneId, Local)>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let Some(r) = self.rig() else {
+            self.render(frame, &mut out);
+            return out;
+        };
+        // Un sprite de paso con solo este frame: los cels de las piezas, posados.
+        let mut s = self.sprite.s.clone();
+        s.cels.retain(|(_, f), _| *f == frame);
+        let mut images: HashMap<u32, Image> = s.cels.values().filter_map(|c| self.sprite.images.get(&c.image).map(|i| (c.image, i.clone()))).collect();
+        let world = rig::world_pose(r, frame, &self.frame_ms(), over);
+        for (i, (b, src)) in r.bones.iter().zip(self.rig_sources()).enumerate() {
+            let Some((src, opacity)) = src else { continue };
+            s.cels.remove(&(b.layer, frame));
+            if let Some(img) = src.draw(&world[i], r.method).and_then(|p| on_canvas(&p, self.sprite.width, self.sprite.height).0) {
+                let id = u32::MAX - i as u32;
+                images.insert(id, img);
+                s.cels.insert((b.layer, frame), Cel { image: id, x: 0, y: 0, opacity });
+            }
+        }
+        let sp = &self.sprite;
+        let tmp = Sprite {
+            uuid: String::new(),
+            width: sp.width,
+            height: sp.height,
+            color_mode: sp.color_mode,
+            subdivision: sp.subdivision,
+            grid: sp.grid,
+            pixel_ratio: sp.pixel_ratio,
+            s,
+            images,
+            selection: None,
+        };
+        crate::render::composite(&tmp, frame, &mut out);
+        out
     }
 }
 
@@ -377,5 +555,169 @@ pub(crate) mod tests {
         assert_eq!(frames_of(&d), vec![(1, 30.0)]);
         d.frame_move(0, 0, 3).unwrap();
         assert_eq!(d.rig().unwrap().rest_frame, 2);
+    }
+
+    /// Como `rigged`, pero los frames 1 y 2 nacen vacíos.
+    fn rigged_empty() -> (Document, LayerId, LayerId) {
+        let (mut d, a, b) = leg_doc();
+        d.frame_add(0, false);
+        d.frame_add(1, false);
+        d.rig_create(&[a, b], 0).unwrap();
+        (d, a, b)
+    }
+
+    fn opaque_at(d: &Document, layer: LayerId, frame: FrameIdx) -> Vec<(i32, i32, [u8; 4])> {
+        let Some(c) = d.sprite.s.cels.get(&(layer, frame)) else { return vec![] };
+        let img = &d.sprite.images[&c.image];
+        let mut v = Vec::new();
+        for y in 0..img.height as i32 {
+            for x in 0..img.width as i32 {
+                let p = img.get(x, y).unwrap();
+                if p[3] != 0 {
+                    v.push((c.x + x, c.y + y, p));
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn generate_writes_every_frame_of_range() {
+        let (mut d, a, b) = rigged_empty();
+        keyed(&mut d, 2, 90.0);
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert_eq!(r, GenReport { written: 2, kept: 0, locked: 0, clipped: false });
+        for f in [1, 2] {
+            assert!(!opaque_at(&d, a, f).is_empty() && !opaque_at(&d, b, f).is_empty(), "frame {f}");
+        }
+        d.undo();
+        assert!(opaque_at(&d, a, 1).is_empty() && opaque_at(&d, a, 2).is_empty());
+    }
+
+    #[test]
+    fn all_zero_keys_reproduce_rest() {
+        let (mut d, a, b) = rigged_empty();
+        d.rig_generate(0, 2, false).unwrap();
+        for l in [a, b] {
+            assert_eq!(opaque_at(&d, l, 1), opaque_at(&d, l, 0));
+        }
+    }
+
+    #[test]
+    fn retouched_cel_is_kept_unless_replace() {
+        let (mut d, a, _) = rigged_empty();
+        d.rig_generate(0, 2, false).unwrap();
+        assert!(d.rig_touched(0, 2).is_empty());
+        d.set_pixels(a, 1, &[(0, 0, [1, 2, 3, 255])], "retoque").unwrap();
+        assert_eq!(d.rig_touched(0, 2), vec![1]);
+        keyed(&mut d, 1, 90.0);
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert_eq!((r.kept, r.written), (1, 2));
+        assert!(opaque_at(&d, a, 1).contains(&(0, 0, [1, 2, 3, 255])));
+        d.rig_generate(0, 2, true).unwrap();
+        assert!(!opaque_at(&d, a, 1).contains(&(0, 0, [1, 2, 3, 255])));
+        assert!(d.rig_touched(0, 2).is_empty());
+    }
+
+    #[test]
+    fn linked_cel_counts_as_touched_and_generate_unlinks() {
+        let (mut d, a, _) = rigged_empty();
+        let rest = d.sprite.s.cels[&(a, 0)];
+        d.sprite.s.cels.insert((a, 1), rest);
+        assert_eq!(d.rig_touched(0, 2), vec![1]);
+        d.rig_generate(0, 2, true).unwrap();
+        assert_ne!(d.sprite.s.cels[&(a, 1)].image, rest.image);
+        assert_eq!(d.sprite.s.cels[&(a, 0)].image, rest.image);
+    }
+
+    #[test]
+    fn rest_redraw_regenerates_without_asking() {
+        let (mut d, a, _) = rigged_empty();
+        d.rig_generate(0, 2, false).unwrap();
+        d.set_pixels(a, 0, &[(8, 6, [9, 200, 9, 255])], "retoque del reposo").unwrap();
+        assert!(d.rig_touched(0, 2).is_empty());
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert_eq!(r.kept, 0);
+        assert!(opaque_at(&d, a, 1).contains(&(8, 6, [9, 200, 9, 255])));
+    }
+
+    #[test]
+    fn locked_layer_is_skipped_and_counted() {
+        let (mut d, a, b) = rigged_empty();
+        d.layer_set(a, crate::document::LayerProps { locked: Some(true), ..Default::default() }).unwrap();
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert_eq!(r.locked, 2);
+        assert!(opaque_at(&d, a, 1).is_empty());
+        assert!(!opaque_at(&d, b, 1).is_empty());
+    }
+
+    #[test]
+    fn hidden_layer_is_generated() {
+        let (mut d, a, _) = rigged_empty();
+        d.layer_set(a, crate::document::LayerProps { visible: Some(false), ..Default::default() }).unwrap();
+        d.rig_generate(0, 2, false).unwrap();
+        assert!(!opaque_at(&d, a, 1).is_empty());
+    }
+
+    #[test]
+    fn piece_off_canvas_is_clipped_not_an_error() {
+        let (mut d, a, _) = rigged_empty();
+        let x = d.rig().unwrap().bones[0].id;
+        d.rig_set_key(1, x, 0.0, 100, 0, Ease::Hold).unwrap();
+        d.rig_set_key(2, x, 0.0, 7, 0, Ease::Hold).unwrap();
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert!(r.clipped);
+        assert!(opaque_at(&d, a, 1).is_empty());
+        // A medias: queda la parte que cabe.
+        assert!(opaque_at(&d, a, 2).iter().all(|p| p.0 < 16));
+        assert!(!opaque_at(&d, a, 2).is_empty());
+    }
+
+    #[test]
+    fn stamp_is_stable() {
+        let img = Image::from_fn_rgba(1, 1, |_, _| [1, 2, 3, 255]);
+        assert_eq!(stamp_of(&img, 4, 5, 255), 9_699_148_404_004_121_248);
+    }
+
+    #[test]
+    fn preview_equals_generated() {
+        let (mut d, _, _) = rigged_empty();
+        keyed(&mut d, 1, 45.0);
+        let preview = d.rig_preview(1, None);
+        d.rig_generate(1, 1, true).unwrap();
+        let mut out = Vec::new();
+        d.render(1, &mut out);
+        assert_eq!(preview, out);
+        // Con `over`, la vista previa cambia sin escribir nada.
+        let x = d.rig().unwrap().bones[0].id;
+        let rev = d.revision;
+        assert_ne!(d.rig_preview(1, Some((x, Local { angle: 90.0, dx: 0.0, dy: 0.0 }))), out);
+        assert_eq!(d.revision, rev);
+    }
+
+    /// Un personaje de 64 px en 10 piezas, 60 frames, en menos de un segundo (en release).
+    #[test]
+    #[ignore]
+    fn generate_is_fast_enough() {
+        let mut d = Document::new(256, 256, ColorMode::Rgba, Background::Transparent, 1, 7).unwrap();
+        let mut layers = vec![d.sprite.s.layers[0].id];
+        for _ in 1..10 {
+            layers.push(d.layer_add(layers.last().copied(), false));
+        }
+        for (i, &l) in layers.iter().enumerate() {
+            let px: Vec<_> = (0..20).flat_map(|y| (0..12).map(move |x| (20 * i as i32 + x, 60 + y, [i as u8 * 20, 90, 200, 255]))).collect();
+            d.set_pixels(l, 0, &px, "pieza").unwrap();
+        }
+        for f in 0..59 {
+            d.frame_add(f, false);
+        }
+        d.rig_create(&layers, 0).unwrap();
+        let ids: Vec<BoneId> = d.rig().unwrap().bones.iter().map(|b| b.id).collect();
+        for &b in &ids {
+            d.rig_set_key(59, b, 37.0, 2, 0, Ease::Smooth).unwrap();
+        }
+        let t = std::time::Instant::now();
+        d.rig_generate(0, 59, true).unwrap();
+        assert!(t.elapsed().as_secs_f64() < 1.0, "{:?}", t.elapsed());
     }
 }
