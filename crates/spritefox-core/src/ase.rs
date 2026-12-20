@@ -758,6 +758,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             tilesets,
             grids,
             motions: vec![],
+            rig: None,
         },
         images,
         selection: None,
