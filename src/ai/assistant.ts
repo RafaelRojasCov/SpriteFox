@@ -7,19 +7,22 @@
 import { create } from "zustand";
 import { Engine } from "../engine/engine";
 import { claudeCall } from "../state/claude";
-import { activeDoc, refresh } from "../state/store";
+import { activeDoc, refresh, useApp } from "../state/store";
 import { askJson, isAbort } from "./index";
 import type { Schema } from "./schema";
 
-/** Nunca se ofrecen ni se aceptan: tocan archivos o pestañas, o el historial (deshacer es de la persona). */
-export const BLOCKED = ["new_sprite", "open_file", "save_file", "export_png", "set_active", "undo", "redo"];
+/** Lo único que el asistente puede usar: dibujo y lectura del documento abierto. Nada de archivos, pestañas ni historial. */
+export const ALLOWED = [
+  "get_document", "read_pixels", "render_png", "set_pixels", "draw", "fill", "add_layer", "set_layer", "remove_layer", "merge_layers",
+  "add_frame", "remove_frame", "set_frame_duration", "set_palette",
+];
 export const MAX_STEPS = 8;
 const MAX_CALLS = 24;
 
 export interface Tool { name: string; description: string; inputSchema?: unknown }
 
 export function allowedTools(): Tool[] {
-  return (JSON.parse(Engine.mcp_tools(false)) as Tool[]).filter((t) => !BLOCKED.includes(t.name));
+  return (JSON.parse(Engine.mcp_tools(false)) as Tool[]).filter((t) => ALLOWED.includes(t.name));
 }
 
 const STEP: Schema = {
@@ -34,12 +37,13 @@ const STEP: Schema = {
 interface Step { say: string; calls: { tool: string; args: string }[]; done: boolean }
 
 export interface Line { who: "tú" | "ia" | "paso" | "error"; text: string }
-interface ChatState { lines: Line[]; busy: boolean; undoable: number }
-export const useChat = create<ChatState>(() => ({ lines: [], busy: false, undoable: 0 }));
+interface ChatState { lines: Line[]; busy: boolean; undoable: number; docId: string | null }
+export const useChat = create<ChatState>(() => ({ lines: [], busy: false, undoable: 0, docId: null }));
 const add = (l: Line) => useChat.setState((s) => ({ lines: [...s.lines, l] }));
 
-const undoDepth = () => {
-  const d = activeDoc();
+const docById = (id: string) => useApp.getState().docs.find((x) => x.id === id) ?? null;
+const undoDepth = (id: string) => {
+  const d = docById(id);
   return d ? (JSON.parse(d.engine.history()) as { undo: unknown[] }).undo.length : 0;
 };
 
@@ -57,7 +61,7 @@ function system(tools: Tool[]) {
 export async function ask(request: string, signal: AbortSignal): Promise<void> {
   const d = activeDoc();
   if (!d) { add({ who: "error", text: "Abre o crea un sprite antes de pedirle algo al asistente." }); return; }
-  const base = undoDepth();
+  const base = undoDepth(d.id);
   const tools = allowedTools();
   const names = new Set(tools.map((t) => t.name));
   add({ who: "tú", text: request });
@@ -70,6 +74,8 @@ export async function ask(request: string, signal: AbortSignal): Promise<void> {
       let n = 0;
       for (const c of r.calls) {
         if (++n > MAX_CALLS) break;
+        // Las herramientas actúan sobre la pestaña activa: si cambió, se corta antes de tocar otro sprite.
+        if (activeDoc()?.id !== d.id) throw new Error("Cambiaste de pestaña: el asistente se detuvo y no tocó el otro sprite.");
         let out: string;
         if (!names.has(c.tool)) out = `Rechazado: «${c.tool}» no está en la lista de herramientas permitidas.`;
         else {
@@ -90,16 +96,15 @@ export async function ask(request: string, signal: AbortSignal): Promise<void> {
   } catch (e) {
     add({ who: "error", text: isAbort(e) ? "Cancelado." : String((e as Error).message ?? e) });
   } finally {
-    const cur = activeDoc();
-    if (cur) refresh(cur.id);
-    useChat.setState({ busy: false, undoable: cur?.id === d.id ? Math.max(0, undoDepth() - base) : 0 });
+    if (docById(d.id)) refresh(d.id);
+    useChat.setState({ busy: false, undoable: Math.max(0, undoDepth(d.id) - base), docId: d.id });
   }
 }
 
 /** Deshace todo lo que hizo en la última respuesta. */
 export function undoAnswer() {
-  const d = activeDoc();
-  const n = useChat.getState().undoable;
+  const { undoable: n, docId } = useChat.getState();
+  const d = docId ? docById(docId) : null;
   if (!d || !n) return;
   for (let i = 0; i < n; i++) d.engine.undo();
   refresh(d.id);

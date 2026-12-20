@@ -35,6 +35,7 @@ async function fake(app: App, o: { key?: boolean; consent?: boolean; image?: str
       chat: async (job: number, _p: string, _m: string, _u: unknown, args: { prompt: string }) => {
         log.chats++;
         log.calls.push(args.prompt);
+        if (w.__gate) await w.__gate;
         const steps: string[] = JSON.parse(chat as string);
         return steps[Math.min(log.chats - 1, steps.length - 1)];
       },
@@ -220,6 +221,33 @@ test.describe("F73 · IA", () => {
     await expect(log).toContainText("«export_png» no está en la lista de herramientas permitidas");
     await panel.getByRole("button", { name: "Deshacer la respuesta" }).click();
     expect(await layers(app)).toBe(before);
+  });
+
+  test("F73-E3 · B1/M2 · si cambias de pestaña a mitad, el asistente se detiene y no toca el otro sprite; solo usa la lista permitida", async ({ app }) => {
+    await openSprite(app);
+    const add = JSON.stringify({ say: "ok", calls: [{ tool: "add_layer", args: "{}" }], done: true });
+    await fake(app, { chat: JSON.stringify([add]) });
+    await app.page.evaluate(() => { (window as any).__gate = new Promise((r) => ((window as any).__open = r)); });
+    await app.command("Asistente de dibujo");
+    const panel = app.page.getByRole("complementary", { name: "Asistente de IA" });
+    await panel.getByLabel("Qué quieres que dibuje").fill("una capa");
+    await panel.getByRole("button", { name: "Enviar" }).click();
+    // Segundo sprite, activo mientras la IA "piensa".
+    await app.page.evaluate(() => {
+      const a = (window as any).__spritefox;
+      a.useApp.getState();
+    });
+    await app.command("Nuevo sprite");
+    await app.page.keyboard.press("Enter");
+    await expect.poll(() => app.state<number>("s => s.docs.length")).toBe(2);
+    const counts = () => app.state<number[]>("s => s.docs.map(d => d.meta.layers.length)");
+    const before = await counts();
+    await app.page.evaluate(() => (window as any).__open());
+    await expect(panel.getByTestId("ai-log")).toContainText("Cambiaste de pestaña");
+    expect(await counts()).toEqual(before);
+    const names = await app.page.evaluate(() => (window as any).__spritefox.Engine.mcp_tools(false));
+    const have = (JSON.parse(names) as { name: string }[]).map((t) => t.name);
+    for (const t of ["get_document", "read_pixels", "set_pixels", "add_layer"]) expect(have).toContain(t);
   });
 
   test("F73-H5 · A6 · si la IA nunca termina, el asistente se detiene en el tope de pasos", async ({ app }) => {
