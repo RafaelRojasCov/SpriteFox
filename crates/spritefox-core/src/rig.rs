@@ -251,16 +251,18 @@ pub struct PieceSource {
 
 impl PieceSource {
     pub fn new(cel_image: &Image, cel_x: i32, cel_y: i32, joint: (i32, i32)) -> PieceSource {
-        // Radio = la esquina del cel más lejana del centro del píxel de la articulación.
+        // Radio = la esquina de lo dibujado más lejana del centro del píxel de la
+        // articulación (el cel puede ser del tamaño del lienzo).
         let (cx, cy) = (joint.0 as f64 + 0.5, joint.1 as f64 + 0.5);
-        let (x0, y0, x1, y1) = (cel_x as f64, cel_y as f64, (cel_x + cel_image.width as i32) as f64, (cel_y + cel_image.height as i32) as f64);
+        let [bx0, by0, bx1, by1] = opaque_box(cel_image).unwrap_or([0; 4]);
+        let (x0, y0, x1, y1) = ((cel_x + bx0 as i32) as f64, (cel_y + by0 as i32) as f64, (cel_x + bx1 as i32) as f64, (cel_y + by1 as i32) as f64);
         let r = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().map(|&(x, y)| (x - cx).hypot(y - cy)).fold(0.0, f64::max);
         let half = r.ceil() as i32 + 1;
         let side = (2 * half + 1) as u32;
         let mut sq = Image::new(side, side);
         let (ox, oy) = (cel_x - (joint.0 - half), cel_y - (joint.1 - half));
-        for y in 0..cel_image.height as i32 {
-            for x in 0..cel_image.width as i32 {
+        for y in by0 as i32..by1 as i32 {
+            for x in bx0 as i32..bx1 as i32 {
                 if let Some(c) = cel_image.get(x, y).filter(|c| c[3] != 0) {
                     sq.set(ox + x, oy + y, c);
                 }
@@ -473,5 +475,21 @@ mod tests {
         assert_eq!((p.x, p.y), (6, 4));
         let q = s.draw(&World { angle: 180.0, joint: (10, 10) }, Method::Edges).unwrap();
         assert_eq!((q.image.width, q.image.height), (2, 6));
+    }
+
+    #[test]
+    fn canvas_sized_cel_pads_around_the_drawing() {
+        // Los cels del motor son del tamaño del lienzo: el margen sale de lo dibujado.
+        let bar = bar(2, 4);
+        let mut canvas = Image::new(256, 256);
+        for y in 0..4 {
+            for x in 0..2 {
+                canvas.set(100 + x, 50 + y, bar.get(x, y).unwrap());
+            }
+        }
+        let s = PieceSource::new(&canvas, 0, 0, (100, 50));
+        assert!(s.half <= 6, "margen {}", s.half);
+        let p = s.draw(&World { angle: 0.0, joint: (100, 50) }, Method::Edges).unwrap();
+        assert_eq!(p, Piece { image: bar, x: 100, y: 50 });
     }
 }
