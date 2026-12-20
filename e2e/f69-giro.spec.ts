@@ -335,4 +335,34 @@ test.describe("F69 Girar sin perder calidad", () => {
     }
     await page.screenshot({ path: "test-results/f69-960.png" });
   });
+
+  test("F69-H5 el mapa de normales gira con su capa, también al crear giros, y se deshace de una vez", async ({ app, page }) => {
+    await sketch(app);
+    // Con el mapa creado, la capa activa pasa a ser la del mapa: gira igual la del dibujo.
+    const ids = await page.evaluate(() => {
+      const s = (window as any).__spritefox.useApp.getState();
+      const d = s.docs.find((x: any) => x.id === s.activeId);
+      const base = d.layer;
+      const preset = JSON.parse(d.engine.constructor.normals_presets())[0];
+      return [base, d.engine.normals_create(base, 0, 0, JSON.stringify(preset.params))];
+    });
+    const label = "crear mapa de normales";
+    const hash = () => app.state<string>("s => { const d = s.docs[0]; return JSON.stringify(Array.from({ length: 32 * 32 }, (_, i) => d.engine.pick(0, i % 32, Math.floor(i / 32)))); }");
+    const start = await hash();
+    await open(app);
+    await setAngle(app, 40);
+    await dlg(app).getByRole("button", { name: "Girar", exact: true }).click();
+    expect((await meta(app)).undo_label).toBe("girar sin perder calidad");
+    expect(await hash()).not.toBe(start);
+    await app.key("Meta+z");
+    expect((await meta(app)).undo_label).toBe(label);
+    expect(await hash()).toBe(start);
+    // Crear giros: cada frame nuevo trae también el cel del mapa.
+    await open(app);
+    await dlg(app).getByRole("button", { name: "Crear 8 giros" }).click();
+    const cels = await app.state<{ layer: number; frame: number; empty: boolean }[]>("s => s.docs[0].meta.cels");
+    for (let f = 1; f <= 8; f++) for (const l of ids) expect(cels.some((c) => c.layer === l && c.frame === f && !c.empty), `capa ${l} frame ${f}`).toBe(true);
+    await app.key("Meta+z");
+    expect((await meta(app)).frames.length).toBe(1);
+  });
 });
