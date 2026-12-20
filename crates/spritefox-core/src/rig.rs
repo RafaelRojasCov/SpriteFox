@@ -6,9 +6,9 @@
 //! `rotate_hq`); posiciones en píxeles finos (con sub-píxeles); el tiempo de un
 //! frame es la suma de las duraciones de los anteriores, en milisegundos.
 
-use crate::model::{FrameIdx, LayerId};
+use crate::model::{FrameIdx, Image, LayerId};
 use crate::motion::hermite;
-use crate::rotate_hq::Method;
+use crate::rotate_hq::{Cleanup, Method, Prepared};
 use serde::{Deserialize, Serialize};
 
 pub type BoneId = u32;
@@ -174,6 +174,82 @@ pub fn world_pose(rig: &Rig, frame: FrameIdx, frame_ms: &[u16], over: Option<(Bo
         .collect()
 }
 
+/// La caja [x0, y0, x1, y1) de lo opaco, o None si no hay nada.
+pub fn opaque_box(img: &Image) -> Option<[u32; 4]> {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..img.height {
+        for x in 0..img.width {
+            if img.data[((y * img.width + x) * 4 + 3) as usize] != 0 {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    (x1 > x0).then_some([x0, y0, x1, y1])
+}
+
+/// Una pieza dibujada: imagen recortada a lo opaco, en coordenadas del lienzo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub image: Image,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// El dibujo de una pieza en reposo, en un cuadrado con margen centrado en su
+/// articulación: girarlo nunca corta esquinas. Se prepara una vez por gesto.
+pub struct PieceSource {
+    prepared: Prepared<'static>,
+    /// Del borde del cuadrado al píxel de la articulación.
+    half: i32,
+    joint: (i32, i32),
+}
+
+impl PieceSource {
+    pub fn new(cel_image: &Image, cel_x: i32, cel_y: i32, joint: (i32, i32)) -> PieceSource {
+        // Radio = la esquina del cel más lejana del centro del píxel de la articulación.
+        let (cx, cy) = (joint.0 as f64 + 0.5, joint.1 as f64 + 0.5);
+        let (x0, y0, x1, y1) = (cel_x as f64, cel_y as f64, (cel_x + cel_image.width as i32) as f64, (cel_y + cel_image.height as i32) as f64);
+        let r = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)].iter().map(|&(x, y)| (x - cx).hypot(y - cy)).fold(0.0, f64::max);
+        let half = r.ceil() as i32 + 1;
+        let side = (2 * half + 1) as u32;
+        let mut sq = Image::new(side, side);
+        let (ox, oy) = (cel_x - (joint.0 - half), cel_y - (joint.1 - half));
+        for y in 0..cel_image.height as i32 {
+            for x in 0..cel_image.width as i32 {
+                if let Some(c) = cel_image.get(x, y).filter(|c| c[3] != 0) {
+                    sq.set(ox + x, oy + y, c);
+                }
+            }
+        }
+        PieceSource { prepared: Prepared::owned(sq), half, joint }
+    }
+
+    /// La pieza con esa pose, o None si no queda nada.
+    pub fn draw(&self, world: &World, method: Method) -> Option<Piece> {
+        let h = self.half as f32 + 0.5;
+        let turned;
+        let img = if world.angle.rem_euclid(360.0) == 0.0 {
+            self.prepared.image()
+        } else {
+            turned = self.prepared.rotate(world.angle as f32, (h, h), method, Cleanup::default());
+            &turned
+        };
+        let [bx0, by0, bx1, by1] = opaque_box(img)?;
+        let mut out = Image::new(bx1 - bx0, by1 - by0);
+        for y in by0..by1 {
+            for x in bx0..bx1 {
+                out.set((x - bx0) as i32, (y - by0) as i32, img.get(x as i32, y as i32).unwrap_or([0; 4]));
+            }
+        }
+        Some(Piece { image: out, x: world.joint.0 - self.half + bx0 as i32, y: world.joint.1 - self.half + by0 as i32 })
+    }
+
+    /// La articulación en reposo con que se preparó.
+    pub fn joint(&self) -> (i32, i32) {
+        self.joint
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,5 +343,90 @@ mod tests {
         let b = rot((0.0, 3.0), 90.0);
         assert_eq!(w[2].joint, ((a.0 + b.0).round() as i32, (a.1 + b.1).round() as i32));
         assert_eq!(w[2].angle, 135.0);
+    }
+
+    /// Una pieza de `w`×`h` con colores distintos por fila, en (x, y).
+    fn bar(w: u32, h: u32) -> Image {
+        Image::from_fn_rgba(w, h, |x, y| [(40 + y * 15) as u8, (60 + x * 50) as u8, 90, 255])
+    }
+
+    fn opaque(p: &Piece) -> Vec<(i32, i32, [u8; 4])> {
+        let mut v = Vec::new();
+        for y in 0..p.image.height as i32 {
+            for x in 0..p.image.width as i32 {
+                let c = p.image.get(x, y).unwrap();
+                if c[3] != 0 {
+                    v.push((p.x + x, p.y + y, c));
+                }
+            }
+        }
+        v
+    }
+
+    #[test]
+    fn rest_is_exact_copy() {
+        let img = bar(3, 10);
+        let s = PieceSource::new(&img, 5, 7, (6, 7));
+        let p = s.draw(&World { angle: 0.0, joint: (6, 7) }, Method::Edges).unwrap();
+        assert_eq!(p, Piece { image: img, x: 5, y: 7 });
+    }
+
+    #[test]
+    fn move_without_turn_shifts_exactly() {
+        let img = bar(3, 10);
+        let s = PieceSource::new(&img, 5, 7, (6, 7));
+        let p = s.draw(&World { angle: 0.0, joint: (9, 5) }, Method::Edges).unwrap();
+        assert_eq!(p, Piece { image: img, x: 8, y: 5 });
+    }
+
+    #[test]
+    fn quarter_turn_is_exact() {
+        // Columna 1×3 colgando del píxel (0,0): a 90° horario queda tendida hacia la izquierda.
+        let img = bar(1, 3);
+        let s = PieceSource::new(&img, 0, 0, (0, 0));
+        let p = s.draw(&World { angle: 90.0, joint: (10, 10) }, Method::Edges).unwrap();
+        let got = opaque(&p);
+        let want: Vec<(i32, i32, [u8; 4])> = (0..3).map(|y| (10 - y as i32, 10, img.get(0, y).unwrap())).collect();
+        let mut got = got;
+        got.sort_by_key(|v| (v.0, v.1));
+        let mut want = want;
+        want.sort_by_key(|v| (v.0, v.1));
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn turn_never_clips_corners() {
+        let img = bar(2, 12);
+        let s = PieceSource::new(&img, 0, 0, (0, 0));
+        let p = s.draw(&World { angle: 45.0, joint: (0, 0) }, Method::Edges).unwrap();
+        let n = opaque(&p).len();
+        assert!(n * 10 >= 24 * 8, "quedaron {n} de 24 píxeles");
+        // Gira hacia abajo a la izquierda: llega más lejos que el lado del cuadrado si cortara.
+        assert!(p.y + p.image.height as i32 >= 7, "{p:?}");
+    }
+
+    #[test]
+    fn no_new_colors() {
+        let img = bar(3, 9);
+        let colors: std::collections::HashSet<[u8; 4]> = img.data.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+        let s = PieceSource::new(&img, 4, 4, (5, 4));
+        for m in crate::rotate_hq::METHODS {
+            let p = s.draw(&World { angle: 30.0, joint: (5, 4) }, m).unwrap();
+            for (_, _, c) in opaque(&p) {
+                assert!(colors.contains(&c), "{m:?} inventó {c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn subpixel_doc_moves_and_quarter_turns_scale() {
+        // Con 2 sub-píxeles por píxel, la misma pieza ampliada ×2 se mueve y gira igual, ×2.
+        let small = bar(1, 3);
+        let big = Image::from_fn_rgba(2, 6, |x, y| small.get(x / 2, y / 2).unwrap());
+        let s = PieceSource::new(&big, 0, 0, (0, 0));
+        let p = s.draw(&World { angle: 0.0, joint: (6, 4) }, Method::Edges).unwrap();
+        assert_eq!((p.x, p.y), (6, 4));
+        let q = s.draw(&World { angle: 180.0, joint: (10, 10) }, Method::Edges).unwrap();
+        assert_eq!((q.image.width, q.image.height), (2, 6));
     }
 }

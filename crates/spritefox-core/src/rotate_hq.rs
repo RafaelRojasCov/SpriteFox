@@ -9,6 +9,7 @@
 use crate::model::{Image, Rgba};
 use crate::rotsprite::{enlarge, Big, BUDGET};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,21 +61,31 @@ pub fn rotate(img: &Image, angle: f32, pivot: (f32, f32), method: Method, cleanu
 
 /// Una imagen lista para girarla varias veces: la ampliación se hace una sola vez.
 pub struct Prepared<'a> {
-    img: &'a Image,
+    img: Cow<'a, Image>,
     big: OnceCell<Option<Big>>,
 }
 
 impl<'a> Prepared<'a> {
     pub fn new(img: &'a Image) -> Self {
-        Prepared { img, big: OnceCell::new() }
+        Prepared { img: Cow::Borrowed(img), big: OnceCell::new() }
+    }
+
+    /// La imagen sin girar.
+    pub fn image(&self) -> &Image {
+        &self.img
+    }
+
+    /// Igual, pero dueña de la imagen (para guardarla entre giros).
+    pub fn owned(img: Image) -> Prepared<'static> {
+        Prepared { img: Cow::Owned(img), big: OnceCell::new() }
     }
 
     fn big(&self) -> Option<&Big> {
-        self.big.get_or_init(|| enlarge(self.img, BUDGET)).as_ref()
+        self.big.get_or_init(|| enlarge(&self.img, BUDGET)).as_ref()
     }
 
     pub fn rotate(&self, angle: f32, pivot: (f32, f32), method: Method, cleanup: Cleanup) -> Image {
-        let img = self.img;
+        let img: &Image = &self.img;
         if let Some(q) = quarter(angle) {
             // Exacto con cualquier método: ni se mezcla ni se limpia.
             return nearest(img, sin_cos(q), snap(pivot));
