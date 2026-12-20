@@ -311,4 +311,71 @@ pub(crate) mod tests {
         assert_eq!(d.sprite.s.cels.len(), before);
         assert!(d.sprite.s.cels.contains_key(&(a, 0)));
     }
+
+    fn keyed(d: &mut Document, frame: FrameIdx, angle: f64) -> BoneId {
+        let x = d.rig().unwrap().bones[0].id;
+        d.rig_set_key(frame, x, angle, 0, 0, Ease::Linear).unwrap();
+        x
+    }
+
+    fn frames_of(d: &Document) -> Vec<(FrameIdx, f64)> {
+        let mut v: Vec<(FrameIdx, f64)> = d.rig().unwrap().keys.iter().map(|k| (k.frame, k.angle)).collect();
+        v.sort_by_key(|k| k.0);
+        v
+    }
+
+    #[test]
+    fn insert_frame_keeps_keys_on_their_frames() {
+        let (mut d, _, _) = rigged();
+        keyed(&mut d, 2, 30.0);
+        d.frame_add(0, false);
+        assert_eq!(frames_of(&d), vec![(3, 30.0)]);
+        assert_eq!(d.rig().unwrap().rest_frame, 0);
+    }
+
+    #[test]
+    fn duplicate_copies_keys_and_stamps() {
+        let (mut d, a, _) = rigged();
+        keyed(&mut d, 1, 30.0);
+        d.sprite.s.rig.as_mut().unwrap().stamps.push(rig::Stamp { layer: a, frame: 1, hash: 77 });
+        d.frame_add(1, true);
+        assert_eq!(frames_of(&d), vec![(1, 30.0), (2, 30.0)]);
+        let st: Vec<FrameIdx> = d.rig().unwrap().stamps.iter().map(|s| s.frame).collect();
+        assert_eq!(st, vec![1, 2]);
+    }
+
+    #[test]
+    fn delete_frame_drops_its_keys() {
+        let (mut d, _, _) = rigged();
+        let x = keyed(&mut d, 1, 30.0);
+        d.rig_set_key(2, x, 60.0, 0, 0, Ease::Linear).unwrap();
+        d.frame_remove(1).unwrap();
+        assert_eq!(frames_of(&d), vec![(1, 60.0)]);
+    }
+
+    #[test]
+    fn delete_rest_frame_moves_rest_back_in_one_undo() {
+        let (mut d, _, _) = rigged();
+        d.frame_add(2, true);
+        d.sprite.s.rig.as_mut().unwrap().rest_frame = 2;
+        d.frame_remove(2).unwrap();
+        assert_eq!(d.rig().unwrap().rest_frame, 1);
+        d.undo();
+        assert_eq!(d.rig().unwrap().rest_frame, 2);
+        // Sin frames antes, el reposo queda en el 0.
+        d.sprite.s.rig.as_mut().unwrap().rest_frame = 0;
+        d.frame_remove(0).unwrap();
+        assert_eq!(d.rig().unwrap().rest_frame, 0);
+    }
+
+    #[test]
+    fn move_frames_moves_keys() {
+        let (mut d, _, _) = rigged();
+        keyed(&mut d, 2, 30.0);
+        // El frame 2 pasa delante del 1.
+        d.frame_move(2, 2, 1).unwrap();
+        assert_eq!(frames_of(&d), vec![(1, 30.0)]);
+        d.frame_move(0, 0, 3).unwrap();
+        assert_eq!(d.rig().unwrap().rest_frame, 2);
+    }
 }

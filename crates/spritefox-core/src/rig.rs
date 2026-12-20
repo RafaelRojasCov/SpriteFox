@@ -149,6 +149,23 @@ pub(crate) fn drop_layers(s: &mut Structure, gone: &[LayerId]) {
     }
 }
 
+/// Sigue un cambio de frames: `map` da dónde queda cada frame viejo (None =
+/// se borró); `dup = (de, a)` copia las claves y huellas de un frame a otro
+/// (en índices nuevos).
+pub(crate) fn remap_frames(s: &mut Structure, map: &dyn Fn(FrameIdx) -> Option<FrameIdx>, dup: Option<(FrameIdx, FrameIdx)>) {
+    let Some(r) = s.rig.as_mut() else { return };
+    // El reposo borrado pasa al frame anterior que quede (o al 0).
+    r.rest_frame = (0..=r.rest_frame).rev().find_map(map).unwrap_or(0);
+    r.keys = r.keys.iter().filter_map(|k| map(k.frame).map(|frame| PoseKey { frame, ..*k })).collect();
+    r.stamps = r.stamps.iter().filter_map(|st| map(st.frame).map(|frame| Stamp { frame, ..*st })).collect();
+    if let Some((from, to)) = dup {
+        let keys: Vec<PoseKey> = r.keys.iter().filter(|k| k.frame == from).map(|k| PoseKey { frame: to, ..*k }).collect();
+        let stamps: Vec<Stamp> = r.stamps.iter().filter(|st| st.frame == from).map(|st| Stamp { frame: to, ..*st }).collect();
+        r.keys.extend(keys);
+        r.stamps.extend(stamps);
+    }
+}
+
 /// Gira (x, y) `deg` grados en sentido horario en pantalla (y hacia abajo).
 pub fn rot((x, y): (f64, f64), deg: f64) -> (f64, f64) {
     let (s, c) = deg.to_radians().sin_cos();
