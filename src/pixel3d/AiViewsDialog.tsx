@@ -4,7 +4,7 @@ import { AiBadge } from "../ui/aiBadge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/controls";
 import { Dialog } from "../ui/overlays";
-import { isAbort } from "../ai";
+import { aiReady, isAbort } from "../ai";
 import { say } from "../state/store";
 import { FACES, useP3, type FaceKey, type Session } from "./model";
 import { markOverlayClosed, acceptProposal, requestViews, stillValid, useViewsAi, type Proposal } from "./ai";
@@ -115,6 +115,11 @@ export function AiViewsDialog({ s }: { s: Session }) {
               {s.voxel.is_drawn(f.id) && <span className="text-sm text-text-muted">Dibujada a mano: se reemplazaría</span>}
             </div>
           ))}
+          <p className="mt-2 text-sm text-text-muted" data-testid="p3-ai-count">
+            {aiReady("vision")
+              ? "Se hará 1 petición."
+              : `Tu proveedor solo genera imágenes: se harán ${faces.length} ${faces.length === 1 ? "petición" : "peticiones"}, una por vista y de una en una. Si la primera no sirve, se detiene y no se piden las demás.`}
+          </p>
           {phase === "asking" && <p className="mt-2 text-sm text-text-muted" role="status">Esperando la respuesta…</p>}
           {error && <p className="mt-2 text-sm text-danger" role="alert" data-testid="p3-ai-error">{error}</p>}
         </fieldset>
