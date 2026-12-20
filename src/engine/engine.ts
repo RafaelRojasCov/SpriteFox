@@ -2,9 +2,9 @@
  * Carga del motor (spritefox-core compilado a wasm) y tipos de sus metadatos.
  * Los píxeles no se copian a JS: se leen de la memoria del wasm tras render().
  */
-import init, { Clip, Engine, brush_offsets, palette_colors, palette_file } from "./pkg/spritefox_wasm";
+import init, { Clip, Engine, brush_offsets, motion_presets, palette_colors, palette_file } from "./pkg/spritefox_wasm";
 
-export { Clip, Engine, brush_offsets, palette_colors, palette_file };
+export { Clip, Engine, brush_offsets, motion_presets, palette_colors, palette_file };
 
 let memory: WebAssembly.Memory | null = null;
 

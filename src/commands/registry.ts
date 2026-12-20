@@ -27,6 +27,7 @@ import { togglePressure } from "../state/pen";
 import { afterOverlay } from "../ui/afterOverlay";
 import { copyCels, copyFrames, copyLayers, duplicateLayers } from "../state/clip";
 import { tileCommands } from "./tiles";
+import { motionCommands } from "./motion";
 
 export interface Command {
   id: string;
@@ -217,6 +218,7 @@ export const commands: Command[] = [
     else d.engine.layer_to_background(d.layer, withAlpha(useApp.getState().bg));
   }) },
   ...tileCommands,
+  ...motionCommands,
   { id: "cel.copy", label: "Copiar cel (o los elegidos)", group: "Capa", run: copyCels, enabled: hasDoc },
   { id: "cel.copyNext", label: "Duplicar el cel en el frame siguiente", group: "Capa", enabled: hasDoc, run: () => run((d) => {
     if (d.frame + 1 >= d.meta.frames.length) d.engine.frame_add(d.frame, false);

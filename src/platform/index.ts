@@ -9,7 +9,7 @@ import type { Folders } from "./folders";
 
 export type { Backup } from "./recovery";
 
-export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "tres" | "palette";
+export type FileKind = "spritefox" | "png" | "gif" | "ase" | "json" | "tres" | "anim" | "palette";
 
 /** Lo que se puede abrir: sprites (y lo que se abre como uno), imágenes sueltas o paletas. */
 export type OpenKind = "sprite" | "image" | "palette";

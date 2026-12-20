@@ -16,6 +16,7 @@ const saves: Record<FileKind, { title: string; types: Record<string, string> }> 
   ase: { title: "Guardar el sprite", types: { ase: "Sprite con sus capas" } },
   json: { title: "Guardar el JSON", types: { json: "JSON" } },
   tres: { title: "Guardar para Godot", types: { tres: "Recurso de Godot" } },
+  anim: { title: "Guardar para Unity", types: { anim: "Animación de Unity" } },
   palette: { title: "Guardar la paleta", types: { gpl: "Paleta GPL", pal: "Paleta PAL", hex: "Paleta HEX" } },
 };
 

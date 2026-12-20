@@ -307,6 +307,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::separator(app)?,
             &item(app, "tag.loop", "Sección de loop", None)?,
             &item(app, "tag.new", "Nueva etiqueta…", None)?,
+            &item(app, "motion.open", "Movimiento…", None)?,
             &PredefinedMenuItem::separator(app)?,
             &item(app, "frame.play", "Reproducir", None)?,
         ],
