@@ -23,7 +23,7 @@ pub enum Ease {
     Hold,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bone {
     pub id: BoneId,
     pub layer: LayerId,
@@ -32,7 +32,7 @@ pub struct Bone {
     pub joint: (i32, i32),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct PoseKey {
     pub frame: FrameIdx,
     pub bone: BoneId,
@@ -60,7 +60,7 @@ pub struct Rig {
 }
 
 /// La pose de un hueso respecto de su padre.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Local {
     pub angle: f64,
     pub dx: f64,
