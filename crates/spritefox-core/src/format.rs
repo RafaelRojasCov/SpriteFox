@@ -113,9 +113,9 @@ fn rig_from_json(j: &RigJson, layer_id: &HashMap<String, LayerId>, frames: u32) 
         return None;
     }
     let ids: Vec<u32> = bones.iter().map(|b| b.id).collect();
-    for i in 0..bones.len() {
-        if bones[i].parent.is_some_and(|p| !ids.contains(&p) || p == bones[i].id) {
-            bones[i].parent = None;
+    for b in bones.iter_mut() {
+        if b.parent.is_some_and(|p| !ids.contains(&p) || p == b.id) {
+            b.parent = None;
         }
     }
     // Un ciclo se rompe en el primer hueso que se repite al subir.
