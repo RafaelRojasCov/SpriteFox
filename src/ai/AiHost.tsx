@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { Button } from "../ui/button";
+import { AiBadge } from "../ui/aiBadge";
 import { Dialog } from "../ui/overlays";
 import { Checkbox, NumberField, Select, TextField } from "../ui/controls";
 import { activeDoc, say } from "../state/store";
@@ -198,6 +199,7 @@ function GenerateDialog() {
       </>}
     >
       <div className="flex flex-col gap-3">
+        <AiBadge className="self-start" />
         {!ready && <p className="text-sm text-text-muted" data-testid="ai-not-ready">Falta un proveedor de imágenes con clave: se añade en Ajustes › IA.</p>}
         <TextField label="Qué quieres" value={prompt} onChange={setPrompt} placeholder="Una espada de fuego, vista de lado" autoFocus />
         <div className="flex flex-wrap items-end gap-3">
@@ -239,7 +241,8 @@ function ChatPanel() {
       onKeyDown={(e) => { if (e.key === "Escape") { ctl.current?.abort(); useAi.setState({ chatOpen: false }); } }}
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-medium">Asistente</h2>
+        <h2 className="flex min-w-0 flex-1 items-center gap-2 text-base font-medium">Asistente <AiBadge /></h2>
+        <Button size="sm" variant="ghost" disabled={busy || !lines.length} onClick={clearChat}>Vaciar</Button>
         <button type="button" aria-label="Cerrar el asistente" className="rounded-xs p-1 text-text-muted hover:bg-surface-hover focus-visible:ring-1 focus-visible:ring-focus" onClick={() => { ctl.current?.abort(); useAi.setState({ chatOpen: false }); }}><X size={14} /></button>
       </div>
       {!ready && <p className="text-sm text-text-muted" data-testid="ai-not-ready">Falta un proveedor de texto con clave: se añade en Ajustes › IA.</p>}
@@ -249,6 +252,7 @@ function ChatPanel() {
             <span className="font-medium">{l.who === "tú" ? "Tú: " : l.who === "ia" ? "IA: " : l.who === "paso" ? "· " : ""}</span>{l.text}
           </p>
         ))}
+        {!lines.length && ready && <p className="text-text-muted">Pídele cambios al sprite abierto, como «añade una capa con la sombra» o «pinta un borde oscuro». Todo lo que haga se deshace de una vez.</p>}
         <div ref={end} />
       </div>
       <input aria-label="Qué quieres que dibuje" className={inputCls} value={text} placeholder="Pídele algo al sprite abierto" disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} autoFocus />
@@ -256,7 +260,6 @@ function ChatPanel() {
         <Button size="sm" variant="primary" onClick={send} disabled={busy || !text.trim()}>{ready ? "Enviar" : "Conectar un proveedor…"}</Button>
         <Button size="sm" disabled={!busy} onClick={() => ctl.current?.abort()}>Cancelar</Button>
         <Button size="sm" disabled={busy || !undoable} onClick={undoAnswer}>Deshacer la respuesta</Button>
-        <Button size="sm" variant="ghost" disabled={busy || !lines.length} onClick={clearChat}>Vaciar</Button>
       </div>
     </aside>
   );
