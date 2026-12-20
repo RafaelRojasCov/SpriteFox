@@ -6,6 +6,8 @@ import SpriteSvg from "./SpriteSvg.astro";
 import FoxSvg from "./FoxSvg.astro";
 import Barcode from "./Barcode.astro";
 import GitHubMark from "./GitHubMark.astro";
+import Pills from "./Pills.astro";
+import NextTag from "./NextTag.astro";
 import { t, type Lang } from "../data/i18n";
 import { latestRelease, REPO } from "../data/release";
 
@@ -17,6 +19,8 @@ const downloadHref = release?.url ?? `${REPO}/releases`;
 // The issue is dated by the release it covers, or by the build when none is out yet.
 const issueDate = new Intl.DateTimeFormat(s.htmlLang, { month: "long", year: "numeric" }).format(new Date(release?.date || Date.now()));
 const issue = s.issue(version, issueDate);
+const nx = s.next;
+const opts = (o: Record<string, string>) => Object.entries(o) as [string, string][];
 
 const tones = {
   red: "bg-red text-white",
@@ -48,14 +52,14 @@ const marks = [
     <div class="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3 text-sm md:px-8">
       <nav aria-label={lang === "es" ? "Secciones" : "Sections"} class="order-3 w-full md:order-none md:w-auto">
         <ul class="flex flex-wrap gap-x-6">
-          {s.nav.map(([href, label]) => <li><a href={href} class="inline-block py-1.5 font-medium no-underline hover:underline">{label}</a></li>)}
+          {s.nav.map(([href, label]) => <li><a href={href} class="inline-block py-2.5 font-medium no-underline hover:underline">{label}</a></li>)}
         </ul>
       </nav>
       <div class="flex items-center gap-6 md:ml-auto">
-        <a href={s.langSwitch.href} hreflang={lang === "es" ? "en" : "es"} lang={lang === "es" ? "en" : "es"} class="font-bold no-underline hover:underline">
+        <a href={s.langSwitch.href} hreflang={lang === "es" ? "en" : "es"} lang={lang === "es" ? "en" : "es"} class="inline-block py-2 font-bold no-underline hover:underline">
           <span aria-hidden="true">{s.langSwitch.short}</span><span class="sr-only">{s.langSwitch.label}</span>
         </a>
-        <a href="#apoyar" class="inline-flex items-center gap-2 font-bold no-underline hover:underline"><Heart class="size-4 text-red" fill="currentColor" aria-hidden="true" />{s.support}</a>
+        <a href="#apoyar" class="inline-flex items-center gap-2 py-2 font-bold no-underline hover:underline"><Heart class="size-4 text-red" fill="currentColor" aria-hidden="true" />{s.support}</a>
       </div>
     </div>
   </header>
@@ -148,7 +152,7 @@ const marks = [
                 {(["none", "x", "xy"] as const).map((m, i) => (
                   <label class="cursor-pointer">
                     <input type="radio" name="tiles-mode" value={m} checked={i === 0} class="peer sr-only" />
-                    <span class="block border-2 border-ink px-3 py-1.5 text-sm font-bold peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink">{s.tiles.modes[m]}</span>
+                    <span class="flex min-h-11 items-center border-2 border-ink px-3 text-sm font-bold peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink">{s.tiles.modes[m]}</span>
                   </label>
                 ))}
               </div>
@@ -159,14 +163,14 @@ const marks = [
                 {swatches.map(([hex, name], i) => (
                   <label class="cursor-pointer">
                     <input type="radio" name="tiles-color" value={hex} checked={i === 0} class="peer sr-only" />
-                    <span class="block size-9 border-2 border-ink peer-checked:shadow-[0_0_0_3px_#111,inset_0_0_0_3px_#f4f1ea] peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink" style={`background:${hex}`}>
+                    <span class="block size-11 border-2 md:size-9 border-ink peer-checked:shadow-[0_0_0_3px_#111,inset_0_0_0_3px_#f4f1ea] peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink" style={`background:${hex}`}>
                       <span class="sr-only">{name}</span>
                     </span>
                   </label>
                 ))}
                 <label class="cursor-pointer">
                   <input type="radio" name="tiles-color" value="erase" class="peer sr-only" />
-                  <span class="flex h-9 items-center gap-1.5 border-2 border-ink bg-paper px-2.5 text-sm font-bold peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink">
+                  <span class="flex h-11 items-center gap-1.5 md:h-9 border-2 border-ink bg-paper px-2.5 text-sm font-bold peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink">
                     <Eraser class="size-4" aria-hidden="true" />{s.tiles.eraser}
                   </span>
                 </label>
@@ -209,6 +213,148 @@ const marks = [
             </li>
           ))}
         </ol>
+      </div>
+    </section>
+
+    <!-- Next version: what the source has and the download does not -->
+    <section id="proxima" class="scroll-mt-4" aria-labelledby="next-title">
+      <div class="mx-auto max-w-[1440px] px-4 py-16 md:px-8 md:py-24">
+        <div class="grid gap-6 lg:grid-cols-12">
+          <h2 id="next-title" class="font-display text-[2.5rem] leading-[1] font-bold md:text-[3.5rem] lg:col-span-7">{nx.title}</h2>
+          <p class="max-w-[56ch] text-lg leading-relaxed lg:col-span-5">{nx.intro(version)}</p>
+        </div>
+
+        <!-- Light and normals -->
+        <article class="rule-t mt-12 grid gap-10 pt-10 lg:grid-cols-12" aria-labelledby="light-title">
+          <div class="lg:col-span-5">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2"><h3 id="light-title" class="font-display text-[2rem] leading-none font-bold md:text-[2.5rem]">{nx.light.title}</h3><NextTag label={nx.tag} /></div>
+            <p class="mt-6 max-w-[60ch] text-lg leading-relaxed">{nx.light.body}</p>
+            <h4 class="mt-8 font-display text-[1.5rem] leading-none font-bold">{nx.light.normalsTitle}</h4>
+            <p class="mt-3 max-w-[60ch] text-lg leading-relaxed">{nx.light.normalsBody}</p>
+          </div>
+          <div data-light class="bg-yellow p-4 text-ink md:p-6 lg:col-span-7">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h4 class="font-display text-[1.75rem] leading-none font-bold">{nx.light.demoTitle}</h4>
+              <p class="text-base font-medium">{nx.light.demoHint}</p>
+            </div>
+            <div class="mt-4 grid gap-5 xl:grid-cols-[minmax(0,32rem)_1fr]">
+            <canvas tabindex="0" role="img" aria-label={nx.light.canvasLabel} class="pixelated demo-canvas block aspect-square max-h-[70svh] w-full cursor-grab touch-none bg-paper"></canvas>
+            <div class="grid content-start gap-4"><div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
+              <Pills name="light-view" legend={nx.light.view} options={opts(nx.light.views)} value="lit" />
+              <Pills name="light-volume" legend={nx.light.volume} options={opts(nx.light.volumes)} value="round" />
+            </div>
+            <div class="grid gap-4 sm:grid-cols-3 xl:grid-cols-1">
+              <label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-extrabold uppercase"><input type="checkbox" data-steps class="size-5 accent-ink" />{nx.light.steps}</label>
+              <label class="text-sm font-extrabold uppercase">{nx.light.range}<input type="range" data-range min="3" max="20" step="0.5" value="11" class="range mt-1 block w-full" /></label>
+              <label class="text-sm font-extrabold uppercase">{nx.light.lift}<input type="range" data-lift min="1" max="10" step="0.5" value="4" class="range mt-1 block w-full" /></label>
+            </div></div></div>
+            <p class="mt-4 text-sm font-medium">{nx.light.caption}</p>
+          </div>
+        </article>
+
+        <!-- Rotation -->
+        <article class="rule-t mt-16 grid gap-10 pt-10 lg:grid-cols-12" aria-labelledby="rotate-title">
+          <div class="lg:col-span-5 lg:col-start-8 lg:row-start-1">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2"><h3 id="rotate-title" class="font-display text-[2rem] leading-none font-bold md:text-[2.5rem]">{nx.rotate.title}</h3><NextTag label={nx.tag} /></div>
+            <p class="mt-6 max-w-[60ch] text-lg leading-relaxed">{nx.rotate.body}</p>
+          </div>
+          <div data-rotate class="border-2 border-ink bg-paper-dim p-4 md:p-6 lg:col-span-7 lg:row-start-1">
+            <h4 class="font-display text-[1.75rem] leading-none font-bold">{nx.rotate.demoTitle}</h4>
+            <div class="mt-4 grid grid-cols-2 gap-3 md:gap-6">
+              {(["smooth", "keep"] as const).map((m) => (
+                <figure data-method={m}>
+                  <canvas role="img" aria-label={nx.rotate.canvasLabel(nx.rotate[m])} class="pixelated block aspect-square w-full bg-paper"></canvas>
+                  <figcaption class="mt-2">
+                    <p class="font-display text-xl leading-tight font-bold">{nx.rotate[m]}</p>
+                    <p class="num text-sm font-medium">{nx.rotate.colors}: <b data-count>0</b> · <b data-extra>0</b> {nx.rotate.invented}</p>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+            <label class="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-extrabold uppercase">
+              <span>{nx.rotate.angle}</span><output data-angle-out class="num min-w-[3ch] text-base">25°</output>
+              <input type="range" data-angle min="0" max="90" step="1" value="25" class="range min-w-48 flex-1" />
+            </label>
+            <p class="mt-4 text-sm font-medium">{nx.rotate.original} <b data-orig>0</b>. {nx.rotate.caption}</p>
+          </div>
+        </article>
+
+        <!-- Pixel to 3D -->
+        <article class="rule-t mt-16 grid gap-10 pt-10 lg:grid-cols-12" aria-labelledby="p3d-title">
+          <div class="lg:col-span-5">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2"><h3 id="p3d-title" class="font-display text-[2rem] leading-none font-bold md:text-[2.5rem]">{nx.pixel3d.title}</h3><NextTag label={nx.tag} /></div>
+            <p class="mt-6 max-w-[60ch] text-lg leading-relaxed">{nx.pixel3d.body}</p>
+          </div>
+          <div data-voxel class="bg-cyan p-4 text-ink md:p-6 lg:col-span-7">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h4 class="font-display text-[1.75rem] leading-none font-bold">{nx.pixel3d.demoTitle}</h4>
+              <p class="num text-base font-medium"><b data-cells>0</b> {nx.pixel3d.cells} · {nx.pixel3d.demoHint}</p>
+            </div>
+            <div class="mt-4 grid gap-5 xl:grid-cols-[minmax(0,32rem)_1fr]">
+            <canvas role="img" aria-label={nx.pixel3d.canvasLabel} class="demo-canvas block aspect-square max-h-[70svh] w-full cursor-ew-resize touch-none bg-paper"></canvas>
+            <div class="grid content-start gap-4">
+              <button type="button" data-spin aria-pressed="false" class="toggle inline-flex w-fit min-h-11 items-center gap-2 border-2 border-ink bg-paper px-4 font-bold hover:bg-paper-dim"><Play class="size-4" fill="currentColor" aria-hidden="true" />{nx.pixel3d.spin}</button>
+              <label class="flex min-w-48 flex-1 items-center gap-3 text-sm font-extrabold uppercase"><span>{nx.pixel3d.yaw}</span><input type="range" data-yaw min="0" max="359" step="1" value="35" class="range flex-1" /></label>
+            </div></div>
+            <p class="mt-4 text-sm font-medium">{nx.pixel3d.caption}</p>
+          </div>
+        </article>
+
+        <!-- Motion -->
+        <article class="rule-t mt-16 grid gap-10 pt-10 lg:grid-cols-12" aria-labelledby="motion-title">
+          <div class="lg:col-span-5 lg:col-start-8 lg:row-start-1">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2"><h3 id="motion-title" class="font-display text-[2rem] leading-none font-bold md:text-[2.5rem]">{nx.motion.title}</h3><NextTag label={nx.tag} /></div>
+            <p class="mt-6 max-w-[60ch] text-lg leading-relaxed">{nx.motion.body}</p>
+          </div>
+          <div data-motion class="bg-yellow p-4 text-ink md:p-6 lg:col-span-7 lg:row-start-1">
+            <h4 class="font-display text-[1.75rem] leading-none font-bold">{nx.motion.demoTitle}</h4>
+            <div class="mt-4 grid gap-3 sm:grid-cols-[2fr_1fr]">
+              <canvas data-graph role="img" aria-label={nx.motion.graphLabel} class="block aspect-[2/1] w-full bg-paper sm:aspect-auto sm:h-full"></canvas>
+              <canvas data-stage role="img" aria-label={nx.motion.stageLabel} class="pixelated mx-auto block aspect-square w-full max-w-64 bg-paper sm:max-w-none"></canvas>
+            </div>
+            <div class="mt-4 grid gap-4 md:grid-cols-[auto_1fr]">
+              <Pills name="motion-preset" legend={nx.motion.preset} options={opts(nx.motion.presets)} value="jump" />
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="text-sm font-extrabold uppercase"><span data-amp-label data-height={nx.motion.height} data-amount={nx.motion.amount}>{nx.motion.height}</span> <output data-amp-out class="num ml-1 text-base"></output><input type="range" data-amp min="8" max="40" step="1" value="28" class="range mt-1 block w-full" /></label>
+                <label class="text-sm font-extrabold uppercase">{nx.motion.time}<input type="range" data-time min="0" max="1000" step="1" value="0" class="range mt-1 block w-full" /></label>
+              </div>
+            </div>
+            <div class="mt-4 flex flex-wrap items-center gap-4">
+              <button type="button" data-play aria-pressed="false" class="toggle inline-flex min-h-11 items-center gap-2 bg-ink px-4 font-bold text-paper hover:bg-cyan-ink"><Play class="size-4" fill="currentColor" aria-hidden="true" />{nx.motion.play}</button>
+              <p class="text-sm font-medium">{nx.motion.caption}</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- AI -->
+        <article class="rule-t mt-16 grid gap-10 pt-10 lg:grid-cols-12" aria-labelledby="ai-title">
+          <div class="lg:col-span-5">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2"><h3 id="ai-title" class="font-display text-[2rem] leading-none font-bold md:text-[2.5rem]">{nx.ai.title}</h3><NextTag label={nx.tag} /></div>
+            <p class="mt-6 max-w-[60ch] text-lg leading-relaxed">{nx.ai.body}</p>
+            <ul class="mt-6 max-w-[60ch] border-t-2 border-ink">
+              {nx.ai.features.map(([name, text]) => (
+                <li class="border-b-2 border-ink py-3">
+                  <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><b class="font-display text-xl leading-tight font-bold">{name}</b><span class="inline-block bg-red px-2 py-1 text-sm leading-none font-bold text-white">{nx.ai.badge}</span></p>
+                  <p class="mt-1 leading-snug">{text}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div class="grid gap-8 md:grid-cols-2 lg:col-span-7">
+            <div>
+              <h4 class="font-display text-[1.5rem] leading-none font-bold">{nx.ai.providers}</h4>
+              <ul class="mt-4 border-t-2 border-ink">
+                {nx.ai.providerList.map((p) => <li class="border-b-2 border-ink py-2.5 font-bold">{p}</li>)}
+              </ul>
+            </div>
+            <div>
+              <h4 class="font-display text-[1.5rem] leading-none font-bold">{nx.ai.factsTitle}</h4>
+              <ul class="mt-4 space-y-4 leading-snug">
+                {nx.ai.facts.map((f) => <li>{f}</li>)}
+              </ul>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
 
@@ -295,12 +441,19 @@ const marks = [
   import { animate } from "motion/mini";
   import { inView } from "motion";
   import { mountTiles } from "../scripts/tiles-demo";
+  import { mountLight, mountRotate, mountVoxel, mountMotion } from "../scripts/next-demos";
 
   const cover = document.querySelector<HTMLElement>("[data-cover]");
   // Three.js loads after the page is usable; the static SVG holds the place meanwhile.
-  if (cover) import("../scripts/cover3d").then((m) => m.mountCover(cover));
+  // Idle callback first, so the first paint and the first taps never wait on 600 kB of three.js.
+  if (cover) {
+    const load = () => import("../scripts/cover3d").then((m) => m.mountCover(cover));
+    "requestIdleCallback" in window ? requestIdleCallback(load, { timeout: 1500 }) : setTimeout(load, 300);
+  }
   const tiles = document.querySelector<HTMLElement>("[data-tiles]");
   if (tiles) mountTiles(tiles);
+  const mount: [string, (el: HTMLElement) => void][] = [["[data-light]", mountLight], ["[data-rotate]", mountRotate], ["[data-voxel]", mountVoxel], ["[data-motion]", mountMotion]];
+  for (const [sel, fn] of mount) { const el = document.querySelector<HTMLElement>(sel); if (el) fn(el); }
 
   // Section titles print in as they scroll into view, in steps like the cover.
   // Only titles still below the fold are hidden, so nothing visible ever blinks.

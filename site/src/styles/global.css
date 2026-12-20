@@ -93,3 +93,13 @@
   from { translate: 12px -12px; }
   to { translate: 0 0; }
 }
+
+/* Demo controls: range sliders and toggles drawn like the rest of the print. */
+.range { appearance: none; height: 2.75rem; background: transparent; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 6px; background: var(--color-ink); }
+.range::-moz-range-track { height: 6px; background: var(--color-ink); }
+.range::-webkit-slider-thumb { appearance: none; width: 20px; height: 28px; margin-top: -11px; background: var(--color-paper); border: 3px solid var(--color-ink); }
+.range::-moz-range-thumb { width: 14px; height: 22px; border-radius: 0; background: var(--color-paper); border: 3px solid var(--color-ink); }
+.range:focus-visible { outline-offset: 0; }
+.toggle[data-on="1"] { background: var(--color-ink); color: var(--color-paper); }
+.demo-canvas:focus-visible { outline-offset: 4px; }

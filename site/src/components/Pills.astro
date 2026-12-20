@@ -1,0 +1,15 @@
+---
+/** A radio group drawn as print-style buttons; the native inputs keep keyboard and screen-reader behavior. */
+const { name, legend, options, value } = Astro.props as { name: string; legend: string; options: [string, string][]; value: string };
+---
+<fieldset>
+  <legend class="text-sm font-extrabold uppercase">{legend}</legend>
+  <div class="mt-2 flex flex-wrap gap-1">
+    {options.map(([v, label]) => (
+      <label class="cursor-pointer">
+        <input type="radio" name={name} value={v} checked={v === value} class="peer sr-only" />
+        <span class="flex min-h-11 items-center border-2 border-ink px-3 text-sm font-bold peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-4 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ink hover:bg-paper-dim peer-checked:hover:bg-ink">{label}</span>
+      </label>
+    ))}
+  </div>
+</fieldset>
