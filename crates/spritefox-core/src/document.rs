@@ -540,6 +540,9 @@ pub struct LayerMeta {
     /// El tileset de una capa de tiles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tileset: Option<TilesetId>,
+    /// De qué capa es este mapa de normales.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normal_of: Option<LayerId>,
 }
 
 #[derive(Serialize)]
@@ -687,6 +690,7 @@ impl Document {
                     collapsed: false,
                     reference: None,
                     tileset: None,
+                    normal_of: None,
                     clip: false,
                     onion_ignore: false,
                     blend: BlendMode::Normal,
@@ -780,6 +784,7 @@ impl Document {
                     depth: sp.depth(l.id),
                     reference: l.reference.as_ref().map(|r| r.meta()),
                     tileset: l.tileset,
+                    normal_of: l.normal_of,
                 })
                 .collect(),
             frames: sp.s.frames.clone(),
@@ -1600,6 +1605,7 @@ impl Document {
                 collapsed: false,
                 reference: None,
                 tileset: None,
+                normal_of: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,
@@ -1610,15 +1616,15 @@ impl Document {
     }
 
     pub fn layer_remove(&mut self, id: LayerId) -> Result<(), Error> {
-        let images = self.sprite.s.layers.iter().filter(|l| l.kind.has_pixels() && l.id != id && !self.sprite.inside(l.id, id)).count();
+        let images = self.sprite.s.layers.iter().filter(|l| l.kind.has_pixels() && l.normal_of.is_none() && l.id != id && !self.sprite.inside(l.id, id)).count();
         if images == 0 {
             return Err(Error::Invalid("El sprite necesita al menos una capa de imagen.".into()));
         }
         self.structural("borrar capa", vec![], |sp, _| {
             let mut gone = vec![id];
-            // Un grupo se lleva a sus hijos.
+            // Un grupo se lleva a sus hijos, y una capa, su mapa de normales.
             loop {
-                let more: Vec<LayerId> = sp.s.layers.iter().filter(|l| l.parent.is_some_and(|p| gone.contains(&p)) && !gone.contains(&l.id)).map(|l| l.id).collect();
+                let more: Vec<LayerId> = sp.s.layers.iter().filter(|l| [l.parent, l.normal_of].iter().flatten().any(|p| gone.contains(p)) && !gone.contains(&l.id)).map(|l| l.id).collect();
                 if more.is_empty() {
                     break;
                 }

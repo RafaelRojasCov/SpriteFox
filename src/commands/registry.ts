@@ -38,6 +38,8 @@ export interface Command {
   enabled?: () => boolean;
   /** Qué falta cuando está desactivado, si no es un sprite abierto. */
   needs?: string;
+  /** Usa la API de una IA: lleva la etiqueta «IA requerida». */
+  ai?: boolean;
   /** El menú nativo de la app de escritorio ya captura este atajo. */
   native?: boolean;
 }

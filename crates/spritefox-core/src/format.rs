@@ -7,10 +7,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
-/// La 2 añade las capas de referencia y la 3, los tilesets y las capas de
-/// tiles. Un proyecto que no los usa se sigue guardando con la versión de
+/// La 2 añade las capas de referencia, la 3, los tilesets y las capas de
+/// tiles, y la 4, los mapas de normales. Un proyecto que no los usa se sigue guardando con la versión de
 /// antes, para que lo abran las versiones anteriores.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -161,6 +161,9 @@ struct LayerJson {
     /// El tileset de una capa de tiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tileset: Option<String>,
+    /// De qué capa es este mapa de normales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    normal_of: Option<String>,
 }
 
 /// La imagen está en `images/`, pero no en la lista `images`: no es del dibujo.
@@ -323,8 +326,10 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
     cels.sort_by(|a, b| (a.frame, &a.layer).cmp(&(b.frame, &b.layer)));
 
     let manifest = Manifest {
-        format_version: if !sp.s.tilesets.is_empty() {
+        format_version: if sp.s.layers.iter().any(|l| l.normal_of.is_some()) {
             FORMAT_VERSION
+        } else if !sp.s.tilesets.is_empty() {
+            3
         } else if !guides.is_empty() {
             2
         } else {
@@ -365,6 +370,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
                 opacity: l.opacity,
                 reference: l.reference.as_ref().map(|r| ReferenceJson { image: guides[r.key.as_str()].0.clone(), x: r.x, y: r.y, width: r.w, height: r.h, flip: r.flip, turn: r.turn }),
                 tileset: l.tileset.and_then(|t| tileset_uuid.get(&t)).map(|u| u.to_string()),
+                normal_of: l.normal_of.map(|b| layer_uuid[&b].to_string()),
             })
             .collect(),
         tilesets: sp
@@ -508,6 +514,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 collapsed: l.collapsed,
                 reference: None, // Se pone abajo.
                 tileset: l.tileset.as_ref().and_then(|t| tilesets.get(t).copied()).filter(|_| l.kind == LayerKind::Tilemap),
+                normal_of: l.normal_of.as_ref().and_then(|b| ids.get(b).copied()),
                 clip: l.clip,
                 onion_ignore: l.onion_ignore,
                 blend: if l.is_background { BlendMode::Normal } else { l.blend },
@@ -628,6 +635,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
                 collapsed: false,
                 reference: None,
                 tileset: None,
+                normal_of: None,
                 clip: false,
                 onion_ignore: false,
                 blend: BlendMode::Normal,

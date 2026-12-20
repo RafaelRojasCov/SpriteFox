@@ -91,6 +91,7 @@ pub fn sample(seed: u64) -> Document {
         collapsed: false,
         reference: None,
         tileset: None,
+        normal_of: None,
         clip: false,
         onion_ignore: false,
         blend: BlendMode::Normal,

@@ -152,6 +152,10 @@ pub struct Layer {
     /// El tileset de una capa de tiles (solo ellas lo tienen).
     #[serde(default)]
     pub tileset: Option<TilesetId>,
+    /// Si es un mapa de normales, de qué capa: sus píxeles son vectores (ver
+    /// `lighting`), así que se pinta como cualquiera pero no sale en el dibujo.
+    #[serde(default)]
+    pub normal_of: Option<LayerId>,
 }
 
 pub type TilesetId = u32;
@@ -278,6 +282,11 @@ impl Sprite {
         self.s.layers.iter().find(|l| l.id == id)
     }
 
+    /// La capa con el mapa de normales de `id`, si tiene.
+    pub fn normals_of(&self, id: LayerId) -> Option<LayerId> {
+        self.s.layers.iter().find(|l| l.normal_of == Some(id)).map(|l| l.id)
+    }
+
     pub fn layer_index(&self, id: LayerId) -> Option<usize> {
         self.s.layers.iter().position(|l| l.id == id)
     }
@@ -356,6 +365,14 @@ impl Sprite {
             }
             if (l.kind == LayerKind::Reference) != l.reference.is_some() {
                 return Err(format!("a la capa de referencia {} le falta su imagen", l.name));
+            }
+            if let Some(of) = l.normal_of {
+                if l.kind != LayerKind::Image || self.layer(of).is_none_or(|b| !b.kind.has_pixels() || b.normal_of.is_some()) {
+                    return Err(format!("el mapa de normales {} no es de ninguna capa", l.name));
+                }
+                if self.normals_of(of) != Some(l.id) {
+                    return Err("una capa tiene más de un mapa de normales".into());
+                }
             }
             if (l.kind == LayerKind::Tilemap) != l.tileset.is_some() {
                 return Err(format!("a la capa de tiles {} le falta su tileset", l.name));

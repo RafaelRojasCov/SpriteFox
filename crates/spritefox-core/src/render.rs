@@ -66,7 +66,7 @@ impl Compose<'_> {
     /// sus capas se juntan aparte y el resultado se mezcla como si fuera una.
     fn children(&self, parent: Option<LayerId>, out: &mut [u8]) {
         let (w, h) = (self.sp.width, self.sp.height);
-        let kids: Vec<&Layer> = self.sp.s.layers.iter().filter(|l| l.parent == parent).collect();
+        let kids: Vec<&Layer> = self.sp.s.layers.iter().filter(|l| l.parent == parent && l.normal_of.is_none()).collect();
         let mut base: Option<Vec<u8>> = None;
         for (k, l) in kids.iter().enumerate() {
             if l.kind == LayerKind::Reference {

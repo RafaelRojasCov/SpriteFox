@@ -637,6 +637,7 @@ pub fn open(bytes: &[u8], seed: u64) -> Res<Document> {
             opacity: (if mixes { l.opacity } else { 255 } as u32 * guide.as_ref().map_or(255, |g| g.1) as u32 / 255) as u8,
             reference: guide.map(|g| g.0),
             tileset,
+            normal_of: None,
         });
         if group && open_groups.len() < MAX_DEPTH {
             open_groups.push((l.level, id));

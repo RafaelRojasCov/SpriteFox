@@ -53,6 +53,8 @@ export interface LayerMeta {
   reference?: { key: string; image_width: number; image_height: number; x: number; y: number; w: number; h: number; flip: boolean; turn: number };
   /** Solo en las de tiles: el id de su tileset (ver `Meta.tilesets`). */
   tileset?: number;
+  /** Si es un mapa de normales, de qué capa: no sale en el dibujo. */
+  normal_of?: number;
 }
 
 /** Un tileset (ver docs/tilemaps.md). Los tiles se cuentan desde 0, el vacío. */

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/RafaelRojasCov/SpriteFox/docs/project-format.schema.json",
-  "title": "Manifiesto del proyecto .spritefox (v1 a v3)",
+  "title": "Manifiesto del proyecto .spritefox (v1 a v4)",
   "description": "manifest.json dentro del ZIP .spritefox. Los píxeles viven en images/<image_id>.png.",
   "type": "object",
   "additionalProperties": false,
@@ -21,9 +21,10 @@
       "enum": [
         1,
         2,
-        3
+        3,
+        4
       ],
-      "description": "3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
+      "description": "4 si hay algún mapa de normales; si no, 3 si hay algún tileset; si no, 2 si hay alguna capa de referencia; si no, 1."
     },
     "app": {
       "type": "object",
@@ -303,6 +304,10 @@
           "tileset": {
             "$ref": "#/$defs/uuid",
             "description": "Solo en las capas de tipo tilemap, y obligatorio en ellas: su tileset."
+          },
+          "normal_of": {
+            "$ref": "#/$defs/uuid",
+            "description": "Solo en capas de tipo image: es el mapa de normales de esa otra capa, y no sale en el dibujo. Cada píxel guarda un vector: rojo, X (derecha); verde, Y (arriba); azul, Z (hacia quien mira)."
           },
           "reference": {
             "type": "object",

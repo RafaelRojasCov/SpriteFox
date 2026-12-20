@@ -13,6 +13,7 @@ mod center;
 mod image_layers;
 mod invert;
 mod layers;
+pub mod lighting;
 pub mod color_mode;
 mod curve;
 pub mod document;
