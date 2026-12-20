@@ -386,7 +386,7 @@ mod tests {
         let s = PieceSource::new(&img, 0, 0, (0, 0));
         let p = s.draw(&World { angle: 90.0, joint: (10, 10) }, Method::Edges).unwrap();
         let got = opaque(&p);
-        let want: Vec<(i32, i32, [u8; 4])> = (0..3).map(|y| (10 - y as i32, 10, img.get(0, y).unwrap())).collect();
+        let want: Vec<(i32, i32, [u8; 4])> = (0..3).map(|y| (10 - y, 10, img.get(0, y).unwrap())).collect();
         let mut got = got;
         got.sort_by_key(|v| (v.0, v.1));
         let mut want = want;
