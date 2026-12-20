@@ -21,5 +21,11 @@
   <string>Para abrir y guardar tus sprites en discos externos.</string>
   <key>NSNetworkVolumesUsageDescription</key>
   <string>Para abrir y guardar tus sprites en discos de red.</string>
+  <!-- Permite http solo hacia este equipo (Ollama, LM Studio…); lo demás sigue exigiendo https. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>

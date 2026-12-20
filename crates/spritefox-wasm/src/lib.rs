@@ -214,6 +214,13 @@ impl Engine {
         spritefox_core::version().into()
     }
 
+    /// Lo que devuelve una IA (una PNG) hecho pixel art: los píxeles RGBA de
+    /// `width × height` (ver `pixelize::Opts`, en JSON).
+    pub fn pixelize(png: &[u8], opts: &str) -> Result<Vec<u8>, JsError> {
+        let o: spritefox_core::pixelize::Opts = serde_json::from_str(opts).map_err(js)?;
+        Ok(spritefox_core::pixelize::pixelize(png, &o).map_err(|e| JsError::new(&e))?.data)
+    }
+
     pub fn meta(&self) -> String {
         serde_json::to_string(&self.doc.meta()).unwrap()
     }

@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CircleAlert, Trash2 } from "lucide-react";
 import { claudeCommands, claudeSetup } from "../state/claude";
+import { openAiSettings } from "../ai";
 import { ClaudeHelpDialog } from "./ClaudeHelp";
 import { CopyBlock } from "./CopyBlock";
 import { ReferenceFields } from "./ReferenceFields";
@@ -1325,9 +1326,24 @@ function PrefsDialog() {
         <div className="h-px bg-border" />
         <ClaudeSettings />
         <div className="h-px bg-border" />
+        <AiSettingsEntry />
+        <div className="h-px bg-border" />
         <p className="text-sm text-text-muted">SpriteFox {Engine.version()} · motor en Rust (wasm) · código abierto bajo AGPL-3.0 o posterior · código fuente en <span className="select-text">github.com/RafaelRojasCov/SpriteFox</span></p>
       </div>
     </Dialog>
+  );
+}
+
+/** Ajustes › IA: la entrada a la ventana de proveedores. */
+function AiSettingsEntry() {
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <p className="text-base">Proveedores de IA</p>
+        <p className="text-sm text-text-muted">Opcional: generar sprites y un asistente de dibujo con tu propia cuenta. La clave se guarda en el Llavero de macOS.</p>
+      </div>
+      <Button size="sm" className="self-start" onClick={() => { useApp.setState({ dialog: null }); openAiSettings(); }}>Proveedores de IA…</Button>
+    </div>
   );
 }
 

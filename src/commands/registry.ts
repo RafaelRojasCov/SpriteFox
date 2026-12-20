@@ -31,6 +31,7 @@ import { normalCommands } from "./normals";
 import { lightCommands } from "./light";
 import { pixel3dCommands } from "./pixel3d";
 import { motionCommands } from "./motion";
+import { aiCommands } from "./ai";
 
 export interface Command {
   id: string;
@@ -226,6 +227,7 @@ export const commands: Command[] = [
   ...lightCommands,
   ...pixel3dCommands,
   ...motionCommands,
+  ...aiCommands,
   { id: "cel.copy", label: "Copiar cel (o los elegidos)", group: "Capa", run: copyCels, enabled: hasDoc },
   { id: "cel.copyNext", label: "Duplicar el cel en el frame siguiente", group: "Capa", enabled: hasDoc, run: () => run((d) => {
     if (d.frame + 1 >= d.meta.frames.length) d.engine.frame_add(d.frame, false);
