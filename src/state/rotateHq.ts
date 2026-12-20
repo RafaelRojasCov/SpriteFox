@@ -1,5 +1,5 @@
 /** «Girar sin perder calidad…»: llamadas al motor y utilidades del diálogo. */
-import { activeDoc, run, useApp, type Doc } from "./store";
+import { activeDoc, useApp, type Doc } from "./store";
 import { targets } from "./selection";
 
 export type TurnMethod = "nearest" | "rotsprite" | "shear" | "dominant" | "edges";
@@ -55,18 +55,23 @@ export function previewTurn(d: Doc, angle: number, cleanup: Cleanup, real = fals
 
 /** Gira de una vez lo seleccionado (o el cel) de las capas elegidas. */
 export function applyTurn(d: Doc, angle: number, method: TurnMethod, cleanup: Cleanup, real = false): boolean {
+  dropFloating(d);
   return d.engine.rotate_hq_apply(targets(d), d.frame, opts(angle, method, cleanup, real));
 }
 
 /** Crea `n` frames, uno por dirección. Devuelve el primero. */
 export function createTurns(d: Doc, n: number, grow: boolean, method: TurnMethod, cleanup: Cleanup, real = false): number {
+  dropFloating(d);
   return d.engine.rotate_hq_directions(targets(d), d.frame, n, grow, opts(0, method, cleanup, real));
+}
+
+/** Lo que flota se suelta solo al aplicar: cancelar el diálogo lo deja como estaba. */
+function dropFloating(d: Doc) {
+  if (d.meta.floating) d.engine.float_drop();
 }
 
 export function openRotateHq() {
   const d = activeDoc();
   if (!d) return;
-  // Lo que flotaba se suelta antes: el diálogo gira siempre desde lo que hay.
-  if (d.meta.floating) run((x) => x.engine.float_drop());
   useApp.setState({ dialog: { kind: "rotateHq" } });
 }
