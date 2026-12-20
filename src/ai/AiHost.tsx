@@ -8,7 +8,7 @@ import { Dialog } from "../ui/overlays";
 import { Checkbox, NumberField, Select, TextField } from "../ui/controls";
 import { activeDoc, say } from "../state/store";
 import { transport, type ProviderInfo } from "./transport";
-import { refreshProviders, resolve, setModel, setPrefs, SUGGESTED, useAi } from "./store";
+import { ready, refreshProviders, resolve, setModel, setPrefs, SUGGESTED, useAi } from "./store";
 import { isAbort, openAiSettings } from "./index";
 import { generateLayer, LIMITS } from "./generate";
 import { ask, clearChat, undoAnswer, useChat } from "./assistant";
@@ -68,8 +68,15 @@ function statusText(p: ProviderInfo) {
   return p.has_key ? "Lista: clave guardada en el Llavero" : "Sin clave";
 }
 
-function ProviderCard({ p }: { p: ProviderInfo }) {
+/** Formulario del proveedor elegido. `picked`: la persona lo eligió en el selector, no es el que sale al abrir. */
+function ProviderForm({ p, picked }: { p: ProviderInfo; picked: boolean }) {
   const prefs = useAi((s) => s.prefs);
+  const chat = ready(p, "chat", prefs);
+  const image = ready(p, "image", prefs);
+  // Pasa a usarse al elegirlo o al terminar de configurarlo. Mirar uno a medio configurar no reemplaza al que ya funciona.
+  const before = useRef(picked ? { chat: false, image: false } : { chat, image });
+  useEffect(() => { if (chat && !before.current.chat) setPrefs({ textProvider: p.id }); }, [chat, p.id]);
+  useEffect(() => { if (image && !before.current.image) setPrefs({ imageProvider: p.id }); }, [image, p.id]);
   const [key, setKey] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,16 +98,20 @@ function ProviderCard({ p }: { p: ProviderInfo }) {
     const list = await t.models(++job.current + 1_000_000, p.id, url);
     return `Funciona. ${list.length} modelos disponibles.`;
   });
-  const remove = () => guard(async () => { await t.deleteKey(p.id, url); return "Clave borrada."; });
+  const remove = () => guard(async () => { 
+    await t.deleteKey(p.id, url);
+    const now = useAi.getState().prefs;
+    setPrefs({ textProvider: now.textProvider === p.id ? "" : now.textProvider, imageProvider: now.imageProvider === p.id ? "" : now.imageProvider });
+    return "Clave borrada.";
+  });
   const m = prefs.models[p.id] ?? {};
   const sug = SUGGESTED[p.id] ?? {};
   return (
-    <section aria-label={p.name} className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <section aria-label={p.name} className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-base font-medium">{p.name}</h3>
+        <p className={clsx("text-sm", p.error ? "text-danger" : "text-text-muted")} data-testid={`ai-status-${p.id}`}>{statusText(p)}</p>
         <span className="text-xs text-text-muted">{p.host}</span>
       </div>
-      <p className={clsx("text-sm", p.error ? "text-danger" : "text-text-muted")} data-testid={`ai-status-${p.id}`}>{statusText(p)}</p>
       {p.id === "custom" && (
         <TextField label="Dirección (https; http solo en este equipo)" value={prefs.customUrl} placeholder="https://mi-servidor/v1" onChange={(v) => setPrefs({ customUrl: v.trim() })} />
       )}
@@ -124,30 +135,46 @@ function ProviderCard({ p }: { p: ProviderInfo }) {
   );
 }
 
+/** Qué se usaría ahora mismo para cada cosa. */
+function inUse(cap: "chat" | "image") {
+  const r = resolve(cap);
+  return r ? `${r.provider.name} (${r.model})` : "sin configurar";
+}
+
 function SettingsDialog() {
   const providers = useAi((s) => s.providers);
   const prefs = useAi((s) => s.prefs);
+  const [picked, setPicked] = useState<string | null>(null);
   const app = transport().available;
   useEffect(() => void refreshProviders(), [prefs.customUrl]);
-  const opts = (f: (p: ProviderInfo) => boolean) => [{ value: "auto", label: "Automático" }, ...providers.filter(f).map((p) => ({ value: p.id, label: p.name }))];
+  // Lo que sale al abrir se fija una vez: si no, el formulario cambiaría solo al guardar o borrar una clave.
+  const first = useRef<string | null>(null);
+  if (!first.current && providers.length) first.current = (resolve("chat") ?? resolve("image"))?.provider.id ?? providers[0].id;
+  const shown = providers.find((p) => p.id === (picked ?? first.current));
+  const painters = providers.filter((p) => ready(p, "image", prefs));
   return (
     <Dialog
       open
       onOpenChange={(v) => !v && close()}
       title="Proveedores de IA"
       description="Opcional. SpriteFox no incluye ninguna IA: usa tu propia cuenta y tu clave. La clave solo la usa la app, desde el Llavero de macOS."
-      size="lg"
+      size="md"
       actions={<Button variant="primary" data-autofocus onClick={close}>Cerrar</Button>}
     >
       {!app ? (
         <p className="text-base text-text-muted" data-testid="ai-needs-app">La IA necesita la app de SpriteFox para el Mac: en el navegador no se pueden guardar claves de forma segura.</p>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap gap-4">
-            <Select label="Texto y asistente" width="w-40" value={prefs.textProvider || "auto"} onChange={(v) => setPrefs({ textProvider: v === "auto" ? "" : v })} options={opts((p) => p.chat)} />
-            <Select label="Imágenes" width="w-40" value={prefs.imageProvider || "auto"} onChange={(v) => setPrefs({ imageProvider: v === "auto" ? "" : v })} options={opts((p) => p.image)} />
+      ) : shown && (
+        <div className="flex flex-col gap-4">
+          <Select label="Proveedor" width="w-64" value={shown.id} onChange={setPicked} options={providers.map((p) => ({ value: p.id, label: ready(p, "chat", prefs) || ready(p, "image", prefs) ? `${p.name} · conectado` : p.name }))} />
+          <ProviderForm key={shown.id} p={shown} picked={picked !== null} />
+          <div className="flex flex-col gap-2 border-t border-border pt-3 text-sm text-text-muted">
+            <p data-testid="ai-use-chat">Texto y asistente: <span className="text-text">{inUse("chat")}</span></p>
+            {painters.length > 1 ? (
+              <Select label="Imágenes:" width="w-56" value={resolve("image")?.provider.id ?? ""} onChange={(v) => setPrefs({ imageProvider: v })} options={painters.map((p) => ({ value: p.id, label: p.name }))} />
+            ) : (
+              <p data-testid="ai-use-image">Imágenes: <span className="text-text">{inUse("image")}</span></p>
+            )}
           </div>
-          {providers.map((p) => <ProviderCard key={p.id} p={p} />)}
         </div>
       )}
     </Dialog>
