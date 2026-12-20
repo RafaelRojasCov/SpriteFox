@@ -203,6 +203,23 @@ test.describe("F70 Mapas de normales", () => {
     expect((await normal(app, 17, 12))![0]).toBeGreaterThan(0.4);
   });
 
+  test("F70-E7 voltear solo la selección lleva el trozo del mapa y sus vectores, en un solo deshacer", async ({ app }) => {
+    await disc(app);
+    await createMap(app);
+    const orig = await normal(app, 6, 12);
+    expect(orig![0]).toBeLessThan(-0.4);
+    await eng(app, "d.engine.select_rect(0, 0, 12, 24, 'replace'); window.__spritefox.useApp.setState({ docs: s.docs.map((x) => (x.id === d.id ? { ...x, meta: JSON.parse(d.engine.meta()) } : x)) });");
+    await app.command("Voltear la selección o el cel en horizontal");
+    // El borde izquierdo del dibujo cae en x=5 y su normal mira ahora a la derecha.
+    expect((await normal(app, 5, 12))![0]).toBeGreaterThan(0.4);
+    expect((await normal(app, 6, 12))).toBeNull();
+    expect((await normal(app, 17, 12))![0]).toBeGreaterThan(0.4);
+    expect((await app.meta()).undo_label).toBe("voltear selección en horizontal");
+    await app.key("Meta+z");
+    expect(await normal(app, 6, 12)).toEqual(orig);
+    expect(await normal(app, 5, 12)).toBeNull();
+  });
+
   test("F70-E2 guardar y abrir conserva el mapa; sin mapa, el formato no cambia (A4)", async ({ app }) => {
     await disc(app);
     const plain = await eng<number[]>(app, "return Array.from(d.engine.save());");

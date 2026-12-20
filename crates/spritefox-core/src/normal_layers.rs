@@ -392,6 +392,63 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_takes_its_piece_of_the_map_along() {
+        let (mut d, l) = doc();
+        d.normals_create(l, 0, 0, &Params::default()).unwrap();
+        let map = |d: &Document| d.sprite.cel_on_canvas(d.sprite.normals_of(d.sprite.layers_without_maps()[0]).unwrap(), 0).unwrap();
+        let orig = map(&d);
+        // Todo seleccionado: igual que voltear el sprite.
+        let mut whole = crate::open_bytes(&d.save_bytes().unwrap(), 9).unwrap();
+        whole.flip(true, None).unwrap();
+        d.select_all();
+        d.flip(true, Some((&[l], 0, (0, 0)))).unwrap();
+        {
+            let (a, b) = (map(&d), map(&whole));
+            let diff: Vec<_> = (0..24).flat_map(|y| (0..24).map(move |x| (x, y))).filter(|&(x, y)| a.get(x, y) != b.get(x, y)).take(5).map(|(x, y)| (x, y, a.get(x, y), b.get(x, y))).collect();
+            assert!(diff.is_empty(), "{diff:?}");
+        }
+        d.undo();
+        assert_eq!(map(&d), orig, "un solo deshacer devuelve dibujo y mapa");
+        // Solo la mitad izquierda: el borde izquierdo (6, 12) cae en 5 y mira a la derecha.
+        d.select_rect(0, 0, 12, 24, crate::model::SelectMode::Replace);
+        d.flip(true, Some((&[l], 0, (0, 0)))).unwrap();
+        let n = |d: &Document, x, y| decode(map(d).get(x, y).unwrap()).unwrap();
+        assert!(n(&d, 5, 12)[0] > 0.4, "{:?}", n(&d, 5, 12));
+        assert_eq!(n(&d, 17, 12), decode(orig.get(17, 12).unwrap()).unwrap(), "lo de fuera no cambia");
+        d.sprite.validate().unwrap();
+        d.undo();
+        assert_eq!(map(&d), orig);
+    }
+
+    #[test]
+    fn a_floating_selection_turns_the_vectors_and_cancel_or_drop_keep_them_straight() {
+        let (mut d, l) = doc();
+        d.normals_create(l, 0, 0, &Params::default()).unwrap();
+        let map = |d: &Document| d.sprite.cel_on_canvas(d.sprite.normals_of(d.sprite.layers_without_maps()[0]).unwrap(), 0).unwrap();
+        let orig = map(&d);
+        let mut whole = crate::open_bytes(&d.save_bytes().unwrap(), 9).unwrap();
+        whole.rotate(1);
+        d.select_all();
+        d.float_begin(&[l], 0, false).unwrap();
+        let t = d.floating().unwrap();
+        d.float_set(crate::selection::Transform { angle: 90.0, ..t }).unwrap();
+        assert_eq!(map(&d), map(&whole), "girar 90° la selección es girar el sprite");
+        d.float_cancel();
+        assert_eq!(map(&d), orig);
+        // Un ángulo libre gira también el vector: el borde de arriba (+Y) pasa a mirar a la derecha-abajo.
+        d.float_begin(&[l], 0, false).unwrap();
+        let t = d.floating().unwrap();
+        d.float_set(crate::selection::Transform { angle: 45.0, ..t }).unwrap();
+        d.float_drop();
+        let up = decode(orig.get(12, 6).unwrap()).unwrap();
+        let moved = (0..24).flat_map(|y| (0..24).map(move |x| (x, y))).filter_map(|(x, y)| decode(map(&d).get(x, y).unwrap())).any(|v| (v[0] - up[1] * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.15 && (v[1] - up[1] * std::f32::consts::FRAC_1_SQRT_2).abs() < 0.15);
+        assert!(moved, "algún píxel tiene el vector de arriba girado 45°");
+        d.sprite.validate().unwrap();
+        d.undo();
+        assert_eq!(map(&d), orig);
+    }
+
+    #[test]
     fn save_keeps_the_map_and_a_sprite_without_one_keeps_the_old_format() {
         let (mut d, l) = doc();
         let v = manifest_version(&d.save_bytes().unwrap());
