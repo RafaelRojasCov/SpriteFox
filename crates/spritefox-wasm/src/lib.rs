@@ -10,6 +10,7 @@ use spritefox_core::{Background, Document, SelectMode, Transform};
 use wasm_bindgen::prelude::*;
 
 mod normals_api;
+mod motion;
 mod tiles;
 mod voxel;
 

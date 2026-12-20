@@ -168,6 +168,7 @@ export const KEYWORDS: Record<string, string> = {
   "frame.delete": "delete remove frame eliminar quitar",
   "frame.moveLeft": "move frame left reorder ordenar",
   "frame.moveRight": "move frame right reorder ordenar",
+  "motion.open": "motion movement curves animation graph keyframes tangents jump bounce float shake dash fall fade spin pulse pendulum godot unity anim tres movimiento mover curvas gráfico claves saltar rebotar flotar temblar embestida caída desvanecer girar latido péndulo trayectoria",
   "frame.properties": "frame duration speed fps timing velocidad tiempo milisegundos",
   "frame.prev": "previous frame",
   "frame.next": "next frame",
@@ -201,7 +202,7 @@ export const MENU: Record<string, string> = Object.fromEntries(
     Seleccionar: "select.all select.none select.reselect select.invert",
     Sprite: "sprite.size sprite.canvas sprite.trim sprite.center sprite.rotateCW sprite.rotateCCW sprite.rotate180 sprite.flipH sprite.flipV sprite.resolution sprite.colorMode sprite.properties sprite.to3d",
     Capa: "layer.new layer.newTilemap layer.newPattern layer.addReference layer.properties layer.duplicate layer.delete layer.group layer.ungroup layer.merge layer.mergeVisible layer.clip layer.normalsCreate layer.normalsImport view.normals layer.normalsInvertY layer.normalsClear",
-    Frame: "frame.new frame.newEmpty frame.copy frame.delete frame.properties tag.loop tag.new frame.play",
+    Frame: "frame.new frame.newEmpty frame.copy frame.delete frame.properties tag.loop tag.new motion.open frame.play",
     Ver: "view.grids view.snap view.onion view.thumbnails view.silhouette view.preview view.tiled view.flip view.zoomIn view.zoomOut view.zoomFit",
     Ayuda: "help.shortcuts help.guide help.claude view.palette",
   }).flatMap(([menu, ids]) => ids.split(" ").map((id) => [id, menu])),
@@ -323,6 +324,7 @@ const PLACE: Record<string, string> = {
   "frame.first": PLAYER,
   "frame.last": PLAYER,
   "frame.play": PLAYER,
+  "motion.open": "Menú Frame, o en la timeline",
   "help.claude": "Ajustes, en Conexión con Claude",
 };
 

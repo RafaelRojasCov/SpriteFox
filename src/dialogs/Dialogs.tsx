@@ -28,6 +28,7 @@ import { exportRatio, RatioField, SpritePropertiesDialog } from "./SpritePropert
 import { ExportProgress, ResolutionField, useExport } from "./exporting";
 import { TilesetExportDialog } from "./TilesetExport";
 import { NormalsDialog } from "./NormalsDialog";
+import { MotionPanel } from "../motion/MotionPanel";
 import { hasMaps } from "../state/normals";
 import {
   activeDoc, addDoc, applyPalette, chosenCels, closeDoc, frameSpan, loadPalette, newSprite, openFromFile, refresh, requestQuit, run, saveDoc, savePalette, sequenceSprite, setColor, toast, undo, useApp, zoomFit, type DialogState, type Doc,
@@ -1378,7 +1379,7 @@ export function DialogHost() {
   const dialog = useApp((s) => s.dialog);
   const doc = useApp((s) => s.docs.find((d) => d.id === s.activeId) ?? null);
   if (!dialog) return null;
-  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "layer", "frame", "tag", "spriteInfo", "palette", "normals"];
+  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "motion", "layer", "frame", "tag", "spriteInfo", "palette", "normals"];
   if (needsDoc.includes(dialog.kind) && !doc) return null;
   switch (dialog.kind) {
     case "new": return <NewSpriteDialog />;
@@ -1397,6 +1398,7 @@ export function DialogHost() {
     case "tilemap": return doc && (dialog.convert ? <ToTilemapDialog doc={doc} /> : <NewTilemapDialog doc={doc} />);
     case "pattern": return doc && <AutoTilemapDialog doc={doc} />;
     case "tilesetProps": return doc && <TilesetDialog doc={doc} />;
+    case "motion": return <MotionPanel doc={doc!} />;
     case "frame": return <FrameDialog doc={doc!} />;
     case "tag": return <TagDialog key={dialog.index ?? "new"} doc={doc!} index={dialog.index} />;
     case "spriteInfo": return <SpritePropertiesDialog doc={doc!} />;

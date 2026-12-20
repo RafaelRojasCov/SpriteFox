@@ -116,6 +116,7 @@ pub fn sample(seed: u64) -> Document {
             palette_at: 0,
             tilesets: vec![],
             grids: Default::default(),
+            motions: vec![],
         },
         images,
         selection: None,

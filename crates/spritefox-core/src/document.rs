@@ -705,6 +705,7 @@ impl Document {
                 palette_at: 0,
                 tilesets: vec![],
                 grids: HashMap::new(),
+                motions: vec![],
             },
             images,
             selection: None,

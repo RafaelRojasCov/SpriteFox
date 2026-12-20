@@ -241,6 +241,8 @@ pub struct Structure {
     /// La cuadrícula de cada imagen de un cel de una capa de tiles (los cels
     /// enlazados comparten imagen y, por tanto, cuadrícula).
     pub grids: HashMap<ImageId, TileGrid>,
+    /// Los movimientos con curvas. Ver `motion`.
+    pub motions: Vec<crate::motion::Motion>,
 }
 
 /// Una paleta que no es la del sprite. Ver `palettes`.

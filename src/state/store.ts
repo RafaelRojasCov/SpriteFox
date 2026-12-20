@@ -77,6 +77,7 @@ export type DialogState =
   | { kind: "tilemap"; convert?: boolean }
   | { kind: "pattern" }
   | { kind: "tilesetProps" }
+  | { kind: "motion" }
   | { kind: "frame" }
   | { kind: "cel" }
   | { kind: "tag"; index?: number }
