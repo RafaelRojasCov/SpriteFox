@@ -29,8 +29,8 @@ const tools: { id: ToolId; label: string; icon: ReactNode; description?: string;
   { id: "zoom", label: "Zoom", icon: <ZoomIn size={18} />, description: "Clic acerca, ⌥clic aleja" },
 ];
 
-/** Alto de la barra en una columna: botones de 36, separadores de 9 y 12 de margen. */
-const FULL = tools.length * 36 + tools.filter((t) => t.gap).length * 9 + 12;
+/** Alto de la barra en una columna: botones de 32, separadores de 9 y 12 de margen. */
+const FULL = tools.length * 32 + tools.filter((t) => t.gap).length * 9 + 12;
 
 export function ToolBar() {
   const tool = useApp((s) => s.tool);
