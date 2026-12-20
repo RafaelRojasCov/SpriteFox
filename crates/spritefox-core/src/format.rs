@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Write};
 
 /// La 2 añade las capas de referencia, la 3, los tilesets y las capas de
-/// tiles, y la 4, los mapas de normales. Un proyecto que no los usa se sigue guardando con la versión de
+/// tiles, la 4, los mapas de normales y la 5, los movimientos con curvas. Un proyecto que no los usa se sigue guardando con la versión de
 /// antes, para que lo abran las versiones anteriores.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -31,6 +31,8 @@ struct Manifest {
     tags: Vec<TagJson>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tilesets: Vec<TilesetJson>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    motions: Vec<crate::motion::Motion>,
 }
 
 /// Las imágenes de los tiles van en `images/` y en la lista `images`.
@@ -326,8 +328,10 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
     cels.sort_by(|a, b| (a.frame, &a.layer).cmp(&(b.frame, &b.layer)));
 
     let manifest = Manifest {
-        format_version: if sp.s.layers.iter().any(|l| l.normal_of.is_some()) {
+        format_version: if !sp.s.motions.is_empty() {
             FORMAT_VERSION
+        } else if sp.s.layers.iter().any(|l| l.normal_of.is_some()) {
+            4
         } else if !sp.s.tilesets.is_empty() {
             3
         } else if !guides.is_empty() {
@@ -386,6 +390,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
                 tiles: t.tiles.iter().map(|id| image_uuid[id].clone()).collect(),
             })
             .collect(),
+        motions: sp.s.motions.clone(),
         frames: sp.s.frames.iter().map(|f| FrameJson { duration_ms: f.duration_ms }).collect(),
         cels,
         images: used_sorted
@@ -528,6 +533,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
         l.reference = guides.remove(&l.uuid);
     }
 
+    let motions = crate::motion_doc::clean_all(m.motions.clone(), ids);
     let mut cels = HashMap::new();
     let mut grids = HashMap::new();
     for c in &m.cels {
@@ -592,6 +598,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             palette_at: m.palette_at.min(m.palettes.len().min(crate::palettes::MAX_PALETTES)),
             tilesets,
             grids,
+            motions,
         },
         images,
         selection: None,
@@ -650,6 +657,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             palette_at: 0,
             tilesets: vec![],
             grids: HashMap::new(),
+            motions: vec![],
         },
         images,
         selection: None,
