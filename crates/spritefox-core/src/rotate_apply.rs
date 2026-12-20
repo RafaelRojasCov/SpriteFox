@@ -7,6 +7,7 @@
 use crate::document::{shift_frames, Document, Error};
 use crate::history::{diff_tiles, Entry, Op};
 use crate::model::*;
+use crate::selection::{fit_normals, turn_vector, Transform};
 use crate::rotate_hq::{detect_scale, recommend, Advice, Cleanup, Method, Prepared, Scale, METHODS};
 use serde::{Deserialize, Serialize};
 
@@ -34,11 +35,27 @@ struct Plan {
     /// Radio de lo que se gira, sin margen.
     radius: f32,
     layers: Vec<(LayerId, Image)>,
+    /// El mapa de normales de cada capa, si lo tiene en este frame: su cel y su recorte.
+    maps: Vec<Option<(Cel, Image)>>,
     /// Si lo que se gira es una ampliación entera, en coordenadas del lienzo.
     scale: Option<Scale>,
 }
 
 impl Plan {
+    /// El recorte del mapa de normales de la capa `i`, girado con sus vectores y
+    /// con normal justo donde el dibujo girado (`turned`) es opaco.
+    fn turn_map(&self, i: usize, turned: &Image, o: &RotateOpts, angle: f32) -> Option<Image> {
+        let (_, win) = self.maps[i].as_ref()?;
+        let mut m = self.turn(&Prepared::new(win), win, &RotateOpts { angle, ..*o }, Method::Nearest);
+        let t = Transform::at(0, 0, 1, 1);
+        for px in m.data.chunks_exact_mut(4).filter(|p| p[3] != 0) {
+            let v = turn_vector([px[0], px[1], px[2], px[3]], &Transform { angle, ..t });
+            px.copy_from_slice(&v);
+        }
+        fit_normals(&mut m, turned, None);
+        Some(m)
+    }
+
     /// Gira un recorte. En su tamaño real: se reduce, se gira y se vuelve a ampliar.
     fn turn(&self, prep: &Prepared, win: &Image, o: &RotateOpts, method: Method) -> Image {
         let Some(sc) = self.scale.filter(|_| o.real) else { return prep.rotate(o.angle, self.pivot, method, o.cleanup) };
@@ -74,7 +91,9 @@ impl Document {
     /// Los cels que se giran: de las capas de imagen elegidas en las que se
     /// puede dibujar, los del frame (uno por imagen, aunque estén vinculados).
     fn rotate_cels(&self, layers: &[LayerId], frame: FrameIdx) -> Result<Vec<(LayerId, Cel)>, Error> {
-        let editable: Vec<LayerId> = self.editable(layers)?.into_iter().filter(|&l| self.sprite.layer(l).is_some_and(|l| l.kind == LayerKind::Image)).collect();
+        // Un mapa de normales se gira con su capa de dibujo.
+        let layers = self.sprite.follow_bases(layers);
+        let editable: Vec<LayerId> = self.editable(&layers)?.into_iter().filter(|&l| self.sprite.layer(l).is_some_and(|l| l.kind == LayerKind::Image)).collect();
         if editable.is_empty() {
             return Err(Error::NotImage);
         }
@@ -92,6 +111,10 @@ impl Document {
             }
             img.get(x - c.x, y - c.y).unwrap_or(TRANSPARENT)
         })
+    }
+
+    fn window_of(v: &Image, origin: (i32, i32), side: u32) -> Image {
+        Image::from_fn_rgba(side, side, |i, j| v.get(origin.0 + i, origin.1 + j).unwrap_or(TRANSPARENT))
     }
 
     fn rotate_plan(&self, layers: &[LayerId], frame: FrameIdx, pivot: Option<(f32, f32)>) -> Result<Option<Plan>, Error> {
@@ -121,14 +144,18 @@ impl Document {
             return Err(Error::Invalid("Es demasiado grande para girarlo con calidad.".into()));
         }
         let scale = detect_scale(&views.iter().map(|v| &v.1).collect::<Vec<_>>());
-        let layers = views
-            .into_iter()
-            .map(|(l, v)| {
-                let win = Image::from_fn_rgba(side, side, |i, j| v.get(origin.0 + i, origin.1 + j).unwrap_or(TRANSPARENT));
-                (l, win)
+        let maps = views
+            .iter()
+            .map(|(l, _)| {
+                let c = *self.sprite.normals_of(*l).and_then(|m| self.sprite.s.cels.get(&(m, frame)))?;
+                Some((c, Self::window_of(&self.rotate_view(c), origin, side)))
             })
             .collect();
-        Ok(Some(Plan { origin, side, pivot: (pivot.0 - origin.0 as f32, pivot.1 - origin.1 as f32), radius, layers, scale }))
+        let layers = views
+            .into_iter()
+            .map(|(l, v)| (l, Self::window_of(&v, origin, side)))
+            .collect();
+        Ok(Some(Plan { origin, side, pivot: (pivot.0 - origin.0 as f32, pivot.1 - origin.1 as f32), radius, layers, maps, scale }))
     }
 
     /// Cómo queda con cada método (en el orden de `METHODS`) y cuál se recomienda.
@@ -178,31 +205,34 @@ impl Document {
         let (cw, ch) = (self.sprite.width as i32, self.sprite.height as i32);
         let sel = self.sprite.selection.clone();
         let mut ops = Vec::new();
-        for ((layer, win), (l2, c)) in plan.layers.iter().zip(&cels) {
+        for (i, ((layer, win), (l2, c))) in plan.layers.iter().zip(&cels).enumerate() {
             debug_assert_eq!(layer, l2);
             let turned = plan.turn(&Prepared::new(win), win, o, o.method);
-            let before = self.sprite.images[&c.image].clone();
-            let img = self.sprite.images.get_mut(&c.image).unwrap();
-            // Se levanta lo seleccionado (o lo del lienzo entero) y se deja lo girado.
-            for y in 0..ch {
-                for x in 0..cw {
-                    if sel.as_ref().is_none_or(|m| m.contains(x, y)) {
-                        img.set(x - c.x, y - c.y, TRANSPARENT);
+            let map = plan.turn_map(i, &turned, o, o.angle).zip(plan.maps[i].as_ref().map(|m| m.0));
+            for (turned, c) in std::iter::once((turned, *c)).chain(map) {
+                let before = self.sprite.images[&c.image].clone();
+                let img = self.sprite.images.get_mut(&c.image).unwrap();
+                // Se levanta lo seleccionado (o lo del lienzo entero) y se deja lo girado.
+                for y in 0..ch {
+                    for x in 0..cw {
+                        if sel.as_ref().is_none_or(|m| m.contains(x, y)) {
+                            img.set(x - c.x, y - c.y, TRANSPARENT);
+                        }
                     }
                 }
-            }
-            for j in 0..plan.side as i32 {
-                for i in 0..plan.side as i32 {
-                    let (x, y) = (plan.origin.0 + i, plan.origin.1 + j);
-                    let p = turned.get(i, j).unwrap();
-                    if p[3] != 0 && x >= 0 && y >= 0 && x < cw && y < ch {
-                        img.set(x - c.x, y - c.y, p);
+                for j in 0..plan.side as i32 {
+                    for i in 0..plan.side as i32 {
+                        let (x, y) = (plan.origin.0 + i, plan.origin.1 + j);
+                        let p = turned.get(i, j).unwrap();
+                        if p[3] != 0 && x >= 0 && y >= 0 && x < cw && y < ch {
+                            img.set(x - c.x, y - c.y, p);
+                        }
                     }
                 }
-            }
-            let tiles = diff_tiles(&before, img);
-            if !tiles.is_empty() {
-                ops.push(Op::Pixels { image: c.image, tiles });
+                let tiles = diff_tiles(&before, img);
+                if !tiles.is_empty() {
+                    ops.push(Op::Pixels { image: c.image, tiles });
+                }
             }
         }
         // La selección gira con lo seleccionado.
@@ -257,6 +287,8 @@ impl Document {
         let at = frame + 1;
         let duration_ms = self.sprite.s.frames[frame as usize].duration_ms;
         let ids: Vec<Vec<ImageId>> = (0..n).map(|_| cels.iter().map(|_| self.ids.next_id()).collect()).collect();
+        let map_ids: Vec<Vec<ImageId>> = (0..n).map(|_| cels.iter().map(|_| self.ids.next_id()).collect()).collect();
+        let map_layers: Vec<Option<LayerId>> = cels.iter().map(|(l, _)| self.sprite.normals_of(*l)).collect();
         let uuids: Vec<String> = (0..n).map(|_| self.ids.uuid()).collect();
         // Cada dirección, de un original que no cambia.
         let prepared: Vec<Prepared> = plan.layers.iter().map(|(_, w)| Prepared::new(w)).collect();
@@ -282,19 +314,24 @@ impl Document {
             for k in 0..n {
                 let angle = o.angle + step * k as f32;
                 sp.s.frames.insert((at + k) as usize, Frame { duration_ms });
-                for (((layer, win), (_, c)), (p, id)) in plan.layers.iter().zip(&cels).zip(prepared.iter().zip(&ids[k as usize])) {
+                for (i, (((layer, win), (_, c)), (p, id))) in plan.layers.iter().zip(&cels).zip(prepared.iter().zip(&ids[k as usize])).enumerate() {
                     let turned = plan.turn(p, win, &RotateOpts { angle, ..*o }, o.method);
-                    let mut img = Image::new(fw, fh);
-                    for j in 0..plan.side as i32 {
-                        for i in 0..plan.side as i32 {
-                            let q = turned.get(i, j).unwrap();
-                            if q[3] != 0 {
-                                img.set(plan.origin.0 + dx + i, plan.origin.1 + dy + j, q);
+                    // Cada capa y, si lo tiene, su mapa de normales (con los vectores girados).
+                    let map = plan.turn_map(i, &turned, o, angle).zip(map_layers[i]).zip(plan.maps[i].as_ref());
+                    let pieces = std::iter::once((turned, *layer, *id, c.opacity)).chain(map.map(|((m, l), (mc, _))| (m, l, map_ids[k as usize][i], mc.opacity)));
+                    for (turned, layer, id, opacity) in pieces {
+                        let mut img = Image::new(fw, fh);
+                        for j in 0..plan.side as i32 {
+                            for i in 0..plan.side as i32 {
+                                let q = turned.get(i, j).unwrap();
+                                if q[3] != 0 {
+                                    img.set(plan.origin.0 + dx + i, plan.origin.1 + dy + j, q);
+                                }
                             }
                         }
+                        sp.images.insert(id, img);
+                        sp.s.cels.insert((layer, at + k), Cel { image: id, x: 0, y: 0, opacity });
                     }
-                    sp.images.insert(*id, img);
-                    sp.s.cels.insert((*layer, at + k), Cel { image: *id, x: 0, y: 0, opacity: c.opacity });
                 }
                 let deg = (angle.rem_euclid(360.0) * 100.0).round() / 100.0;
                 sp.s.tags.push(Tag {
@@ -556,5 +593,86 @@ mod tests {
             }
         }
         assert_eq!(flat.rotate_hq_preview(&[lf], 0, &opts(20.0, Method::Edges)).unwrap().unwrap().scale, 0);
+    }
+
+    /// Cada píxel opaco del dibujo tiene normal y ninguno transparente la tiene.
+    fn matched(d: &Document, base: LayerId, map: LayerId, f: FrameIdx) -> bool {
+        let (b, m) = (d.sprite.cel_on_canvas(base, f).unwrap(), d.sprite.cel_on_canvas(map, f).unwrap());
+        b.data.chunks_exact(4).zip(m.data.chunks_exact(4)).all(|(b, m)| (b[3] != 0) == (m[3] != 0))
+    }
+
+    fn with_map() -> (Document, LayerId, LayerId) {
+        let (mut d, l) = picture();
+        let m = d.normals_create(l, 0, 0, &crate::normals::Params::default()).unwrap();
+        (d, l, m)
+    }
+
+    #[test]
+    fn the_normal_map_turns_with_its_layer_in_one_step_for_every_method() {
+        for method in crate::rotate_hq::METHODS {
+            let (mut d, l, m) = with_map();
+            let depth = d.history.undo.len();
+            let before = d.sprite.cel_on_canvas(m, 0).unwrap();
+            // Pasando el mapa como capa activa, también gira la capa de dibujo.
+            assert!(d.rotate_hq_apply(&[m], 0, &opts(37.0, method)).unwrap());
+            assert_eq!(d.history.undo.len(), depth + 1);
+            assert!(matched(&d, l, m, 0), "{method:?}");
+            assert_ne!(d.sprite.cel_on_canvas(m, 0).unwrap(), before);
+            d.sprite.validate().unwrap();
+            d.undo();
+            assert_eq!(d.sprite.cel_on_canvas(m, 0).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn a_quarter_turn_rotates_the_vectors_exactly_and_the_selection_is_respected() {
+        let (mut d, l, m) = with_map();
+        let before = d.sprite.cel_on_canvas(m, 0).unwrap();
+        let t = crate::Transform { angle: 90.0, ..crate::selection::Transform::at(0, 0, 1, 1) };
+        assert!(d.rotate_hq_apply(&[l], 0, &opts(90.0, Method::Nearest)).unwrap());
+        let after = d.sprite.cel_on_canvas(m, 0).unwrap();
+        // El contenido es 12×8 centrado en (12, 12): (x, y) pasa a (24 - y, x).
+        let (x, y) = (7, 9);
+        assert_eq!(after.get(24 - y - 1, x).unwrap(), crate::selection::turn_vector(before.get(x, y).unwrap(), &t));
+        assert!(matched(&d, l, m, 0));
+        // Con selección: lo de fuera no se toca, ni en el dibujo ni en el mapa.
+        let (mut d, l) = picture();
+        dot(&mut d, l, 1, 1, RED);
+        let m = d.normals_create(l, 0, 0, &crate::normals::Params::default()).unwrap();
+        let outside = d.sprite.cel_on_canvas(m, 0).unwrap();
+        d.select_rect(5, 7, 14, 10, SelectMode::Replace);
+        assert!(d.rotate_hq_apply(&[l], 0, &opts(25.0, Method::Edges)).unwrap());
+        assert_eq!(d.sprite.cel_on_canvas(m, 0).unwrap().get(1, 1), outside.get(1, 1));
+        assert!(matched(&d, l, m, 0));
+    }
+
+    #[test]
+    fn the_directions_get_their_own_normal_map_cel() {
+        let (mut d, l, m) = with_map();
+        let depth = d.history.undo.len();
+        d.rotate_hq_directions(&[l], 0, 8, true, &opts(0.0, Method::Dominant)).unwrap();
+        assert_eq!(d.history.undo.len(), depth + 1);
+        for f in 1..=8 {
+            assert!(matched(&d, l, m, f), "frame {f}");
+        }
+        d.sprite.validate().unwrap();
+        d.undo();
+        d.sprite.validate().unwrap();
+    }
+
+    #[test]
+    fn real_size_keeps_the_map_matched_and_the_free_transform_too() {
+        let (mut d, l, m) = with_map();
+        d.select_rect(4, 6, 16, 12, SelectMode::Replace);
+        d.float_begin(&[l], 0, false).unwrap();
+        let t = d.floating().unwrap();
+        for hq in [Method::Shear, Method::Edges, Method::Dominant] {
+            d.float_set(crate::Transform { angle: 33.0, hq: Some(hq), ..t }).unwrap();
+            assert!(matched(&d, l, m, 0), "{hq:?}");
+        }
+        d.float_set(crate::Transform { angle: 33.0, rotsprite: true, ..t }).unwrap();
+        assert!(matched(&d, l, m, 0));
+        d.float_drop();
+        d.sprite.validate().unwrap();
     }
 }

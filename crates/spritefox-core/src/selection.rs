@@ -36,6 +36,7 @@ pub struct Transform {
 
 /// Lo levantado (o pegado) en un cel.
 struct Part {
+    layer: LayerId,
     image: ImageId,
     /// La imagen vacía, si el cel se creó para esto.
     created: Option<Image>,
@@ -69,7 +70,7 @@ pub(crate) struct Floating {
 }
 
 impl Transform {
-    fn at(x: i32, y: i32, w: i32, h: i32) -> Transform {
+    pub(crate) fn at(x: i32, y: i32, w: i32, h: i32) -> Transform {
         Transform { x, y, w, h, angle: 0.0, px: x as f32 + w as f32 / 2.0, py: y as f32 + h as f32 / 2.0, flip_x: false, flip_y: false, rotsprite: false, hq: None }
     }
 
@@ -107,7 +108,7 @@ fn sin_cos(deg: f32) -> (f32, f32) {
 
 /// El vector de un píxel de un mapa tras voltear y girar con `t` (el giro es
 /// horario en pantalla, donde Y baja; en el mapa, Y sube).
-fn turn_vector(p: Rgba, t: &Transform) -> Rgba {
+pub(crate) fn turn_vector(p: Rgba, t: &Transform) -> Rgba {
     // Voltear y girar de 90° en 90° son operaciones exactas sobre los bytes.
     let [mut r, mut g, z, a] = p;
     if t.flip_x {
@@ -131,6 +132,31 @@ fn turn_vector(p: Rgba, t: &Transform) -> Rgba {
     let mut out = crate::lighting::encode([c * x + s * y, c * y - s * x, z]);
     out[3] = a;
     out
+}
+
+/// Deja el mapa de normales con normal justo donde `base` es opaco (en `rect`, o
+/// en todo): donde falta, la normal opaca más cercana; donde sobra, nada. Sin
+/// ninguna normal, la que mira de frente.
+pub(crate) fn fit_normals(map: &mut Image, base: &Image, rect: Option<Rect>) {
+    let src = map.clone();
+    let r = rect.unwrap_or(Rect { x: 0, y: 0, w: map.width as i32, h: map.height as i32 });
+    let opaque = |img: &Image, x: i32, y: i32| img.get(x, y).filter(|p| p[3] != 0);
+    for y in r.y.max(0)..(r.y + r.h).min(map.height as i32) {
+        for x in r.x.max(0)..(r.x + r.w).min(map.width as i32) {
+            let want = opaque(base, x, y).is_some();
+            match (want, opaque(&src, x, y)) {
+                (false, Some(_)) => map.set(x, y, TRANSPARENT),
+                (true, None) => {
+                    let near = (1..=src.width.max(src.height) as i32).find_map(|d| {
+                        let ring = (-d..=d).flat_map(move |i| [(i, -d), (i, d), (-d, i), (d, i)]);
+                        ring.filter_map(|(dx, dy)| opaque(&src, x + dx, y + dy).map(|p| (dx * dx + dy * dy, p))).min_by_key(|e| e.0).map(|e| e.1)
+                    });
+                    map.set(x, y, near.unwrap_or([128, 128, 255, 255]));
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Dibuja `src` transformado sobre `img` (vecino más próximo; lo transparente
@@ -578,7 +604,7 @@ impl Document {
             .map(|((image, created), &l)| {
                 let before = self.sprite.images[&image].clone();
                 let (src, base) = lift(&before, &sel, copy);
-                Part { image, created, before, base, src, map: self.sprite.is_normal_map(l), big: OnceCell::new() }
+                Part { layer: l, image, created, before, base, src, map: self.sprite.is_normal_map(l), big: OnceCell::new() }
             })
             .collect();
         self.floating = Some(Floating {
@@ -609,6 +635,14 @@ impl Document {
             // La selección es la de la capa de dibujo; el mapa solo la acompaña.
             if !p.map || now.1.is_none() {
                 now = drawn;
+            }
+        }
+        // Con otro método de giro el dibujo ocupa otros píxeles que el mapa: se ajusta.
+        if f.t.hq.is_some() || f.t.rotsprite {
+            for p in f.parts.iter().filter(|p| p.map) {
+                let Some(base) = self.sprite.layer(p.layer).and_then(|l| l.normal_of).and_then(|b| f.parts.iter().find(|q| q.layer == b)) else { continue };
+                let base = self.sprite.images[&base.image].clone();
+                fit_normals(self.sprite.images.get_mut(&p.image).unwrap(), &base, Some(now.0));
             }
         }
         f.last = now.0;
@@ -660,7 +694,9 @@ impl Document {
                 pixels.push(Op::Pixels { image: p.image, tiles });
             }
         }
-        // Los otros frames: lo mismo, de una vez.
+        // Los otros frames: lo mismo, de una vez. Primero se pinta todo y luego se
+        // ajustan los mapas de normales a su dibujo.
+        let mut painted: Vec<(LayerId, FrameIdx, ImageId, Image, Image)> = Vec::new();
         for at in f.rest {
             let Some(image) = self.sprite.s.cels.get(&at).map(|c| c.image) else { continue };
             self.window_push(at.0, at.1);
@@ -669,6 +705,16 @@ impl Document {
             let map = self.sprite.is_normal_map(at.0);
             let big = if f.t.smooths() && !map { enlarge(&src, budget) } else { None };
             paint_transformed(&mut img, &src, big.as_ref(), &f.src_mask, &f.t, map);
+            painted.push((at.0, at.1, image, before, img));
+        }
+        if f.t.hq.is_some() || f.t.rotsprite {
+            for i in 0..painted.len() {
+                let Some(b) = self.sprite.layer(painted[i].0).and_then(|l| l.normal_of) else { continue };
+                let Some(base) = painted.iter().find(|q| q.0 == b && q.1 == painted[i].1).map(|q| q.4.clone()) else { continue };
+                fit_normals(&mut painted[i].4, &base, None);
+            }
+        }
+        for (_, _, image, before, img) in painted {
             let tiles = diff_tiles(&before, &img);
             if !tiles.is_empty() {
                 self.sprite.images.insert(image, img);
@@ -853,7 +899,7 @@ impl Document {
                     crate::color_mode::conform_image(&self.sprite, &mut src);
                 }
                 let before = self.sprite.images[&image].clone();
-                Part { image, created, base: before.clone(), before, src, map, big: OnceCell::new() }
+                Part { layer: l, image, created, base: before.clone(), before, src, map, big: OnceCell::new() }
             })
             .collect();
         self.floating = Some(Floating {
