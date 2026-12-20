@@ -229,6 +229,12 @@ impl Voxel {
         Ok(())
     }
 
+    /// Quita la última línea (para deshacerla).
+    pub fn remove_last_line(&mut self) {
+        self.model.lines.pop();
+        self.carved = None;
+    }
+
     pub fn clear_lines(&mut self) {
         self.model.clear_lines();
         self.carved = None;
