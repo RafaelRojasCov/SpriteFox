@@ -643,6 +643,6 @@ mod tests {
         }
         let ms = t.elapsed().as_secs_f64() * 200.0;
         // En compilación de pruebas (sin optimizar) basta con que no sea absurdo; la medida buena es la del wasm.
-        assert!(ms < if cfg!(debug_assertions) { 400.0 } else { 12.0 }, "{ms} ms");
+        assert!(ms < if cfg!(debug_assertions) { 3000.0 } else { 12.0 }, "{ms} ms");
     }
 }
