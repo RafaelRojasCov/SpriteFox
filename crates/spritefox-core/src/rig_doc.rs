@@ -222,9 +222,17 @@ impl Document {
         (from..=to).filter(|&f| f != r.rest_frame && r.bones.iter().any(|b| self.cel_touched(b.layer, f))).collect()
     }
 
-    /// El cel existe y no es el que se generó: sin huella, con otra huella o enlazado.
+    /// El cel existe y no es el que se generó: sin huella, con otra huella o
+    /// enlazado. Una copia sin tocar del cel de reposo no cuenta.
     fn cel_touched(&self, layer: LayerId, frame: FrameIdx) -> bool {
         let Some(c) = self.sprite.s.cels.get(&(layer, frame)) else { return false };
+        let rest = self.rig().and_then(|r| self.sprite.s.cels.get(&(layer, r.rest_frame)));
+        if let Some(rc) = rest {
+            let same = |a: &Cel, b: &Cel| (a.x, a.y, a.opacity) == (b.x, b.y, b.opacity) && (a.image == b.image || self.sprite.images.get(&a.image) == self.sprite.images.get(&b.image));
+            if same(c, rc) {
+                return false;
+            }
+        }
         let linked = self.sprite.s.cels.iter().any(|(k, o)| *k != (layer, frame) && o.image == c.image);
         let stamp = self.rig().and_then(|r| r.stamps.iter().find(|st| (st.layer, st.frame) == (layer, frame)));
         linked || stamp.is_none_or(|st| self.sprite.images.get(&c.image).is_none_or(|img| stamp_of(img, c.x, c.y, c.opacity) != st.hash))
@@ -622,12 +630,31 @@ pub(crate) mod tests {
     #[test]
     fn linked_cel_counts_as_touched_and_generate_unlinks() {
         let (mut d, a, _) = rigged_empty();
+        // Un dibujo propio en el frame 2, enlazado al 1: es un retoque.
+        d.set_pixels(a, 2, &[(1, 1, [7, 7, 7, 255])], "otro").unwrap();
+        let other = d.sprite.s.cels[&(a, 2)];
+        d.sprite.s.cels.insert((a, 1), other);
+        assert_eq!(d.rig_touched(0, 2), vec![1, 2]);
+        d.rig_generate(0, 2, true).unwrap();
+        assert_ne!(d.sprite.s.cels[&(a, 1)].image, other.image);
+        // Enlazado al reposo y sin tocar: no es un retoque, y generar lo separa.
         let rest = d.sprite.s.cels[&(a, 0)];
         d.sprite.s.cels.insert((a, 1), rest);
-        assert_eq!(d.rig_touched(0, 2), vec![1]);
-        d.rig_generate(0, 2, true).unwrap();
+        assert!(d.rig_touched(0, 2).is_empty());
+        d.rig_generate(0, 2, false).unwrap();
         assert_ne!(d.sprite.s.cels[&(a, 1)].image, rest.image);
         assert_eq!(d.sprite.s.cels[&(a, 0)].image, rest.image);
+    }
+
+    #[test]
+    fn copy_of_rest_is_not_a_retouch() {
+        // Frames duplicados del reposo: se posan sin preguntar.
+        let (mut d, a, _) = rigged();
+        assert!(d.rig_touched(0, 2).is_empty());
+        keyed(&mut d, 2, 90.0);
+        let r = d.rig_generate(0, 2, false).unwrap();
+        assert_eq!(r.kept, 0);
+        assert_ne!(opaque_at(&d, a, 2), opaque_at(&d, a, 0));
     }
 
     #[test]

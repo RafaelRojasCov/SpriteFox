@@ -60,6 +60,8 @@ export const KEYWORDS: Record<string, string> = {
   "tool.lasso": "lasso freehand select selección libre mano alzada",
   "tool.wand": "magic wand select color similar selección por color",
   "tool.gradient": "gradient dithering dither bayer tramado linear radial ramp fundido",
+  "tool.bones": "bones rig skeleton pose joint animate parts huesos esqueleto poses articulación animar piezas",
+  "rig.open": "rig skeleton bones pose joint animate parts esqueleto huesos poses articulación animar piezas",
   "tool.light": "light lighting lamp torch sun spotlight shade luz iluminar foco antorcha sol sombra brillo",
   "light.apply": "apply light commit aplicar luz foco iluminar",
   "light.discard": "discard cancel light descartar luz vista previa",
