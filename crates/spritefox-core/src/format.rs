@@ -10,7 +10,7 @@ use std::io::{Cursor, Read, Write};
 /// La 2 añade las capas de referencia, la 3, los tilesets y las capas de
 /// tiles, la 4, los mapas de normales y la 5, los movimientos con curvas. Un proyecto que no los usa se sigue guardando con la versión de
 /// antes, para que lo abran las versiones anteriores.
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -33,6 +33,120 @@ struct Manifest {
     tilesets: Vec<TilesetJson>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     motions: Vec<crate::motion::Motion>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rig: Option<RigJson>,
+}
+
+/// El esqueleto (ver `rig`): las capas van por uuid.
+#[derive(Serialize, Deserialize)]
+struct RigJson {
+    rest_frame: u32,
+    method: crate::rotate_hq::Method,
+    bones: Vec<BoneJson>,
+    #[serde(default)]
+    keys: Vec<KeyJson>,
+    #[serde(default)]
+    stamps: Vec<StampJson>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct BoneJson {
+    id: u32,
+    layer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent: Option<u32>,
+    joint: (i32, i32),
+}
+
+#[derive(Serialize, Deserialize)]
+struct KeyJson {
+    frame: u32,
+    bone: u32,
+    angle: f64,
+    #[serde(default)]
+    dx: i32,
+    #[serde(default)]
+    dy: i32,
+    #[serde(default)]
+    ease: crate::rig::Ease,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StampJson {
+    layer: String,
+    frame: u32,
+    /// En texto: un u64 no cabe entero en un número de JSON.
+    hash: String,
+}
+
+fn rig_json(r: &crate::rig::Rig, layer_uuid: &HashMap<LayerId, &str>) -> RigJson {
+    RigJson {
+        rest_frame: r.rest_frame,
+        method: r.method,
+        bones: r
+            .bones
+            .iter()
+            .filter_map(|b| Some(BoneJson { id: b.id, layer: layer_uuid.get(&b.layer)?.to_string(), parent: b.parent, joint: b.joint }))
+            .collect(),
+        keys: r.keys.iter().map(|k| KeyJson { frame: k.frame, bone: k.bone, angle: k.angle, dx: k.dx, dy: k.dy, ease: k.ease }).collect(),
+        stamps: r
+            .stamps
+            .iter()
+            .filter_map(|s| Some(StampJson { layer: layer_uuid.get(&s.layer)?.to_string(), frame: s.frame, hash: format!("{:016x}", s.hash) }))
+            .collect(),
+    }
+}
+
+/// Lo que se pueda salvar de un esqueleto leído: sin capas que no existen,
+/// padres válidos y sin ciclos, claves de piezas que existen.
+fn rig_from_json(j: &RigJson, layer_id: &HashMap<String, LayerId>, frames: u32) -> Option<crate::rig::Rig> {
+    use crate::rig::{Bone, PoseKey, Rig, Stamp};
+    let mut bones: Vec<Bone> = Vec::new();
+    for b in &j.bones {
+        let Some(&layer) = layer_id.get(&b.layer) else { continue };
+        if bones.iter().any(|o| o.id == b.id || o.layer == layer) {
+            continue;
+        }
+        bones.push(Bone { id: b.id, layer, parent: b.parent, joint: b.joint });
+    }
+    if bones.is_empty() {
+        return None;
+    }
+    let ids: Vec<u32> = bones.iter().map(|b| b.id).collect();
+    for b in bones.iter_mut() {
+        if b.parent.is_some_and(|p| !ids.contains(&p) || p == b.id) {
+            b.parent = None;
+        }
+    }
+    // Un ciclo se rompe en el primer hueso que se repite al subir.
+    for i in 0..bones.len() {
+        let mut seen = vec![bones[i].id];
+        let mut at = bones[i].parent;
+        while let Some(p) = at {
+            if seen.contains(&p) {
+                let last = *seen.last().unwrap_or(&p);
+                if let Some(b) = bones.iter_mut().find(|b| b.id == last) {
+                    b.parent = None;
+                }
+                break;
+            }
+            seen.push(p);
+            at = bones.iter().find(|b| b.id == p).and_then(|b| b.parent);
+        }
+    }
+    let rest_frame = if j.rest_frame < frames { j.rest_frame } else { 0 };
+    let keys = j
+        .keys
+        .iter()
+        .filter(|k| ids.contains(&k.bone) && k.frame < frames && k.frame != rest_frame && k.angle.is_finite())
+        .map(|k| PoseKey { frame: k.frame, bone: k.bone, angle: k.angle, dx: k.dx, dy: k.dy, ease: k.ease })
+        .collect();
+    let stamps = j
+        .stamps
+        .iter()
+        .filter_map(|s| Some(Stamp { layer: *layer_id.get(&s.layer)?, frame: s.frame, hash: u64::from_str_radix(&s.hash, 16).ok()? }))
+        .collect();
+    Some(Rig { rest_frame, method: j.method, bones, keys, stamps })
 }
 
 /// Las imágenes de los tiles van en `images/` y en la lista `images`.
@@ -328,8 +442,10 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
     cels.sort_by(|a, b| (a.frame, &a.layer).cmp(&(b.frame, &b.layer)));
 
     let manifest = Manifest {
-        format_version: if !sp.s.motions.is_empty() {
+        format_version: if sp.s.rig.is_some() {
             FORMAT_VERSION
+        } else if !sp.s.motions.is_empty() {
+            5
         } else if sp.s.layers.iter().any(|l| l.normal_of.is_some()) {
             4
         } else if !sp.s.tilesets.is_empty() {
@@ -391,6 +507,7 @@ pub fn save(sp: &Sprite, ids: &mut Ids, app_version: &str) -> Result<Vec<u8>, Fo
             })
             .collect(),
         motions: sp.s.motions.clone(),
+        rig: sp.s.rig.as_ref().map(|r| rig_json(r, &layer_uuid)),
         frames: sp.s.frames.iter().map(|f| FrameJson { duration_ms: f.duration_ms }).collect(),
         cels,
         images: used_sorted
@@ -599,6 +716,7 @@ pub fn open(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             tilesets,
             grids,
             motions,
+            rig: m.rig.as_ref().and_then(|r| rig_from_json(r, &layer_id, m.frames.len() as u32)),
         },
         images,
         selection: None,
@@ -658,6 +776,7 @@ pub fn open_png(bytes: &[u8], ids: &mut Ids) -> Result<Sprite, FormatError> {
             tilesets: vec![],
             grids: HashMap::new(),
             motions: vec![],
+            rig: None,
         },
         images,
         selection: None,

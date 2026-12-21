@@ -19,11 +19,22 @@ import { FitCanvas } from "./FitCanvas";
 import { RampChip, RampPanel } from "./Shading";
 import { PenPopover } from "./PenPopover";
 import { LightApply, LightBar } from "./LightPanel";
+import { readRig } from "../state/rig";
 
 const toolName: Record<string, string> = {
   pencil: "lápiz", eraser: "borrador", pipette: "cuentagotas", bucket: "bote de pintura", line: "línea", curve: "curva",
-  rectangle: "rectángulo", light: "luz", ellipse: "elipse", contour: "contorno", polygon: "polígono", marquee: "selección rectangular", lasso: "lazo", wand: "varita mágica", gradient: "degradado", move: "mover", hand: "mano", zoom: "zoom",
+  rectangle: "rectángulo", light: "luz", bones: "huesos", ellipse: "elipse", contour: "contorno", polygon: "polígono", marquee: "selección rectangular", lasso: "lazo", wand: "varita mágica", gradient: "degradado", move: "mover", hand: "mano", zoom: "zoom",
 };
+
+function BonesHint({ doc }: { doc: Doc }) {
+  const rig = readRig(doc);
+  const text = !rig
+    ? "Este sprite no tiene esqueleto: créalo con «Esqueleto…» (⌘K)."
+    : doc.frame === rig.rest_frame
+      ? "Pose de reposo: arrastra para mover articulaciones"
+      : "Arrastra una pieza para girarla (de 15° en 15°; con ⇧, de 1°). Con ⌥, muévela. ← → giran, Tab elige otra pieza.";
+  return <span className="truncate text-sm text-text-muted">{text}</span>;
+}
 
 function Sep() {
   return <div aria-hidden className="h-4 w-px shrink-0 bg-border" />;
@@ -545,6 +556,7 @@ export function ContextBar({ doc }: { doc: Doc }) {
         <span className="truncate text-sm text-text-muted">{activeReference(doc) ? "Arrastra para mover la referencia, y sus manijas para cambiarle el tamaño (con ⇧, sin guardar la proporción)." : doc.meta.selection ? "Arrastra para mover lo seleccionado; con ⌘, una copia." : "Arrastra para mover la capa en este frame. Lo que sale del lienzo no se pierde: vuelve al traerlo de vuelta. Con otra herramienta, ⌘ y arrastrar."}</span>
       ) : null}
       {t === "light" && <LightBar doc={doc} />}
+      {t === "bones" && <BonesHint doc={doc} />}
       {t === "hand" && <span className="text-sm text-text-muted">Arrastra para desplazar. La rueda y el trackpad también desplazan.</span>}
       {t === "zoom" && <span className="text-sm text-text-muted">Clic acerca, ⌥clic aleja. Pellizca en el trackpad o usa ⌘ + rueda.</span>}
       {!selecting && t !== "move" && invert}

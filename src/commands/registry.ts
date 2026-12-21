@@ -31,6 +31,7 @@ import { normalCommands } from "./normals";
 import { lightCommands } from "./light";
 import { pixel3dCommands } from "./pixel3d";
 import { motionCommands } from "./motion";
+import { rigCommands } from "./rig";
 import { aiCommands } from "./ai";
 import { openRotateHq } from "../state/rotateHq";
 
@@ -133,6 +134,7 @@ export const commands: Command[] = [
   { id: "tool.bucket", label: "Bote de pintura", keys: "g", group: "Herramientas", run: tool("bucket") },
   { id: "tool.gradient", label: "Degradado", keys: "shift+g", group: "Herramientas", run: tool("gradient") },
   { id: "tool.light", label: "Luz sobre el lienzo", keys: "k", group: "Herramientas", run: tool("light") },
+  { id: "tool.bones", label: "Huesos del esqueleto", keys: "j", group: "Herramientas", run: tool("bones") },
   { id: "tool.line", label: "Línea", keys: "l", group: "Herramientas", run: tool("line") },
   { id: "tool.curve", label: "Curva", keys: "shift+l", group: "Herramientas", run: tool("curve") },
   { id: "tool.rectangle", label: "Rectángulo", keys: "u", group: "Herramientas", run: () => set((s) => ({ tool: s.tool === "rectangle" ? "ellipse" : "rectangle" })) },
@@ -229,6 +231,7 @@ export const commands: Command[] = [
   ...lightCommands,
   ...pixel3dCommands,
   ...motionCommands,
+  ...rigCommands,
   ...aiCommands,
   { id: "cel.copy", label: "Copiar cel (o los elegidos)", group: "Capa", run: copyCels, enabled: hasDoc },
   { id: "cel.copyNext", label: "Duplicar el cel en el frame siguiente", group: "Capa", enabled: hasDoc, run: () => run((d) => {

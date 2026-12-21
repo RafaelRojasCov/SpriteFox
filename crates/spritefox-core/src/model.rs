@@ -243,6 +243,8 @@ pub struct Structure {
     pub grids: HashMap<ImageId, TileGrid>,
     /// Los movimientos con curvas. Ver `motion`.
     pub motions: Vec<crate::motion::Motion>,
+    /// El esqueleto para animar por piezas. Ver `rig`.
+    pub rig: Option<crate::rig::Rig>,
 }
 
 /// Una paleta que no es la del sprite. Ver `palettes`.

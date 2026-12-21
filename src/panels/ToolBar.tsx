@@ -1,5 +1,5 @@
 /** Barra de herramientas (S05): una parada de Tab, ↑ ↓ entre herramientas. Con poco alto, dos columnas. */
-import { Circle, Eraser, Hand, Lasso, Lightbulb, Move, PaintBucket, Pencil, Pentagon, Pipette, Slash, Spline, Square, SquareDashed, WandSparkles, ZoomIn } from "lucide-react";
+import { Bone, Circle, Eraser, Hand, Lasso, Lightbulb, Move, PaintBucket, Pencil, Pentagon, Pipette, Slash, Spline, Square, SquareDashed, WandSparkles, ZoomIn } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { IconButton } from "../ui/button";
@@ -25,6 +25,7 @@ const tools: { id: ToolId; label: string; icon: ReactNode; description?: string;
   { id: "lasso", label: "Lazo", icon: <Lasso size={18} />, description: "Rodea a mano lo que quieras seleccionar" },
   { id: "wand", label: "Varita mágica", icon: <WandSparkles size={18} />, description: "Selecciona los píxeles del mismo color" },
   { id: "move", label: "Mover", icon: <Move size={18} />, description: "Mueve lo seleccionado o, sin selección, la capa en este frame" },
+  { id: "bones", label: "Huesos", icon: <Bone size={18} />, description: "Posa el esqueleto: arrastra una pieza para girarla desde su articulación; con ⌥, muévela" },
   { id: "hand", label: "Mano", icon: <Hand size={18} />, description: "Desplaza la vista. También: mantén Espacio" },
   { id: "zoom", label: "Zoom", icon: <ZoomIn size={18} />, description: "Clic acerca, ⌥clic aleja" },
 ];

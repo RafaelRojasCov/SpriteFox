@@ -706,6 +706,7 @@ impl Document {
                 tilesets: vec![],
                 grids: HashMap::new(),
                 motions: vec![],
+            rig: None,
             },
             images,
             selection: None,
@@ -1635,6 +1636,7 @@ impl Document {
             }
             sp.s.layers.retain(|l| !gone.contains(&l.id));
             sp.s.cels.retain(|(l, _), _| !gone.contains(l));
+            crate::rig::drop_layers(&mut sp.s, &gone);
         });
         Ok(())
     }
@@ -1744,6 +1746,7 @@ impl Document {
         self.structural("nuevo frame", new_images, |sp, _| {
             shift_frames(sp, at, 1);
             sp.s.frames.insert(at as usize, Frame { duration_ms: dur });
+            crate::rig::remap_frames(&mut sp.s, &|f| Some(if f >= at { f + 1 } else { f }), copy.then_some((after, at)));
             for (l, c, from) in new_cels {
                 sp.s.cels.insert((l, at), c);
                 if let Some(from) = from {
@@ -1803,6 +1806,7 @@ impl Document {
             sp.s.frames = order.iter().map(|&o| frames[o as usize]).collect();
             let cels = std::mem::take(&mut sp.s.cels);
             sp.s.cels = cels.into_iter().map(|((l, f), c)| ((l, new_of[f as usize]), c)).collect();
+            crate::rig::remap_frames(&mut sp.s, &|f| new_of.get(f as usize).copied(), None);
         });
         Ok(at as u32)
     }
@@ -2255,6 +2259,7 @@ fn remove_frame(sp: &mut Sprite, idx: FrameIdx) {
     sp.s.cels.retain(|(_, f), _| *f != idx);
     sp.s.frames.remove(idx as usize);
     shift_frames(sp, idx + 1, -1);
+    crate::rig::remap_frames(&mut sp.s, &|f| if f == idx { None } else { Some(f - (f > idx) as u32) }, None);
     sp.s.tags.retain_mut(|t| {
         // La que solo tenía ese frame se va con él.
         if (t.from, t.to) == (idx, idx) {

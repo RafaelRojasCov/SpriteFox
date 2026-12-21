@@ -42,6 +42,8 @@ pub mod palettes;
 pub mod pen;
 pub mod pixelize;
 pub mod reference;
+pub mod rig;
+mod rig_doc;
 pub mod render;
 pub mod silhouette;
 mod rotsprite;

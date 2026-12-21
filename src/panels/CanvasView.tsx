@@ -19,6 +19,8 @@ import { pans, viewSizes, zoomAnchor } from "../state/view";
 import { ReferenceView } from "./referenceView";
 import { cellMode, paintTiles, tileBlocked, TILE_BLOCKED } from "./tileOverlay";
 import { LightView } from "./lightView";
+import { BonesView, installBonesKeys } from "./bonesView";
+import { onRigChange, rigPreview } from "../state/rig";
 import { lightPreview, onLightChange } from "../state/light";
 import { angleOf, boxOf, corners, cursorFor, handlePoints, hitTest, normAngle, outline, scaleTo, type Hit } from "./selectionGeometry";
 
@@ -114,6 +116,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
   const size = useRef({ w: 0, h: 0 });
   const [guides] = useState(() => new ReferenceView());
   const [lightV] = useState(() => new LightView());
+  const [bonesV] = useState(() => new BonesView());
   const lastZoom = useRef(doc.zoom);
   const raf = useRef(0);
   const docRef = useRef(doc);
@@ -205,7 +208,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       cv.height = h;
     }
     const st = useApp.getState();
-    const lit = !onion && frame === d.frame ? lightPreview(d) : null;
+    const lit = !onion && frame === d.frame ? (lightPreview(d) ?? rigPreview(d)) : null;
     const px = lit || (!onion && normalViewPixels(d, frame)) || (st.silhouette && !onion
       ? silhouettePixels(d.engine, frame, st.silhouetteLayer ? d.layer : undefined)
       : framePixels(d.engine, frame, onion));
@@ -518,6 +521,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const box = liveT.current ?? m.floating ?? (m.selection ? boxOf(m.selection) : null);
     guides.drawHandles(ctx, d, at, c.accent, dpr);
     lightV.draw(ctx, d, at, dpr, c.accent);
+    bonesV.draw(ctx, d, at, dpr, c.accent);
     if (selTool && box && !guides.placing(d) && dg?.kind !== "select" && dg?.kind !== "lasso") {
       const cs = corners(box);
       ctx.save();
@@ -691,6 +695,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
   /* La luz: cada cambio de los focos o de sus ajustes repone la vista previa (a lo más una vez por frame). */
   useEffect(() => {
     let id = 0;
+    const offRig = onRigChange(() => {
+      updateSprite(false);
+      schedule();
+    });
+    const offKeys = installBonesKeys();
     const off = onLightChange(() => {
       if (id) return;
       id = requestAnimationFrame(() => {
@@ -701,6 +710,8 @@ export function CanvasView({ doc }: { doc: Doc }) {
     });
     return () => {
       off();
+      offRig();
+      offKeys();
       cancelAnimationFrame(id);
     };
   }, [updateSprite, schedule]);
@@ -1317,6 +1328,11 @@ export function CanvasView({ doc }: { doc: Doc }) {
     const which = e.button === 2 ? "bg" : "fg";
     let t = st.tool;
     holdUsed();
+    if (t === "bones" && e.button === 0 && bonesV.begin(d, toFineF(e), e.altKey)) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      schedule();
+      return;
+    }
     if (t === "light" && e.button === 0 && lightV.begin(d, toFineF(e), e.altKey)) {
       e.currentTarget.setPointerCapture(e.pointerId);
       schedule();
@@ -1473,6 +1489,10 @@ export function CanvasView({ doc }: { doc: Doc }) {
       schedule();
       return;
     }
+    if (bonesV.move(docRef.current, toFineF(e), e.shiftKey)) {
+      schedule();
+      return;
+    }
     if (lightV.move(docRef.current, toFineF(e))) {
       schedule();
       return;
@@ -1503,6 +1523,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (!guide && !spaceDown.current && tileBlocked(useApp.getState().tileMode, docRef.current, e.metaKey && TEMP_MOVE.includes(t) ? "move" : t)) e.currentTarget.style.cursor = "not-allowed";
     }
     if (useApp.getState().tool === "light" && !spaceDown.current) e.currentTarget.style.cursor = lightV.cursor(docRef.current, toFineF(e));
+    if (useApp.getState().tool === "bones" && !spaceDown.current) e.currentTarget.style.cursor = bonesV.cursor(docRef.current);
     const s = stroke.current;
     if (s) {
       const raw = s.shape && e.shiftKey ? constrain(s.start, q, useApp.getState().tool) : q;
@@ -1541,7 +1562,7 @@ export function CanvasView({ doc }: { doc: Doc }) {
       if (view.current) view.current.style.cursor = spaceDown.current ? "grab" : "";
       return;
     }
-    if (guides.end() || lightV.end()) return;
+    if (guides.end() || lightV.end() || bonesV.end(docRef.current)) return;
     const dg = drag.current;
     if (dg) {
       drag.current = null;

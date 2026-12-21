@@ -12,6 +12,7 @@ import { platform } from "../platform";
 import { closeDoc, useApp, useDoc, type Doc } from "../state/store";
 import { ToolBar } from "../panels/ToolBar";
 import { ContextBar } from "../panels/ContextBar";
+import { BonesPanel } from "../panels/BonesPanel";
 import { CanvasView } from "../panels/CanvasView";
 import { Preview } from "../panels/Preview";
 import { SilhouetteBar } from "../panels/Silhouette";
@@ -99,6 +100,7 @@ function Editor({ doc }: { doc: Doc }) {
           {mapActive(doc) ? <NormalsPanel doc={doc} /> : <ColorBar doc={doc} />}
           <TilesetPanel doc={doc} />
           <LightPanel doc={doc} />
+          <BonesPanel doc={doc} />
           {preview === "docked" && <Preview doc={doc} />}
         </SidePanel>
       </div>

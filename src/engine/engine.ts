@@ -221,3 +221,17 @@ export function paletteSections(m: Meta): PaletteSection[] {
   const heads = [{ id: null as number | null, name: "", start: 0 }, ...m.palette_groups];
   return heads.map((h, i) => ({ ...h, colors: m.palette.slice(h.start, heads[i + 1]?.start ?? m.palette.length).map(normColor) }));
 }
+
+/* ───────────── Esqueleto (ver crates/spritefox-core/src/rig.rs) ───────────── */
+
+/** Cómo se va de una clave a la siguiente del mismo hueso. */
+export type Ease = "smooth" | "linear" | "hold";
+export type RotateMethod = "nearest" | "rotsprite" | "shear" | "dominant" | "edges";
+/** Una pieza: una capa colgada de su articulación (en píxeles finos, en el frame de reposo). */
+export interface BoneJson { id: number; layer: number; parent: number | null; joint: [number, number] }
+/** Pose clave: giro en grados (horario) respecto del padre y desplazamiento en píxeles finos. */
+export interface PoseKeyJson { frame: number; bone: number; angle: number; dx: number; dy: number; ease: Ease }
+export interface RigJson { rest_frame: number; method: RotateMethod; bones: BoneJson[]; keys: PoseKeyJson[] }
+export interface LocalPose { angle: number; dx: number; dy: number }
+/** Lo que hizo «Generar frames»: frames escritos y conservados, cels bloqueados, si algo se recortó. */
+export interface GenReport { written: number; kept: number; locked: number; clipped: boolean }
