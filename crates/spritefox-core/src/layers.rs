@@ -192,6 +192,7 @@ impl Document {
                 sp.images.insert(id, img);
                 sp.s.cels.insert((target, f), Cel { image: id, x: 0, y: 0, opacity: 255 });
             }
+            crate::rig::drop_layers(&mut sp.s, &rest);
             sp.s.layers.retain(|l| !rest.contains(&l.id));
             sp.s.cels.retain(|(l, _), _| !rest.contains(l));
             if let Some(l) = sp.s.layers.iter_mut().find(|l| l.id == target) {

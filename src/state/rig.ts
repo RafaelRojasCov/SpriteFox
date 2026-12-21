@@ -183,13 +183,26 @@ export function cancelDrag() {
 /** Guarda la pose de una pieza en el frame activo y genera ese frame. */
 export function pose(d: Doc, bone: number, l: LocalPose) {
   const key = readRig(d)?.keys.find((k) => k.frame === d.frame && k.bone === bone);
+  oneStep(d, "posar", () => {
+    try {
+      d.engine.rig_set_key(d.frame, bone, l.angle, Math.round(l.dx), Math.round(l.dy), key?.ease ?? "smooth");
+    } catch (e) {
+      say(String((e as Error).message ?? e));
+      return;
+    }
+    generate(d, d.frame, d.frame);
+  });
+}
+
+/** Lo que hace `fn` (cambiar la pose y generar) queda en un solo paso de deshacer. */
+function oneStep(d: Doc, label: string, fn: () => void) {
+  const mark = d.engine.history_mark();
   try {
-    d.engine.rig_set_key(d.frame, bone, l.angle, Math.round(l.dx), Math.round(l.dy), key?.ease ?? "smooth");
-  } catch (e) {
-    say(String((e as Error).message ?? e));
-    return;
+    fn();
+  } finally {
+    d.engine.history_join(mark, label);
+    refresh(d.id);
   }
-  generate(d, d.frame, d.frame);
 }
 
 /** Genera el tramo sin pisar retoques; si los hay, ofrece reemplazarlos. */
@@ -242,16 +255,19 @@ export function nudge(d: Doc, dAngle: number, dx: number, dy: number) {
 }
 
 /** Tab / ⇧Tab: la pieza siguiente o la anterior. */
-export function selectNext(d: Doc, dir: 1 | -1) {
+export function selectNext(d: Doc, dir: 1 | -1): boolean {
   const r = readRig(d);
-  if (!r || !r.bones.length) return;
+  if (!r || !r.bones.length) return false;
   const i = r.bones.findIndex((b) => b.id === useRig.getState().selected);
   const n = r.bones.length;
-  const next = r.bones[(i + dir + n) % n];
+  // Pasada la última (o antes de la primera) no da la vuelta: el foco sigue.
+  if (i >= 0 && (dir === 1 ? i === n - 1 : i === 0)) return false;
+  const next = r.bones[i < 0 ? (dir === 1 ? 0 : n - 1) : i + dir];
   useRig.setState({ selected: next.id, docId: d.id });
   const name = d.meta.layers.find((l) => l.id === next.layer)?.name ?? "";
   say(`Pieza elegida: ${name}`);
   changed();
+  return true;
 }
 
 /** ⌫: quita la clave de la pieza elegida en este frame y lo genera de nuevo. */
@@ -259,8 +275,10 @@ export function removeKey(d: Doc) {
   const bone = selectedOrFirst(d);
   const r = readRig(d);
   if (bone === null || !r?.keys.some((k) => k.frame === d.frame && k.bone === bone)) return;
-  d.engine.rig_remove_key(d.frame, bone);
-  generate(d, d.frame, d.frame);
+  oneStep(d, "quitar pose", () => {
+    d.engine.rig_remove_key(d.frame, bone);
+    generate(d, d.frame, d.frame);
+  });
   changed();
 }
 
@@ -294,8 +312,14 @@ export const setMethod = (d: Doc, m: RotateMethod) => act(d, () => d.engine.rig_
 
 /** Cambia cómo sigue la clave de la pieza en este frame (si hay clave). */
 export function setEase(d: Doc, bone: number, ease: Ease) {
+  const keys = (readRig(d)?.keys ?? []).filter((x) => x.bone === bone).map((x) => x.frame);
   const k = readRig(d)?.keys.find((x) => x.frame === d.frame && x.bone === bone);
-  if (k && act(d, () => d.engine.rig_set_key(k.frame, bone, k.angle, k.dx, k.dy, ease))) generate(d, 0, d.meta.frames.length - 1);
+  if (!k) return;
+  // Solo cambia el tramo entre la clave anterior y la siguiente de esta pieza.
+  const from = Math.max(-1, ...keys.filter((f) => f < k.frame)) + 1 || k.frame;
+  const next = keys.filter((f) => f > k.frame);
+  const to = next.length ? Math.min(...next) : k.frame;
+  oneStep(d, "cómo sigue", () => act(d, () => d.engine.rig_set_key(k.frame, bone, k.angle, k.dx, k.dy, ease)) && generate(d, Math.min(from, k.frame), to));
 }
 
 export function copyPose(d: Doc) {
@@ -305,12 +329,12 @@ export function copyPose(d: Doc) {
 
 export function pastePose(d: Doc) {
   const c = useRig.getState().clipboard;
-  if (c && act(d, () => d.engine.rig_paste_pose(d.frame, JSON.stringify(c)))) generate(d, d.frame, d.frame);
+  if (c) oneStep(d, "pegar pose", () => act(d, () => d.engine.rig_paste_pose(d.frame, JSON.stringify(c))) && generate(d, d.frame, d.frame));
 }
 
 /** Sin claves en este frame: vuelve a lo que dicen los frames vecinos (o al reposo). */
 export function clearPose(d: Doc) {
-  if (act(d, () => d.engine.rig_clear_frame(d.frame))) generate(d, d.frame, d.frame);
+  oneStep(d, "pose de reposo", () => act(d, () => d.engine.rig_clear_frame(d.frame)) && generate(d, d.frame, d.frame));
 }
 
 export function deleteRig(d: Doc) {

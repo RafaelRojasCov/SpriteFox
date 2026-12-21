@@ -100,7 +100,10 @@ export function installBonesKeys(): () => void {
     const dir: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key in dir && e.altKey) nudge(d, 0, dir[e.key][0] * k, dir[e.key][1] * k);
     else if (e.key === "ArrowLeft" || e.key === "ArrowRight") nudge(d, e.key === "ArrowLeft" ? -step : step, 0, 0);
-    else if (e.key === "Tab") selectNext(d, e.shiftKey ? -1 : 1);
+    else if (e.key === "Tab") {
+      // Solo con el foco en el lienzo, y pasada la última pieza Tab sigue de largo.
+      if (!(e.target instanceof HTMLElement && e.target.matches("canvas[data-canvas]")) || !selectNext(d, e.shiftKey ? -1 : 1)) return;
+    }
     else if (e.key === "Backspace" || e.key === "Delete") removeKey(d);
     else return;
     e.preventDefault();

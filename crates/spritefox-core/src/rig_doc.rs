@@ -164,6 +164,16 @@ impl Document {
         Ok(())
     }
 
+    /// Cuántas entradas lleva el historial (para `history_join`).
+    pub fn history_mark(&self) -> u64 {
+        self.history.pushed
+    }
+
+    /// Junta en un paso de deshacer todo lo hecho desde `mark`.
+    pub fn history_join(&mut self, mark: u64, label: &str) {
+        self.history.join_since(mark, label);
+    }
+
     /// La duración de cada frame, en milisegundos.
     pub(crate) fn frame_ms(&self) -> Vec<u16> {
         self.sprite.s.frames.iter().map(|f| f.duration_ms).collect()
@@ -464,6 +474,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn merging_a_piece_down_reattaches_children() {
+        let (mut d, a, b) = leg_doc();
+        let foot = d.layer_add(Some(b), false);
+        d.set_pixels(foot, 0, &[(8, 14, [9, 9, 9, 255])], "pie").unwrap();
+        d.rig_create(&[a, b, foot], 0).unwrap();
+        let ids: Vec<BoneId> = d.rig().unwrap().bones.iter().map(|b| b.id).collect();
+        d.rig_set_parent(ids[1], Some(ids[0])).unwrap();
+        d.rig_set_parent(ids[2], Some(ids[1])).unwrap();
+        d.layer_merge_down(b).unwrap();
+        let r = d.rig().unwrap();
+        assert!(r.bones.iter().all(|x| x.layer != b));
+        assert_eq!(r.bones.iter().find(|x| x.layer == foot).unwrap().parent, Some(ids[0]));
+        d.undo();
+        assert_eq!(d.rig().unwrap().bones.len(), 3);
+    }
+
+    #[test]
+    fn pose_and_generate_join_into_one_undo_step() {
+        let (mut d, a, _) = rigged();
+        let x = d.rig().unwrap().bones[0].id;
+        let before = opaque_at(&d, a, 1);
+        let mark = d.history_mark();
+        d.rig_set_key(1, x, 90.0, 0, 0, Ease::Smooth).unwrap();
+        d.rig_generate(1, 1, false).unwrap();
+        d.history_join(mark, "posar");
+        assert_ne!(opaque_at(&d, a, 1), before);
+        d.undo();
+        assert!(d.rig().unwrap().keys.is_empty());
+        assert_eq!(opaque_at(&d, a, 1), before);
+        d.redo();
+        assert_eq!(d.rig().unwrap().keys.len(), 1);
+    }
+
+    #[test]
     fn paste_pose_keys_every_bone() {
         let (mut d, _, _) = rigged();
         let x = d.rig().unwrap().bones[0].id;
@@ -746,6 +790,30 @@ pub(crate) mod tests {
         let t = std::time::Instant::now();
         d.rig_generate(0, 59, true).unwrap();
         assert!(t.elapsed().as_secs_f64() < 1.0, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    #[ignore = "rendimiento: cargo test --release -- --ignored"]
+    fn preview_during_a_gesture_is_fast_enough() {
+        let mut d = Document::new(160, 160, ColorMode::Rgba, Background::Transparent, 1, 7).unwrap();
+        let mut layers = vec![d.sprite.s.layers[0].id];
+        for _ in 1..10 {
+            layers.push(d.layer_add(layers.last().copied(), false));
+        }
+        for (i, &l) in layers.iter().enumerate() {
+            let px: Vec<_> = (0..40).flat_map(|y| (0..14).map(move |x| (14 * i as i32 + x, 40 + y, [i as u8 * 20, 90, 200, 255]))).collect();
+            d.set_pixels(l, 0, &px, "pieza").unwrap();
+        }
+        d.frame_add(0, true);
+        d.rig_create(&layers, 0).unwrap();
+        let b = d.rig().unwrap().bones[3].id;
+        d.rig_preview(1, Some((b, Local { angle: 1.0, dx: 0.0, dy: 0.0 })));
+        let t = std::time::Instant::now();
+        for i in 0..30 {
+            d.rig_preview(1, Some((b, Local { angle: i as f64 * 3.0, dx: 0.0, dy: 0.0 })));
+        }
+        let each = t.elapsed().as_secs_f64() / 30.0;
+        assert!(each < 0.016, "{:.1} ms por vista previa", each * 1000.0);
     }
 
     fn manifest(bytes: &[u8]) -> serde_json::Value {

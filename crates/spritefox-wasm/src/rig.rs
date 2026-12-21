@@ -30,6 +30,16 @@ impl Engine {
         }
     }
 
+    /// Marca del historial antes de un gesto (ver `history_join`).
+    pub fn history_mark(&self) -> f64 {
+        self.doc.history_mark() as f64
+    }
+
+    /// Junta en un paso de deshacer todo lo hecho desde `mark`.
+    pub fn history_join(&mut self, mark: f64, label: &str) {
+        self.doc.history_join(mark as u64, label);
+    }
+
     /// Crea el esqueleto. Devuelve las capas que se ignoraron por no tener dibujo.
     pub fn rig_create(&mut self, layers: &[u32], rest: u32) -> Result<Vec<u32>, JsError> {
         self.doc.rig_create(layers, rest).map_err(js)

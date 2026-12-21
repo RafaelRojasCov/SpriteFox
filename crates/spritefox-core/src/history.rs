@@ -188,6 +188,21 @@ impl History {
         Some(label)
     }
 
+    /// Junta en una sola entrada (con `label`) las que se añadieron después de
+    /// `since` (un valor de `pushed`), para que un gesto se deshaga de una vez.
+    pub fn join_since(&mut self, since: u64, label: &str) {
+        let n = self.undo_ids.iter().rev().take_while(|&&id| id > since).count();
+        if n < 2 {
+            return;
+        }
+        let at = self.undo.len() - n;
+        let ops = self.undo.drain(at..).flat_map(|e| e.ops).collect();
+        let id = *self.undo_ids.last().unwrap();
+        self.undo_ids.truncate(at);
+        self.undo.push(Entry { label: label.into(), ops });
+        self.undo_ids.push(id);
+    }
+
     /// El último cambio del dibujo que está hecho (0 si ninguno). Dos veces el
     /// mismo número es el mismo dibujo; lo seleccionado no cuenta.
     pub fn mark(&self) -> u64 {

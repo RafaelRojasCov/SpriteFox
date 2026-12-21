@@ -291,6 +291,44 @@ test.describe("F75 Esqueleto", () => {
     expect(await framePixels(app, 2)).toEqual(posed);
   });
 
+  test("F75-R1 un arrastre se deshace de una vez: clave y píxeles", async ({ app }) => {
+    await leg(app);
+    await create(app);
+    await goFrame(app, 2);
+    await app.drag([15, 8], [11, 4]);
+    await settle(app);
+    expect((await rig(app))!.keys.length).toBe(1);
+    await app.key("Meta+z");
+    await settle(app);
+    expect((await rig(app))!.keys, "la clave también se va").toEqual([]);
+    expect(await app.pick(15, 8, 2)).toBe("#ff0000ff");
+  });
+
+  test("F75-R2 «Cómo sigue» no toca frames fuera del tramo de la clave", async ({ app, page }) => {
+    await leg(app);
+    await addFrames(app, 3);
+    await create(app);
+    await setKeys(app, [[2, 0, 90]]);
+    const last = await framePixels(app, 5);
+    await goFrame(app, 2);
+    await page.getByRole("region", { name: "Esqueleto" }).getByRole("radio", { name: "Se mantiene" }).click();
+    await settle(app);
+    expect((await rig(app))!.keys[0]).toEqual(expect.objectContaining({ ease: "hold" }));
+    expect(await framePixels(app, 5), "el frame 6, copia del reposo, queda igual").toEqual(last);
+  });
+
+  test("F75-R3 Tab recorre las piezas y después sale del lienzo", async ({ app, page }) => {
+    await leg(app);
+    await create(app);
+    await app.click(15, 8);
+    const onCanvas = () => page.evaluate(() => document.activeElement?.matches("canvas[data-canvas]") ?? false);
+    expect(await onCanvas()).toBe(true);
+    await app.key("Tab");
+    expect(await onCanvas(), "con otra pieza por elegir, Tab se queda").toBe(true);
+    await app.key("Tab");
+    expect(await onCanvas(), "pasada la última pieza, Tab sigue de largo").toBe(false);
+  });
+
   test("F75-A1 axe en claro y oscuro a 960×600 con el panel y el diálogo", async ({ app, page }) => {
     await page.setViewportSize({ width: 960, height: 600 });
     await leg(app);
