@@ -93,7 +93,8 @@ export type DialogState =
   | { kind: "history" }
   | { kind: "recovery" }
   | { kind: "normals" }
-  | { kind: "rigCreate" };
+  | { kind: "rigCreate" }
+  | { kind: "rigGenerate" };
 
 export interface ToastState {
   id: number;

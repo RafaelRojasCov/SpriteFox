@@ -5,7 +5,7 @@
  * soltar se guarda la clave y se genera ese frame.
  */
 import { create } from "zustand";
-import { silhouettePixels, type GenReport, type LocalPose, type RigJson } from "../engine/engine";
+import { silhouettePixels, type Ease, type GenReport, type LocalPose, type RigJson, type RotateMethod } from "../engine/engine";
 import { activeDoc, refresh, say, toast, useApp, type Doc } from "./store";
 
 export interface RigDrag {
@@ -181,7 +181,7 @@ export function cancelDrag() {
 }
 
 /** Guarda la pose de una pieza en el frame activo y genera ese frame. */
-function pose(d: Doc, bone: number, l: LocalPose) {
+export function pose(d: Doc, bone: number, l: LocalPose) {
   const key = readRig(d)?.keys.find((k) => k.frame === d.frame && k.bone === bone);
   try {
     d.engine.rig_set_key(d.frame, bone, l.angle, Math.round(l.dx), Math.round(l.dy), key?.ease ?? "smooth");
@@ -272,7 +272,94 @@ export function rigPreview(d: Doc): Uint8ClampedArray<ArrayBuffer> | null {
   return new Uint8ClampedArray(px.buffer as ArrayBuffer, px.byteOffset, px.length);
 }
 
+/** La pose local de una pieza en un frame (lo que se ve, con o sin clave ahí). */
+export const poseAt = poseOf;
+
+/** Un cambio de esqueleto con su error a la barra de estado. True si fue bien. */
+function act(d: Doc, fn: () => void): boolean {
+  try {
+    fn();
+  } catch (e) {
+    say(String((e as Error).message ?? e));
+    return false;
+  }
+  refresh(d.id);
+  changed();
+  return true;
+}
+
+export const setParent = (d: Doc, bone: number, parent: number | null) => act(d, () => d.engine.rig_set_parent(bone, parent ?? -1));
+export const setJoint = (d: Doc, bone: number, x: number, y: number) => act(d, () => d.engine.rig_set_joint(bone, x, y));
+export const setMethod = (d: Doc, m: RotateMethod) => act(d, () => d.engine.rig_set_method(m));
+
+/** Cambia cómo sigue la clave de la pieza en este frame (si hay clave). */
+export function setEase(d: Doc, bone: number, ease: Ease) {
+  const k = readRig(d)?.keys.find((x) => x.frame === d.frame && x.bone === bone);
+  if (k && act(d, () => d.engine.rig_set_key(k.frame, bone, k.angle, k.dx, k.dy, ease))) generate(d, 0, d.meta.frames.length - 1);
+}
+
+export function copyPose(d: Doc) {
+  useRig.setState({ clipboard: JSON.parse(d.engine.rig_pose_at(d.frame)) });
+  say(`Pose del frame ${d.frame + 1} copiada`);
+}
+
+export function pastePose(d: Doc) {
+  const c = useRig.getState().clipboard;
+  if (c && act(d, () => d.engine.rig_paste_pose(d.frame, JSON.stringify(c)))) generate(d, d.frame, d.frame);
+}
+
+/** Sin claves en este frame: vuelve a lo que dicen los frames vecinos (o al reposo). */
+export function clearPose(d: Doc) {
+  if (act(d, () => d.engine.rig_clear_frame(d.frame))) generate(d, d.frame, d.frame);
+}
+
+export function deleteRig(d: Doc) {
+  if (act(d, () => d.engine.rig_delete())) {
+    useRig.setState({ selected: null, drag: null });
+    toast({ title: "Esqueleto borrado: los píxeles se quedan como están", kind: "info" });
+  }
+}
+
+/** «Generar frames» del diálogo: escribe el tramo y cuenta qué pasó. */
+export function generateRange(d: Doc, from: number, to: number, replace: boolean) {
+  let r: GenReport;
+  try {
+    r = JSON.parse(d.engine.rig_generate(from, to, replace));
+  } catch (e) {
+    say(String((e as Error).message ?? e));
+    return;
+  }
+  refresh(d.id);
+  changed();
+  const parts = [r.written === 1 ? "1 frame generado" : `${r.written} frames generados`];
+  if (r.kept) parts.push(`${r.kept} con retoques se conservaron`);
+  if (r.locked) parts.push(`${r.locked} en capas bloqueadas`);
+  if (r.clipped) parts.push("Algo quedó fuera del lienzo");
+  toast({ title: parts.join(" · "), kind: r.kept || r.locked || r.clipped ? "info" : "success" });
+}
+
+/** El tramo que propone el diálogo: la etiqueta del frame activo; si no, de la primera a la última clave. */
+export function defaultRange(d: Doc): [number, number] {
+  const last = d.meta.frames.length - 1;
+  const tag = d.meta.tags.find((t) => t.from <= d.frame && d.frame <= t.to);
+  if (tag) return [tag.from, tag.to];
+  const frames = readRig(d)?.keys.map((k) => k.frame) ?? [];
+  return frames.length ? [Math.min(...frames), Math.max(...frames)] : [0, last];
+}
+
 // Otro documento, otra herramienta o deshacer desde fuera: el gesto se pierde.
+// Y si un cambio de frames movió el reposo, se avisa.
+const restOf = new Map<string, number>();
 useApp.subscribe((s, p) => {
   if (s.activeId !== p.activeId || s.tool !== p.tool) cancelDrag();
+  const d = s.docs.find((x) => x.id === s.activeId);
+  const before = p.docs.find((x) => x.id === s.activeId);
+  if (!d || d.meta === before?.meta) return;
+  const rest = readRig(d)?.rest_frame;
+  const was = restOf.get(d.id);
+  if (rest === undefined) restOf.delete(d.id);
+  else restOf.set(d.id, rest);
+  if (rest !== undefined && was !== undefined && rest !== was) {
+    toast({ title: `La pose de reposo pasó al frame ${rest + 1}`, kind: "info" });
+  }
 });

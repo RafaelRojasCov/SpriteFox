@@ -455,8 +455,10 @@ export function tagLanes(tags: { from: number; to: number }[]): { of: number[]; 
 
 export function TimelineGrid({
   layers, frames, currentFrame, activeLayer, onPick, tags, onAddFrame,
-  range, onFrameClick, frameMenu, celMenu, onMoveFrames, onTagOpen, tagMenu, durations, addFrameKeys, side = COL, onCelOpen,
+  range, onFrameClick, frameMenu, celMenu, onMoveFrames, onTagOpen, tagMenu, durations, addFrameKeys, side = COL, onCelOpen, marks,
 }: {
+  /** Marca bajo el número de un frame: pose clave o pose de reposo del esqueleto. */
+  marks?: ("key" | "rest" | null)[];
   /** Lado de cada celda (px). Con más de 24, las celdas llevan miniatura: un `canvas[data-thumb]` que pinta quien use la rejilla. */
   side?: number;
   /** Doble clic en una celda con contenido. */
@@ -529,7 +531,7 @@ export function TimelineGrid({
         data-roving
         data-frame
         tabIndex={f === currentFrame ? 0 : -1}
-        aria-label={`Frame ${f + 1}${durations ? `, ${durations[f]} ms` : ""}`}
+        aria-label={`Frame ${f + 1}${durations ? `, ${durations[f]} ms` : ""}${marks?.[f] === "key" ? ", pose clave" : marks?.[f] === "rest" ? ", pose de reposo" : ""}`}
         aria-current={f === currentFrame || undefined}
         aria-pressed={onFrameClick ? sel : undefined}
         title={durations ? `${durations[f]} ms · ⇧ clic para elegir varios, arrastra para moverlos` : undefined}
@@ -537,13 +539,15 @@ export function TimelineGrid({
         onClick={(e) => onFrameClick?.(f, e.shiftKey)}
         onKeyDown={contextMenuKey}
         className={clsx(
-          "flex items-center justify-center text-xs focus-visible:-outline-offset-2",
+          "relative flex items-center justify-center text-xs focus-visible:-outline-offset-2",
           f === currentFrame ? "font-semibold text-text" : "text-text-muted",
           sel ? "bg-surface-selected" : onFrameClick && "hover:bg-surface-hover",
         )}
         style={{ width: side }}
       >
         {f + 1}
+        {marks?.[f] === "key" && <span aria-hidden title="Pose clave" className="absolute bottom-0.5 left-1/2 size-1.5 -translate-x-1/2 rotate-45 bg-accent" />}
+        {marks?.[f] === "rest" && <span aria-hidden title="Pose de reposo" className="absolute bottom-0.5 left-1/2 h-1 w-2.5 -translate-x-1/2 rounded-pill bg-text-muted" />}
       </button>
     );
     return frameMenu ? <ContextMenu key={f} items={frameMenu(f)}>{btn}</ContextMenu> : btn;

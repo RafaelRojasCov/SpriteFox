@@ -52,6 +52,31 @@ const goFrame = async (app: App, f: number) => {
   await settle(app);
 };
 
+/** Claves por motor: [frame, índice de la pieza, ángulo]. */
+const setKeys = async (app: App, keys: [number, number, number][]) => {
+  await app.page.evaluate((keys) => {
+    const { useApp } = (window as any).__spritefox;
+    const s = useApp.getState();
+    const d = s.docs.find((x: any) => x.id === s.activeId);
+    const bones = JSON.parse(d.engine.rig()).bones;
+    for (const [f, i, a] of keys) d.engine.rig_set_key(f, bones[i].id, a, 0, 0, "linear");
+    useApp.setState({ docs: s.docs.map((x: any) => (x.id === d.id ? { ...x, meta: JSON.parse(d.engine.meta()) } : x)) });
+  }, keys);
+  await settle(app);
+};
+
+/** Copias del último frame hasta tener `n` más. */
+const addFrames = async (app: App, n: number) => {
+  await app.page.evaluate((n) => {
+    const { useApp } = (window as any).__spritefox;
+    const s = useApp.getState();
+    const d = s.docs.find((x: any) => x.id === s.activeId);
+    for (let i = 0; i < n; i++) d.engine.frame_add(d.meta.frames.length - 1 + i, true);
+    useApp.setState({ docs: s.docs.map((x: any) => (x.id === d.id ? { ...x, meta: JSON.parse(d.engine.meta()) } : x)) });
+  }, n);
+  await settle(app);
+};
+
 const framePixels = (app: App, f: number) =>
   app.page.evaluate(async (f) => {
     const s = (window as any).__spritefox.useApp.getState();
@@ -162,5 +187,126 @@ test.describe("F75 Esqueleto", () => {
     expect(r!.keys).toEqual([expect.objectContaining({ frame: 1, angle: 0, dx: 2, dy: 0 })]);
     expect(await app.pick(32, 16, 1), "el muslo, un píxel a la derecha").toBe("#ff0000ff");
     expect(await app.pick(28, 16, 1)).not.toBe("#ff0000ff");
+  });
+
+  test("F75-H10 borrar el frame de reposo avisa y el reposo pasa al anterior", async ({ app }) => {
+    await leg(app);
+    await goFrame(app, 1);
+    await create(app);
+    expect((await rig(app))!.rest_frame).toBe(1);
+    await app.command("Borrar frame");
+    await settle(app);
+    expect((await rig(app))!.rest_frame).toBe(0);
+    expect(await app.state<string>("s => s.toast?.title ?? ''")).toBe("La pose de reposo pasó al frame 1");
+  });
+
+  test("F75-H5 generar 8 frames entre dos poses, un solo deshacer", async ({ app, page }) => {
+    await leg(app);
+    await addFrames(app, 7);
+    await create(app);
+    await setKeys(app, [[1, 0, 0], [9, 0, 90]]);
+    const before = await framePixels(app, 5);
+    await page.getByRole("region", { name: "Esqueleto" }).getByRole("button", { name: "Generar frames…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Generar frames" });
+    await expect(dlg.getByRole("spinbutton", { name: "Desde el frame" })).toHaveValue("2");
+    await expect(dlg.getByRole("spinbutton", { name: "Hasta el frame" })).toHaveValue("10");
+    await dlg.getByRole("button", { name: "Generar" }).click();
+    await expect(dlg).toBeHidden();
+    expect(await app.state<string>("s => s.toast?.title ?? ''")).toBe("9 frames generados");
+    expect(await framePixels(app, 5)).not.toEqual(before);
+    expect((await app.meta()).undo_label).toBe("generar frames");
+    await app.key("Meta+z");
+    expect(await framePixels(app, 5)).toEqual(before);
+  });
+
+  test("F75-H6 retoque conservado y reemplazado", async ({ app, page }) => {
+    await leg(app);
+    await create(app);
+    await setKeys(app, [[2, 0, 90]]);
+    const generate = async (choice?: string) => {
+      await page.getByRole("region", { name: "Esqueleto" }).getByRole("button", { name: "Generar frames…" }).click();
+      const dlg = page.getByRole("dialog", { name: "Generar frames" });
+      if (choice) {
+        await expect(dlg).toContainText("1 frame tiene retoques a mano");
+        await expect(dlg.getByRole("radio", { name: "Conservar retoques" })).toBeChecked();
+        await dlg.getByRole("radio", { name: choice }).click();
+      }
+      await dlg.getByRole("button", { name: "Generar" }).click();
+      await expect(dlg).toBeHidden();
+    };
+    await generate();
+    await app.page.evaluate(() => {
+      const s = (window as any).__spritefox.useApp.getState();
+      const d = s.docs.find((x: any) => x.id === s.activeId);
+      const thigh = JSON.parse(d.engine.rig()).bones[0].layer;
+      d.engine.mcp_call("draw", JSON.stringify({ shape: "rectangle", points: [[0, 0], [0, 0]], color: "#00ff00", filled: true }), thigh, 2);
+    });
+    await generate("Conservar retoques");
+    expect(await app.pick(0, 0, 2)).toBe("#00ff00ff");
+    expect(await app.state<string>("s => s.toast?.title ?? ''")).toContain("1 con retoques se conservaron");
+    await generate("Reemplazar");
+    expect(await app.pick(0, 0, 2)).not.toBe("#00ff00ff");
+  });
+
+  test("F75-H7 marcas en la línea de tiempo siguen al mover un frame", async ({ app, page }) => {
+    await leg(app);
+    await create(app);
+    await setKeys(app, [[2, 0, 30]]);
+    await expect(page.getByRole("button", { name: /^Frame 1,.*pose de reposo/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Frame 3,.*pose clave/ })).toBeVisible();
+    await goFrame(app, 2);
+    await app.command("Mover frame a la izquierda");
+    await settle(app);
+    await expect(page.getByRole("button", { name: /^Frame 2,.*pose clave/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Frame 3,.*pose clave/ })).toHaveCount(0);
+  });
+
+  test("F75-H8 guardar y abrir conserva el esqueleto", async ({ app }) => {
+    await leg(app);
+    await create(app);
+    await setKeys(app, [[2, 0, 45]]);
+    const [a, b] = await app.page.evaluate(() => {
+      const w = window as any;
+      const s = w.__spritefox.useApp.getState();
+      const d = s.docs.find((x: any) => x.id === s.activeId);
+      const back = w.__spritefox.Engine.open(d.engine.save(), 3);
+      const strip = (r: any) => ({ rest: r.rest_frame, method: r.method, joints: r.bones.map((x: any) => x.joint), keys: r.keys.map((k: any) => [k.frame, k.angle, k.ease]) });
+      return [strip(JSON.parse(d.engine.rig())), strip(JSON.parse(back.rig()))];
+    });
+    expect(b).toEqual(a);
+  });
+
+  test("F75-H9 borrar esqueleto deja los píxeles", async ({ app, page }) => {
+    await leg(app);
+    await create(app);
+    await goFrame(app, 2);
+    await app.drag([15, 8], [11, 4]);
+    const posed = await framePixels(app, 2);
+    await page.getByRole("region", { name: "Esqueleto" }).getByRole("button", { name: "Borrar esqueleto" }).click();
+    const dlg = page.getByRole("dialog", { name: "Borrar esqueleto" });
+    await expect(dlg).toContainText("Los píxeles se quedan como están");
+    await dlg.getByRole("button", { name: "Borrar" }).click();
+    await expect(dlg).toBeHidden();
+    expect(await rig(app)).toBeNull();
+    expect(await framePixels(app, 2)).toEqual(posed);
+  });
+
+  test("F75-A1 axe en claro y oscuro a 960×600 con el panel y el diálogo", async ({ app, page }) => {
+    await page.setViewportSize({ width: 960, height: 600 });
+    await leg(app);
+    await create(app);
+    await goFrame(app, 2);
+    await app.drag([15, 8], [11, 4]);
+    const panel = page.getByRole("region", { name: "Esqueleto" });
+    await expect(panel.getByRole("spinbutton", { name: "Ángulo" })).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((t) => (window as any).__spritefox.useApp.setState({ theme: t }), theme);
+      await settle(app);
+      expect(await app.axe(`panel ${theme}`)).toEqual([]);
+      await panel.getByRole("button", { name: "Generar frames…" }).click();
+      await expect(page.getByRole("dialog", { name: "Generar frames" })).toBeVisible();
+      expect(await app.axe(`diálogo ${theme}`)).toEqual([]);
+      await app.key("Escape");
+    }
   });
 });

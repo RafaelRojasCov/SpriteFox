@@ -14,6 +14,15 @@ import { selectLayerPixels } from "../state/selection";
 import { toImageLayer } from "../state/tiles";
 import { useThumbs } from "./thumbs";
 import { clickFrame, deleteFrames, dropLayer, foldGroup, groupLayers, inside, layerDrop, loopTag, moveFrames, nudgeFrames, playedTag, playOrder, toggleLoop, ungroupLayers, visibleRows, type LayerDrop } from "../state/timeline";
+import { readRig } from "../state/rig";
+
+/** Las marcas del esqueleto bajo los números de frame. */
+function rigMarks(doc: Doc): ("key" | "rest" | null)[] | undefined {
+  const r = readRig(doc);
+  if (!r) return undefined;
+  const keys = new Set(r.keys.map((k) => k.frame));
+  return doc.meta.frames.map((_, f) => (f === r.rest_frame ? "rest" : keys.has(f) ? "key" : null));
+}
 
 /** Altura de las cabeceras y de una fila sin miniaturas (px). */
 const ROW = 24;
@@ -359,6 +368,7 @@ export function Timeline({ doc }: { doc: Doc }) {
           tags={doc.meta.tags}
           range={several ? [a, b] : null}
           durations={doc.meta.frames.map((f) => f.duration_ms)}
+          marks={rigMarks(doc)}
           onFrameClick={clickFrame}
           frameMenu={frameMenu}
           celMenu={celMenu}

@@ -30,6 +30,7 @@ import { ExportProgress, ResolutionField, useExport } from "./exporting";
 import { TilesetExportDialog } from "./TilesetExport";
 import { NormalsDialog } from "./NormalsDialog";
 import { RigCreateDialog } from "./RigCreateDialog";
+import { RigGenerateDialog } from "./RigGenerateDialog";
 import { MotionPanel } from "../motion/MotionPanel";
 import { hasMaps } from "../state/normals";
 import { RotateHqDialog } from "./RotateHq";
@@ -1397,7 +1398,7 @@ export function DialogHost() {
   const dialog = useApp((s) => s.dialog);
   const doc = useApp((s) => s.docs.find((d) => d.id === s.activeId) ?? null);
   if (!dialog) return null;
-  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "motion", "layer", "frame", "tag", "spriteInfo", "palette", "normals", "rigCreate"];
+  const needsDoc: DialogState["kind"][] = ["spriteSize", "canvasSize", "resolution", "export", "sheet", "tileset", "motion", "layer", "frame", "tag", "spriteInfo", "palette", "normals", "rigCreate", "rigGenerate"];
   if (needsDoc.includes(dialog.kind) && !doc) return null;
   switch (dialog.kind) {
     case "new": return <NewSpriteDialog />;
@@ -1409,6 +1410,7 @@ export function DialogHost() {
     case "tileset": return <TilesetExportDialog doc={doc!} />;
     case "normals": return <NormalsDialog doc={doc!} />;
     case "rigCreate": return <RigCreateDialog doc={doc!} />;
+    case "rigGenerate": return <RigGenerateDialog doc={doc!} />;
     case "sequence": return <SequenceDialog {...dialog} />;
     case "importSheet": return <ImportSheetDialog name={dialog.name} sheet={dialog.sheet} />;
     case "unsaved": return <UnsavedDialog docId={dialog.docId} then={dialog.then} discard={dialog.discard} />;
