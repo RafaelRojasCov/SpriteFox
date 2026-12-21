@@ -329,6 +329,24 @@ test.describe("F75 Esqueleto", () => {
     expect(await onCanvas(), "pasada la última pieza, Tab sigue de largo").toBe(false);
   });
 
+  test("F75-R4 sin padre, el selector dice «Nada», y se puede volver a elegir", async ({ app, page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await leg(app);
+    await create(app);
+    const panel = page.getByRole("region", { name: "Esqueleto" });
+    const thigh = panel.getByRole("combobox", { name: "Muslo cuelga de" });
+    await expect(thigh).toHaveText("Nada");
+    await thigh.click();
+    await page.getByRole("option", { name: "Canilla" }).click();
+    await expect(thigh).toHaveText("Canilla");
+    await thigh.click();
+    await page.getByRole("option", { name: "Nada" }).click();
+    await expect(thigh).toHaveText("Nada");
+    expect((await rig(app))!.bones[0].parent).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
   test("F75-A1 axe en claro y oscuro a 960×600 con el panel y el diálogo", async ({ app, page }) => {
     await page.setViewportSize({ width: 960, height: 600 });
     await leg(app);
