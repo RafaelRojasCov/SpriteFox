@@ -13,6 +13,9 @@ import { Button } from "../ui/button";
 import { NumberField, Segmented, Select } from "../ui/controls";
 import { Dialog, DialogClose } from "../ui/overlays";
 
+/** «Nada» en el selector de padre: en el selector, un valor vacío quiere decir «sin elegir». */
+const NO_PARENT = "none";
+
 const METHODS: { value: RotateMethod; label: string }[] = [
   { value: "edges", label: "Líneas limpias" },
   { value: "rotsprite", label: "RotSprite" },
@@ -82,9 +85,9 @@ export function BonesPanel({ doc }: { doc: Doc }) {
               hideLabel
               size="sm"
               width="w-28"
-              value={String(b.parent ?? "")}
-              onChange={(v) => setParent(doc, b.id, v === "" ? null : Number(v))}
-              options={[{ value: "", label: "Nada" }, ...rig.bones.filter((o) => o.id !== b.id).map((o) => ({ value: String(o.id), label: name(o.layer) }))]}
+              value={b.parent === null ? NO_PARENT : String(b.parent)}
+              onChange={(v) => setParent(doc, b.id, v === NO_PARENT ? null : Number(v))}
+              options={[{ value: NO_PARENT, label: "Nada" }, ...rig.bones.filter((o) => o.id !== b.id).map((o) => ({ value: String(o.id), label: name(o.layer) }))]}
             />
           </li>
         ))}
