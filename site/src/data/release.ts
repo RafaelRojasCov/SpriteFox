@@ -6,6 +6,15 @@ export const REPO = "https://github.com/RafaelRojasCov/SpriteFox";
 
 export type Release = { version: string; url: string; sizeMb: number; date: string } | null;
 
+/** Compares dotted version parts numerically: negative, zero or positive. */
+export function compareVersions(a: number[], b: number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
 let cached: Promise<Release> | undefined;
 
 export function latestRelease(): Promise<Release> {
