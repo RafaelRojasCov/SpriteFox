@@ -80,6 +80,22 @@ export const t = {
       title: "Lo que trae la próxima versión",
       tag: "En la próxima versión",
       intro: (v: string) => `Estas funciones ya están en el código fuente, pero no en la descarga actual (v${v}). Llegan con la próxima versión. Las demos de abajo son versiones reducidas que corren en tu navegador, con la maceta de ejemplo.`,
+      // Shown instead of the three lines above once the download includes these features.
+      shipped: {
+        nav: "Novedades",
+        title: "Lo nuevo de esta versión",
+        tag: "Nuevo",
+        intro: (v: string) => `Estas funciones llegaron con la versión ${v}, la que descargas arriba. Las demos de abajo son versiones reducidas que corren en tu navegador, con la maceta de ejemplo.`,
+      },
+      rig: {
+        title: "Anima por partes, con un esqueleto",
+        body: "Separa al personaje en piezas, cada una en su capa, y únelas con huesos sobre el lienzo. Lo posas en unos pocos frames y SpriteFox dibuja los de en medio como frames normales, que puedes retocar a mano.",
+        steps: [
+          ["Huesos", "La herramienta Huesos crea el esqueleto desde las capas y te deja girar cada pieza en su articulación, con el mouse o con las flechas."],
+          ["Poses clave", "Cada pose queda como clave en la línea de tiempo. «Cómo sigue» elige si el movimiento es suave, recto o se mantiene hasta la siguiente."],
+          ["Frames editables", "Los frames generados son píxeles normales. Si retocas uno a mano y vuelves a generar, SpriteFox lo conserva y te pregunta antes de reemplazarlo."],
+        ] as [string, string][],
+      },
       light: {
         title: "Una luz que arrastras sobre el lienzo",
         body: "La herramienta Luz pone un foco sobre lo ya pintado. Lo arrastras, incluso fuera del lienzo, y ves al instante cómo cambia la luminosidad, sin tocar el dibujo hasta que aplicas. Con escalones y colores de la paleta el resultado sigue siendo pixel art, no un degradado. Aplicar es un solo paso de deshacer, o sale como capa nueva encima.",
@@ -263,6 +279,22 @@ export const t = {
       title: "What the next version brings",
       tag: "Coming in the next version",
       intro: (v: string) => `These features are in the source code but not in the current download (v${v}). They arrive with the next version. The demos below are reduced versions that run in your browser, on the sample pot.`,
+      // Shown instead of the three lines above once the download includes these features.
+      shipped: {
+        nav: "What's new",
+        title: "What's new in this version",
+        tag: "New",
+        intro: (v: string) => `These features arrived with version ${v}, the one you download above. The demos below are reduced versions that run in your browser, on the sample pot.`,
+      },
+      rig: {
+        title: "Animate in parts, with a skeleton",
+        body: "Split the character into pieces, each on its own layer, and join them with bones on the canvas. Pose it on a few frames and SpriteFox draws the ones in between as regular frames that you can touch up by hand.",
+        steps: [
+          ["Bones", "The Bones tool builds the skeleton from your layers and lets you turn each piece at its joint, with the mouse or the arrow keys."],
+          ["Key poses", "Each pose becomes a key on the timeline, and you choose whether the motion to the next one is smooth, straight, or holds still."],
+          ["Editable frames", "Generated frames are plain pixels. If you touch one up by hand and generate again, SpriteFox keeps it and asks before replacing it."],
+        ] as [string, string][],
+      },
       light: {
         title: "A light you drag across the canvas",
         body: "The Light tool puts a spotlight over what you've already painted. Drag it, even off the canvas, and see the brightness change at once, without touching the drawing until you apply. With steps and palette-only colors the result stays pixel art, not a gradient. Applying is a single undo step, or it comes out as a new layer on top.",
